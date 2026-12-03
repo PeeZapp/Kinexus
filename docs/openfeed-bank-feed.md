@@ -120,13 +120,22 @@ OpenFeed will read a web page that shows the *public* half of your key (safe to 
 
 1. Open Kinexus and go to **Finances → Budget**.
 2. Tap **Bank feed** → **Connect my bank**.
-3. You'll be taken to OpenFeed. Sign in, connect your bank if you haven't before, and tick the
+3. Kinexus asks **"Bring in transactions from"**. Pick the first day you want bank transactions
+   from (it starts on the 1st of last month). Tap **Continue to OpenFeed**.
+   You only set this once.
+4. You'll be taken to OpenFeed. Sign in, connect your bank if you haven't before, and tick the
    accounts you want to share with Kinexus.
-4. You'll come back to Kinexus and see **"Bank connected"**.
-5. Within a few minutes, a banner appears: **"N bank transactions to sort"**. Tap it, pick a
+5. You'll come back to Kinexus and see **"Bank connected"**.
+6. Within a few minutes, a banner appears: **"N bank transactions to sort"**. Tap it, pick a
    category for each one, and tap **Add**.
 
 From then on, Kinexus checks for new transactions about every 4 hours on its own.
+
+**Need transactions from a different period?**
+
+1. Tap **Bank feed** → **Pull transactions**.
+2. Pick a **From** date and a **To** date (up to 2 years at a time).
+3. Tap **Pull transactions**. Anything you already have is skipped, so it's safe to repeat.
 
 ---
 
@@ -158,12 +167,17 @@ You get 10 free credits to start.
   `GET /budget/bank-feed/callback` → DPoP token exchange → if no grant yet, consent deep-link →
   `/budget/bank-feed/consent-return/:state` → refresh → grant check → first sync.
 - Sync: refresh token is AES-256-GCM encrypted in `finance_bank_feed_secrets` (service role only).
-  Pulls accounts, then transactions since last sync minus 10 days (first sync: start of last
-  month). Pending transactions skipped. Dedupe on `(feed_id, external_id)`.
+  Pulls accounts, then transactions since last sync minus 10 days, never before the feed's
+  `sync_start_date` (chosen at connect, default 1st of last month; only changeable on a new
+  connection or reconnect). Pending transactions skipped. Dedupe on `(feed_id, external_id)`.
+- Range pull: `POST /budget/bank-feed/pull {householdId, from, to}` (max 732 days, ≤7 years back,
+  needs budget-entry rights) syncs every active household feed for that window; doesn't move
+  `last_synced_at`.
 - Cron: `/api/budget/bank-feed/cron` as six once-daily entries (Vercel Hobby), syncing feeds
   older than 2.5h. Requires `CRON_SECRET`.
 - Errors: `403 disclosure_grant_required` → `revoked`, tokens + unsorted rows purged (CDR);
   401/expired refresh → `needs_reauth`; 402 → `suspended`.
 - Disconnect deletes feed, tokens, accounts and unsorted rows; reconciled budget txns stay.
   Kinexus doesn't request `grant:self:revoke`, so users also stop sharing in OpenFeed.
-- Migration: `20261203100000_finance_bank_feeds.sql` (already applied to the Kinexus project).
+- Migrations: `20261203100000_finance_bank_feeds.sql`, `20261204090000_finance_bank_feed_start_date.sql`
+  (both applied to the Kinexus project).

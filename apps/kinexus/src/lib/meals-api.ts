@@ -246,6 +246,17 @@ export async function searchGroceryCatalog(input: {
   return post('/grocery/catalog', input);
 }
 
+export async function readShoppingListFromImages(input: {
+  householdId: string;
+  images: { mime: 'image/jpeg' | 'image/png' | 'image/webp'; base64: string }[];
+}): Promise<{ items: { name: string; amount: string | null }[]; skipped: number }> {
+  const payload = await post<{ items?: { name: string; amount: string | null }[]; skipped?: number }>(
+    '/shopping/read-list',
+    input,
+  );
+  return { items: payload.items ?? [], skipped: payload.skipped ?? 0 };
+}
+
 export type GroceryConnector = {
   id: string;
   label: string;

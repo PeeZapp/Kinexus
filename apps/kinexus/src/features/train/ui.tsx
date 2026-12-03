@@ -390,12 +390,15 @@ export function NoteLine({
   value,
   editable,
   maxLength = 160,
+  expandable = true,
   onSave,
 }: {
   label: string;
   value: string;
   editable: boolean;
   maxLength?: number;
+  /** False inside a pressable card/row: clamp to 2 lines with no More/Less button (no nested buttons on web). */
+  expandable?: boolean;
   onSave: (value: string) => void;
 }) {
   const [editing, setEditing] = useState(false);
@@ -410,7 +413,8 @@ export function NoteLine({
   if (!value && !editable) return null;
 
   const long = value.includes('\n') || value.length > 72;
-  const canCollapse = long || lines > 2;
+  const canCollapse = expandable && (long || lines > 2);
+  const clamp = !expandable || (canCollapse && !expanded);
 
   if (editing) {
     return (
@@ -469,7 +473,7 @@ export function NoteLine({
           }}>
           {value}
         </Text>
-        <Text style={styles.noteText} numberOfLines={expanded || !canCollapse ? undefined : 2}>
+        <Text style={styles.noteText} numberOfLines={clamp ? 2 : undefined}>
           {value}
         </Text>
         {canCollapse && !expanded ? (

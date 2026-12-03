@@ -21,6 +21,7 @@ import { ErrorBanner, LoadingState } from '@/src/features/shell/states';
 import { colors, space } from '@/src/features/shell/theme';
 import { loadOverviewPrefs, persistOverviewPrefs, type OverviewPrefs } from '@/src/features/today/prefs';
 import { useAuth } from '@/src/lib/auth';
+import { useBackLink } from '@/src/lib/navigation';
 
 export function NewsTopicsLink() {
   const router = useRouter();
@@ -33,7 +34,7 @@ export function NewsTopicsLink() {
 }
 
 export function NewsTopicsScreen() {
-  const router = useRouter();
+  const back = useBackLink('/settings/preferences' as Href, 'Preferences');
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const query = useQuery({
@@ -88,7 +89,7 @@ export function NewsTopicsScreen() {
 
   return (
     <ScrollView style={styles.root} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <BackLink label="Preferences" onPress={() => router.replace('/settings/preferences' as Href)} />
+      <BackLink label={back.label} onPress={back.onPress} />
       <ErrorText message={saveError} />
       <NewsTopicForm
         interests={prefs.newsInterests}

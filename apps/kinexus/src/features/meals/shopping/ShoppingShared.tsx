@@ -373,42 +373,6 @@ function EditItemFields({
   );
 }
 
-export function AddItemButton({
-  onAdd,
-  disabled,
-}: {
-  onAdd: (name: string, amount?: string) => void;
-  disabled: boolean;
-}) {
-  const [open, setOpen] = useState(false);
-  const [name, setName] = useState('');
-  const [amount, setAmount] = useState('');
-
-  function close() {
-    setOpen(false);
-    setName('');
-    setAmount('');
-  }
-
-  return (
-    <>
-      <Btn label="Add item" variant="secondary" disabled={disabled} onPress={() => setOpen(true)} />
-      <Sheet visible={open} title="Add item" onClose={close}>
-        <Field label="Name" value={name} onChangeText={setName} placeholder="Bananas" />
-        <Field label="Amount" value={amount} onChangeText={setAmount} placeholder="6" />
-        <Btn
-          label="Add"
-          disabled={disabled || !name.trim()}
-          onPress={() => {
-            onAdd(name, amount);
-            close();
-          }}
-        />
-      </Sheet>
-    </>
-  );
-}
-
 export function ShoppingTotal({
   estimate,
   stores,
@@ -451,7 +415,7 @@ export function ShoppingChrome({
   onNextWeek,
   onGenerate,
   onClearChecked,
-  onAdd,
+  addBar,
   onImport,
   onExport,
   shopMode,
@@ -474,7 +438,7 @@ export function ShoppingChrome({
   onNextWeek: () => void;
   onGenerate: () => void;
   onClearChecked: () => void;
-  onAdd: (name: string, amount?: string) => void;
+  addBar?: ReactNode;
   onImport?: () => void;
   onExport?: () => void;
   shopMode?: boolean;
@@ -498,7 +462,6 @@ export function ShoppingChrome({
           disabled={!online}
           busy={shoppingBusy}
         />
-        <AddItemButton onAdd={onAdd} disabled={!online} />
         {onToggleShopMode ? (
           <Btn
             label={shopMode ? 'Shop mode on' : 'Shop mode'}
@@ -515,6 +478,7 @@ export function ShoppingChrome({
       {shopPicker}
       {costEstimate ? <ShoppingTotal estimate={costEstimate} stores={stores} /> : null}
       <OpenOnDesktop weekStart={weekStart} />
+      {addBar}
       {children}
     </ScrollView>
   );

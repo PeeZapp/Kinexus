@@ -29,7 +29,7 @@ export function ShoppingDesktop(props: {
   onDelete: (id: string) => void;
   onRecipe: (id: string) => void;
   onSetPurchase: (recipeId: string, mode: 'buy' | 'make') => void;
-  onAdd: (name: string, amount?: string) => void;
+  addBar?: ReactNode;
   onImport?: () => void;
   onExport?: () => void;
   shopMode?: boolean;
@@ -53,7 +53,7 @@ export function ShoppingDesktop(props: {
     onNextWeek: props.onNextWeek,
     onGenerate: props.onGenerate,
     onClearChecked: props.onClearChecked,
-    onAdd: props.onAdd,
+    addBar: props.addBar,
     onImport: props.onImport,
     onExport: props.onExport,
     shopMode: props.shopMode,
@@ -70,7 +70,7 @@ export function ShoppingDesktop(props: {
           body={
             props.plannedMealCount === 0
               ? `No meals on ${weekPlanPhrase(props.weekStart)} yet. Fill that week first, then generate.`
-              : `Generate from ${weekPlanPhrase(props.weekStart)} to pull ingredients, or add extras from the toolbar. Check-off syncs live with the household.`
+              : `Generate from ${weekPlanPhrase(props.weekStart)} to pull ingredients, or type extras into the bar above. Check-off syncs live with the household.`
           }
         />
       ) : (

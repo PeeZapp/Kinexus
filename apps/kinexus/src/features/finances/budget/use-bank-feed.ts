@@ -5,7 +5,12 @@ import { Linking, Platform } from 'react-native';
 import type { Database } from '@kinexus/db';
 import type { BankFeed, BankFeedAccount, BankFeedTxn } from '@kinexus/domain';
 
-import { disconnectBankFeed, startBankFeedConnect, syncBankFeeds } from '@/src/features/finances/finance-api';
+import {
+  disconnectBankFeed,
+  pullBankFeedRange,
+  startBankFeedConnect,
+  syncBankFeeds,
+} from '@/src/features/finances/finance-api';
 import { useAuth } from '@/src/lib/auth';
 import { useHousehold } from '@/src/lib/household';
 import { useOnline } from '@/src/lib/online';
@@ -31,6 +36,7 @@ function feedFromRow(row: FeedRow): BankFeed {
     statusDetail: row.status_detail,
     lastSyncedAt: row.last_synced_at,
     lastSyncError: row.last_sync_error,
+    syncStartDate: row.sync_start_date,
     createdAt: row.created_at,
   };
 }
@@ -145,9 +151,9 @@ export function useBankFeed() {
   }, [householdId, invalidate, online]);
 
   const connect = useCallback(
-    async (budgetId: string) => {
+    async (budgetId: string, startDate?: string) => {
       if (!householdId) throw new Error('Pick a household first');
-      const url = await startBankFeedConnect({ householdId, budgetId });
+      const url = await startBankFeedConnect({ householdId, budgetId, startDate });
       if (Platform.OS === 'web' && typeof window !== 'undefined') {
         window.location.assign(url);
       } else {
@@ -163,6 +169,16 @@ export function useBankFeed() {
     await invalidate();
     return result.added;
   }, [householdId, invalidate]);
+
+  const pullRange = useCallback(
+    async (from: string, to: string) => {
+      if (!householdId) throw new Error('Pick a household first');
+      const result = await pullBankFeedRange({ householdId, from, to });
+      await invalidate();
+      return result.added;
+    },
+    [householdId, invalidate],
+  );
 
   const disconnect = useCallback(
     async (feedId: string) => {
@@ -213,6 +229,7 @@ export function useBankFeed() {
     userId,
     connect,
     sync,
+    pullRange,
     disconnect,
     setAccountEnabled,
     markReconciled,

@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import { bankFeedFreshness, mapOpenFeedTxn, openFeedTxnDate } from './bank-feed';
+import {
+  bankFeedFreshness,
+  bankFeedRangeError,
+  bankFeedStartDateError,
+  bankFeedSyncFrom,
+  defaultBankFeedStartDate,
+  mapOpenFeedTxn,
+  openFeedTxnDate,
+} from './bank-feed';
 
 describe('bank feed mapping', () => {
   it('uses the first available date field', () => {
@@ -37,6 +45,29 @@ describe('bank feed mapping', () => {
     expect(mapOpenFeedTxn({ transactionId: 't', accountId: 'a', amount: '-5' })).toBeNull();
     expect(mapOpenFeedTxn({ ...base, amount: '0.00' })).toBeNull();
     expect(mapOpenFeedTxn({ ...base, amount: 'abc' })).toBeNull();
+  });
+
+  it('validates start dates and ranges', () => {
+    const now = new Date('2026-12-04T00:00:00Z');
+    expect(defaultBankFeedStartDate(now)).toBe('2026-11-01');
+    expect(bankFeedStartDateError('2026-06-01', now)).toBeNull();
+    expect(bankFeedStartDateError('2026-12-05', now)).toMatch(/future/);
+    expect(bankFeedStartDateError('2026-02-30', now)).toMatch(/valid/);
+    expect(bankFeedStartDateError('2018-01-01', now)).toMatch(/years ago/);
+    expect(bankFeedRangeError('2026-01-01', '2026-03-31', now)).toBeNull();
+    expect(bankFeedRangeError('2026-03-31', '2026-01-01', now)).toMatch(/before/);
+    expect(bankFeedRangeError('2023-01-01', '2026-03-31', now)).toMatch(/2 years/);
+  });
+
+  it('never syncs earlier than the chosen start date', () => {
+    const now = new Date('2026-12-04T00:00:00Z');
+    expect(bankFeedSyncFrom({ syncStartDate: '2026-06-01', lastSyncedAt: null, now })).toBe('2026-06-01');
+    expect(bankFeedSyncFrom({ syncStartDate: '2026-12-01', lastSyncedAt: '2026-12-03T00:00:00Z', now })).toBe(
+      '2026-12-01',
+    );
+    expect(bankFeedSyncFrom({ syncStartDate: '2026-06-01', lastSyncedAt: '2026-12-03T00:00:00Z', now })).toBe(
+      '2026-11-23',
+    );
   });
 
   it('formats freshness', () => {

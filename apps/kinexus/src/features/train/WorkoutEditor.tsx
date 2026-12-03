@@ -24,9 +24,12 @@ import { useAuth } from '@/src/lib/auth';
 import { confirmAction } from '@/src/lib/confirm';
 import { useHousehold } from '@/src/lib/household';
 import { useUnits } from '@/src/lib/use-units';
+import { useBackLink } from '@/src/lib/navigation';
 
 export function WorkoutEditor({ workoutId }: { workoutId: string }) {
   const router = useRouter();
+  const back = useBackLink('/train/workouts' as Href, 'Workouts');
+  const goBack = back.onPress;
   const { user } = useAuth();
   const { activeHousehold, people, role } = useHousehold();
   const { weightUnit } = useUnits();
@@ -129,7 +132,7 @@ export function WorkoutEditor({ workoutId }: { workoutId: string }) {
     const confirmed = await confirmAction('Delete this workout?', workout.name);
     if (!confirmed) return;
     await deleteWorkout(workout.id);
-    router.replace('/train/workouts' as Href);
+    goBack();
   }
 
   async function submit(result: WorkoutBuilderResult) {
@@ -190,7 +193,7 @@ export function WorkoutEditor({ workoutId }: { workoutId: string }) {
     return (
       <TrainPage>
         <ErrorBanner message={error} />
-        {!error ? <LoadingState label="Opening workout" /> : <TrainButton label="Back" tone="ghost" onPress={() => router.replace('/train/workouts' as Href)} />}
+        {!error ? <LoadingState label="Opening workout" /> : <TrainButton label="Back" tone="ghost" onPress={goBack} />}
       </TrainPage>
     );
   }
@@ -216,7 +219,8 @@ export function WorkoutEditor({ workoutId }: { workoutId: string }) {
         people={people}
         buddies={buddies}
         editable={editable}
-        onClose={() => router.replace('/train/workouts' as Href)}
+        onClose={goBack}
+        closeLabel={back.label}
         onPersonalNotes={
           userId && activeHousehold
             ? async (notes) => {

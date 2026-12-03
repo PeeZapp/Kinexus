@@ -12,6 +12,7 @@ import {
   type ListImportWriters,
 } from '@/src/features/lists/list-io-adapters';
 import { recipeHref } from '@/src/features/meals/recipe-href';
+import { ShoppingAddBar } from '@/src/features/meals/shopping/ShoppingAddBar';
 import { ShoppingBot } from '@/src/features/meals/shopping/ShoppingBot';
 import { ShoppingDesktop } from '@/src/features/meals/shopping/ShoppingDesktop';
 import { ShoppingMobile } from '@/src/features/meals/shopping/ShoppingMobile';
@@ -102,7 +103,17 @@ export function ShoppingScreen() {
     onDelete: (id: string) => void meals.deleteShoppingItem(id),
     onRecipe: (id: string) => router.push(recipeHref(id, { from: 'shopping' })),
     onSetPurchase: (recipeId: string, mode: 'buy' | 'make') => void meals.setShoppingPurchase(recipeId, mode),
-    onAdd: (name: string, amount?: string) => void meals.addShoppingItem(name, amount),
+    addBar: (
+      <ShoppingAddBar
+        online={meals.online}
+        country={activeHousehold?.country}
+        householdId={activeHousehold?.id}
+        preferredChainId={activeHousehold?.preferredGroceryChain}
+        existingNames={active.map((item) => item.name)}
+        onAdd={meals.addShoppingItem}
+        onPin={(id, quote) => meals.saveShoppingQuotes([{ id, quote }])}
+      />
+    ),
     onImport: () => setImportOpen(true),
     onExport: () => setExportOpen(true),
     shopMode,

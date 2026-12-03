@@ -16,11 +16,13 @@ import { LoadingState } from '@/src/features/shell/states';
 import { colors, space } from '@/src/features/shell/theme';
 import { useExperienceMode } from '@/src/lib/experience-mode';
 import { useHousehold } from '@/src/lib/household';
+import { useBackLink } from '@/src/lib/navigation';
 
 export function EditRecipeScreen() {
   const { id } = useLocalSearchParams<{ id: string | string[] }>();
   const recipeId = recipeParam(id);
   const router = useRouter();
+  const back = useBackLink('/meals/recipes' as Href, 'Recipes');
   const { mode } = useExperienceMode();
   const desktop = mode === 'desktop';
   const meals = useMealsSync();
@@ -100,7 +102,7 @@ export function EditRecipeScreen() {
     return (
       <View style={[importStyles.root, styles.pad, desktop && styles.padDesktop]}>
         <Text style={styles.title}>Recipe not found</Text>
-        <BackLink label="Library" onPress={() => router.push('/meals/recipes' as Href)} />
+        <BackLink label={back.label} onPress={back.onPress} />
       </View>
     );
   }
@@ -110,7 +112,7 @@ export function EditRecipeScreen() {
       return (
         <View style={[importStyles.root, styles.pad, desktop && styles.padDesktop]}>
           <Text style={styles.title}>Recipe not found</Text>
-          <BackLink label="Library" onPress={() => router.push('/meals/recipes' as Href)} />
+          <BackLink label={back.label} onPress={back.onPress} />
         </View>
       );
     }
@@ -125,7 +127,7 @@ export function EditRecipeScreen() {
     return (
       <View style={[importStyles.root, styles.pad, desktop && styles.padDesktop]}>
         <Text style={styles.title}>Recipe not found</Text>
-        <BackLink label="Library" onPress={() => router.push('/meals/recipes' as Href)} />
+        <BackLink label={back.label} onPress={back.onPress} />
       </View>
     );
   }
@@ -142,7 +144,7 @@ export function EditRecipeScreen() {
       style={importStyles.root}
       contentContainerStyle={[importStyles.content, desktop && importStyles.contentDesktop]}
       keyboardShouldPersistTaps="handled">
-      <BackLink label={recipe.name} onPress={() => router.push(recipeHref(recipe.id))} />
+      <BackLink label={back.pattern?.endsWith('/recipes/[id]') ? recipe.name : back.label} onPress={back.onPress} />
       <Text style={styles.kicker}>{householdOwned ? 'Household recipe' : 'Catalog recipe'}</Text>
       <Text style={[styles.title, desktop && styles.titleDesktop]}>Edit recipe</Text>
       <Text style={styles.lede}>

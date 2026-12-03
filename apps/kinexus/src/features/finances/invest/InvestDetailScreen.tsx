@@ -32,6 +32,7 @@ import { Sheet } from '@/src/features/meals/meals-kit';
 import { EmptyState, LoadingState } from '@/src/features/shell/states';
 import { colors, space } from '@/src/features/shell/theme';
 import { useExperienceMode } from '@/src/lib/experience-mode';
+import { useBackLink } from '@/src/lib/navigation';
 
 const LIST_HREF = '/finances/invest' as Href;
 const ALERT_KINDS: InvestmentAlertKind[] = ['above', 'below', 'pct_move'];
@@ -59,10 +60,7 @@ export function InvestDetailScreen({ itemId }: { itemId: string }) {
   const trades = useMemo(() => invest.trades.filter((entry) => entry.itemId === itemId), [invest.trades, itemId]);
   const summary = useMemo(() => tradeJournalSummary(trades), [trades]);
 
-  function goBack() {
-    if (router.canGoBack()) router.back();
-    else router.replace(LIST_HREF);
-  }
+  const back = useBackLink(LIST_HREF, 'Watchlist');
 
   async function run(fn: () => Promise<unknown>): Promise<boolean> {
     setActionError(null);
@@ -83,7 +81,7 @@ export function InvestDetailScreen({ itemId }: { itemId: string }) {
   if (!item) {
     return (
       <FinancesChrome desktop={desktop} kicker="Watchlist" title="Idea">
-        <BackLink label="Watchlist" onPress={goBack} />
+        <BackLink label={back.label} onPress={back.onPress} />
         {!desktop ? <Text style={styles.pageTitle}>Idea</Text> : null}
         <EmptyState title="Idea not found" body="It may have been removed or made private.">
           <Btn label="Back to watchlist" onPress={() => router.replace(LIST_HREF)} />
@@ -101,7 +99,7 @@ export function InvestDetailScreen({ itemId }: { itemId: string }) {
   return (
     <>
       <FinancesChrome desktop={desktop} kicker={investmentStatusLabel(item.status)} title={item.symbol ?? item.title}>
-        <BackLink label="Watchlist" onPress={goBack} />
+        <BackLink label={back.label} onPress={back.onPress} />
         {!desktop ? <Text style={styles.pageTitle}>{item.symbol ?? item.title}</Text> : null}
         {item.symbol ? <Text style={styles.name}>{item.title}</Text> : null}
         <ErrorText message={invest.error ? actionErrorMessage(invest.error) : actionError} />

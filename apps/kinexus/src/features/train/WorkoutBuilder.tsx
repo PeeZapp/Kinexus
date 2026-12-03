@@ -281,6 +281,7 @@ export function WorkoutBuilder({
   buddies = [],
   editable,
   onClose,
+  closeLabel,
   onEdit,
   onDelete,
   onShare,
@@ -294,6 +295,8 @@ export function WorkoutBuilder({
   buddies?: { id: string; name: string }[];
   editable: boolean;
   onClose?: () => void;
+  /** Page mode: name of the page Back returns to. */
+  closeLabel?: string;
   /** Read-only viewer → open editor (Generate preview drafts). */
   onEdit?: () => void;
   onDelete?: () => void | Promise<void>;
@@ -1265,8 +1268,8 @@ export function WorkoutBuilder({
             onPress={onClose}
             hitSlop={8}
             accessibilityRole="button"
-            accessibilityLabel={presentation === 'modal' ? 'Close' : 'Back to workouts'}>
-            <Text style={styles.close}>{presentation === 'modal' ? 'Close' : 'Back'}</Text>
+            accessibilityLabel={presentation === 'modal' ? 'Close' : `Back to ${closeLabel ?? 'previous page'}`}>
+            <Text style={styles.close}>{presentation === 'modal' ? 'Close' : closeLabel ? `← ${closeLabel}` : 'Back'}</Text>
           </Pressable>
         </View>
       ) : null}

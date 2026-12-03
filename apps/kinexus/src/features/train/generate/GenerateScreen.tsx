@@ -48,6 +48,7 @@ import { colors, space } from '@/src/features/shell/theme';
 import { useExperienceMode } from '@/src/lib/experience-mode';
 import { useAuth } from '@/src/lib/auth';
 import { useHousehold } from '@/src/lib/household';
+import { useBackLink } from '@/src/lib/navigation';
 
 function daysForSplit(prefs: TrainGeneratePrefs): Day[] {
   if (prefs.days.length > 0) return prefs.days;
@@ -177,6 +178,7 @@ export function GenerateScreen() {
   const { mode } = useExperienceMode();
   const desktop = mode === 'desktop';
   const router = useRouter();
+  const back = useBackLink('/train' as Href, 'Training plan');
   const { user } = useAuth();
   const { activeHousehold, people } = useHousehold();
   const userId = user && !user.isDevBypass ? user.id : null;
@@ -542,7 +544,8 @@ export function GenerateScreen() {
     onOpenDayMenu: (day: Day) => setMenuDay(day),
     onApply: () => void apply(),
     applying,
-    onBack: () => router.push('/train' as Href),
+    onBack: back.onPress,
+    backLabel: back.label,
   };
 
   return (

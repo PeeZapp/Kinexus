@@ -6,6 +6,7 @@ export type AiFeature =
   | 'estimate_recipe_nutrition'
   | 'classify_budget'
   | 'read_bank_screenshots'
+  | 'read_shopping_list'
   | 'recipe_import_structure'
   | 'catalog_refresh'
   | 'readlist_recommend';

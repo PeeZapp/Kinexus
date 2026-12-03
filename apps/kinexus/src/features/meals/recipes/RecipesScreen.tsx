@@ -127,7 +127,7 @@ export function RecipesScreen() {
     showFlag: meals.isCatalogEditor && !restricted,
     showImport: !restricted,
     emptyBody: restricted
-      ? 'Only recipes approved for you are listed. Lunch and dinner are separate lists — ask an owner to add more in Picks.'
+      ? 'Only recipes approved for you are listed. Lunch and dinner are separate lists — ask an adult to add more on your card in Settings → People.'
       : undefined,
     allergenAlertFor: (recipe: Recipe) => householdAllergenAlertLabel(recipe, householdAllergies),
     onOpen: (id: string) => router.push(recipeHref(id)),

@@ -15,12 +15,6 @@ const TABS = [
     match: (p: string) => p.startsWith('/meals/generate'),
     managersOnly: true,
   },
-  {
-    href: '/meals/picks' as Href,
-    label: 'Picks',
-    match: (p: string) => p.startsWith('/meals/picks'),
-    managersOnly: true,
-  },
   { href: '/meals/shopping' as Href, label: 'Shopping', match: (p: string) => p.startsWith('/meals/shopping') },
   { href: '/meals/pantry' as Href, label: 'Pantry', match: (p: string) => p.startsWith('/meals/pantry') },
   {

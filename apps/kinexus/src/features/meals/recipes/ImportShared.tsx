@@ -1,6 +1,5 @@
 import { Children, type ReactNode, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useRouter } from 'expo-router';
 import type { Href } from 'expo-router';
 import { ALLERGEN_OPTIONS, CUISINE_SUGGESTIONS, DIETARY_OPTIONS, EQUIPMENT_OPTIONS, MEAL_SLOTS, RECIPE_CLASSES, type RecipeClass } from '@kinexus/domain';
 
@@ -12,6 +11,7 @@ import { IngredientEditor, MethodEditor } from '@/src/features/meals/recipes/rec
 import { RecipeCoverPicker } from '@/src/features/meals/recipes/RecipeCoverPicker';
 import type { RecipeFormState } from '@/src/features/meals/recipes/recipe-form';
 import type { ImportSource, MissingRecipe } from '@/src/lib/meals-api';
+import { useBackLink } from '@/src/lib/navigation';
 import { openRecipeLink } from '@/src/features/meals/recipes/link-recipe';
 import { colors, radius, space } from '@/src/features/shell/theme';
 
@@ -66,19 +66,12 @@ const SOURCE_TITLE: Record<ImportSource, string> = {
 };
 
 export function ImportView(props: ImportRecipeViewProps) {
-  const router = useRouter();
   const [pane, setPane] = useState(0);
   const [rowWidth, setRowWidth] = useState(0);
   const pad = pane >= 1200 ? 32 : pane >= 800 ? 24 : 16;
   const rail = rowWidth >= 900;
 
-  function goBack() {
-    if (router.canGoBack()) {
-      router.back();
-      return;
-    }
-    router.push('/meals/recipes' as Href);
-  }
+  const back = useBackLink('/meals/recipes' as Href, 'Recipes');
 
   return (
     <KeyboardAvoidingView
@@ -94,7 +87,7 @@ export function ImportView(props: ImportRecipeViewProps) {
         }}>
         <View style={[styles.page, { paddingHorizontal: pad, paddingTop: pad }]}>
           <View style={styles.header}>
-            <BackLink label="Library" onPress={goBack} />
+            <BackLink label={back.label} onPress={back.onPress} />
           </View>
           {!props.online ? <ErrorText message={props.blockedReason} /> : null}
           <View

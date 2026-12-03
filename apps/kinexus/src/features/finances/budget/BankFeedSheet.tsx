@@ -1,12 +1,19 @@
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
+  BANK_FEED_MAX_YEARS_BACK,
   bankFeedFreshness,
+  bankFeedRangeError,
+  bankFeedStartDateError,
   bankFeedStatusLabel,
+  defaultBankFeedStartDate,
+  formatBankFeedDate,
   type BankFeed,
   type BankFeedAccount,
 } from '@kinexus/domain';
 
+import { IsoDatePicker } from '@/src/features/household/IsoDatePicker';
 import { Btn } from '@/src/features/household/ui';
 import { Sheet } from '@/src/features/meals/meals-kit';
 import { colors, radius, space } from '@/src/features/shell/theme';
@@ -23,6 +30,7 @@ export function BankFeedSheet({
   onClose,
   onConnect,
   onSync,
+  onPull,
   onDisconnect,
   onToggleAccount,
   onReview,
@@ -36,14 +44,132 @@ export function BankFeedSheet({
   busy?: boolean;
   error?: string | null;
   onClose: () => void;
-  onConnect: () => Promise<void>;
+  /** startDate is only sent for a new connection or a reconnect, not for changing shared accounts. */
+  onConnect: (startDate?: string) => Promise<void>;
   onSync: () => Promise<void>;
+  /** Resolves true when the pull worked (the form then closes). */
+  onPull: (from: string, to: string) => Promise<boolean>;
   onDisconnect: (feed: BankFeed) => Promise<void>;
   onToggleAccount: (account: BankFeedAccount) => Promise<void>;
   onReview: () => void;
 }) {
   const myFeed = feeds.find((feed) => feed.connectedBy === userId) ?? null;
   const anyActive = feeds.some((feed) => feed.status === 'active');
+  const thisYear = new Date().getFullYear();
+  const minYear = thisYear - BANK_FEED_MAX_YEARS_BACK;
+
+  const [mode, setMode] = useState<'idle' | 'connect' | 'pull'>('idle');
+  const [startDate, setStartDate] = useState<string | null>(null);
+  const [pullFrom, setPullFrom] = useState<string | null>(null);
+  const [pullTo, setPullTo] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!visible) {
+      setMode('idle');
+      setFormError(null);
+    }
+  }, [visible]);
+
+  const openConnect = () => {
+    setStartDate(myFeed?.syncStartDate ?? defaultBankFeedStartDate());
+    setFormError(null);
+    setMode('connect');
+  };
+
+  const openPull = () => {
+    const today = new Date().toISOString().slice(0, 10);
+    setPullFrom(defaultBankFeedStartDate());
+    setPullTo(today);
+    setFormError(null);
+    setMode('pull');
+  };
+
+  const submitConnect = async () => {
+    const problem = bankFeedStartDateError(startDate);
+    if (problem || !startDate) {
+      setFormError(problem ?? 'Pick a start date');
+      return;
+    }
+    setFormError(null);
+    await onConnect(startDate);
+  };
+
+  const submitPull = async () => {
+    const problem = bankFeedRangeError(pullFrom, pullTo);
+    if (problem || !pullFrom || !pullTo) {
+      setFormError(problem ?? 'Pick both dates');
+      return;
+    }
+    setFormError(null);
+    if (await onPull(pullFrom, pullTo)) setMode('idle');
+  };
+
+  if (mode === 'connect') {
+    return (
+      <Sheet visible={visible} title="Connect my bank" onClose={onClose}>
+        <View style={styles.stack}>
+          <Text style={styles.copy}>
+            Pick the first day you want bank transactions from. Kinexus brings in everything from this date onwards,
+            then keeps checking for new ones. You only set this once.
+          </Text>
+          <IsoDatePicker
+            label="Bring in transactions from"
+            value={startDate}
+            onChange={setStartDate}
+            minYear={minYear}
+            maxYear={thisYear}
+            yearOrder="desc"
+          />
+          <Text style={styles.meta}>
+            Need older transactions later? Use “Pull transactions” on the Bank feed screen.
+          </Text>
+          {formError ? <Text style={styles.error}>{formError}</Text> : null}
+          {error ? <Text style={styles.error}>{error}</Text> : null}
+          <View style={styles.actions}>
+            <Btn label="Continue to OpenFeed" onPress={() => void submitConnect()} busy={busy} />
+            <Btn label="Back" variant="secondary" onPress={() => setMode('idle')} disabled={busy} />
+          </View>
+        </View>
+      </Sheet>
+    );
+  }
+
+  if (mode === 'pull') {
+    return (
+      <Sheet visible={visible} title="Pull transactions" onClose={onClose}>
+        <View style={styles.stack}>
+          <Text style={styles.copy}>
+            Pick a From date and a To date. Kinexus fetches every bank transaction between them from all your shared
+            accounts. Anything already in your list is skipped automatically.
+          </Text>
+          <IsoDatePicker
+            label="From"
+            value={pullFrom}
+            onChange={setPullFrom}
+            minYear={minYear}
+            maxYear={thisYear}
+            yearOrder="desc"
+          />
+          <IsoDatePicker
+            label="To"
+            value={pullTo}
+            onChange={setPullTo}
+            minYear={minYear}
+            maxYear={thisYear}
+            yearOrder="desc"
+          />
+          <Text style={styles.meta}>You can pull up to 2 years at a time.</Text>
+          {formError ? <Text style={styles.error}>{formError}</Text> : null}
+          {error ? <Text style={styles.error}>{error}</Text> : null}
+          <View style={styles.actions}>
+            <Btn label="Pull transactions" onPress={() => void submitPull()} busy={busy} />
+            <Btn label="Back" variant="secondary" onPress={() => setMode('idle')} disabled={busy} />
+          </View>
+        </View>
+      </Sheet>
+    );
+  }
 
   return (
     <Sheet visible={visible} title="Bank feed" onClose={onClose}>
@@ -77,6 +203,9 @@ export function BankFeedSheet({
                 <Text style={[styles.status, problem && styles.statusWarn]}>{bankFeedStatusLabel(feed.status)}</Text>
               </View>
               {feed.status === 'active' ? <Text style={styles.meta}>{bankFeedFreshness(feed.lastSyncedAt)}</Text> : null}
+              {feed.syncStartDate ? (
+                <Text style={styles.meta}>Transactions from {formatBankFeedDate(feed.syncStartDate)}</Text>
+              ) : null}
               {feed.statusDetail ? <Text style={styles.meta}>{feed.statusDetail}</Text> : null}
               {feed.lastSyncError ? <Text style={styles.error}>Last check failed: {feed.lastSyncError}</Text> : null}
 
@@ -102,7 +231,7 @@ export function BankFeedSheet({
 
               <View style={styles.actions}>
                 {mine && feed.status !== 'active' ? (
-                  <Btn label="Reconnect" onPress={() => void onConnect()} busy={busy} />
+                  <Btn label="Reconnect" onPress={openConnect} busy={busy} />
                 ) : null}
                 {mine && feed.status === 'active' ? (
                   <Btn label="Change shared accounts" variant="secondary" onPress={() => void onConnect()} busy={busy} />
@@ -116,9 +245,12 @@ export function BankFeedSheet({
         })}
 
         <View style={styles.actions}>
-          {!myFeed ? <Btn label="Connect my bank" onPress={() => void onConnect()} busy={busy} /> : null}
+          {!myFeed ? <Btn label="Connect my bank" onPress={openConnect} busy={busy} /> : null}
           {anyActive ? (
             <Btn label="Check for new transactions" variant="secondary" onPress={() => void onSync()} busy={busy} />
+          ) : null}
+          {anyActive && canManage ? (
+            <Btn label="Pull transactions" variant="secondary" onPress={openPull} busy={busy} />
           ) : null}
         </View>
         {anyActive ? (

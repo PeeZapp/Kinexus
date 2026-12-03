@@ -20,7 +20,7 @@ export function GenerateMobile(props: TrainGenerateViewProps) {
       style={styles.root}
       contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 28 }]}
       keyboardShouldPersistTaps="handled">
-      <BackLink label="Plan" onPress={props.onBack} />
+      <BackLink label={props.backLabel} onPress={props.onBack} />
       <TrainGenerateAudiencePicker
         audience={props.prefs.audience}
         onChangeAudience={(audience) => props.onChangePrefs({ audience })}

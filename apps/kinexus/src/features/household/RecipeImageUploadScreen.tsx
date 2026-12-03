@@ -14,7 +14,6 @@ import {
 } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Clipboard from 'expo-clipboard';
-import { useRouter } from 'expo-router';
 
 import { rpc } from '@kinexus/db';
 
@@ -27,6 +26,7 @@ import { colors, radius, space } from '@/src/features/shell/theme';
 import { useAuth } from '@/src/lib/auth';
 import { useHousehold } from '@/src/lib/household';
 import { supabase } from '@/src/lib/supabase';
+import { useBackLink } from '@/src/lib/navigation';
 
 const BUCKET = 'catalog-recipe-images';
 const MAX_BYTES = 5_242_880;
@@ -177,7 +177,7 @@ async function uploadRecipeImage(
 }
 
 export function RecipeImageUploadScreen() {
-  const router = useRouter();
+  const back = useBackLink('/settings/preferences', 'Preferences');
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const { activeHousehold } = useHousehold();
@@ -395,7 +395,7 @@ export function RecipeImageUploadScreen() {
   if (!editorQuery.data) {
     return (
       <ScrollView style={styles.root} contentContainerStyle={styles.content}>
-        <BackLink label="Preferences" onPress={() => router.replace('/settings/preferences')} />
+        <BackLink label={back.label} onPress={back.onPress} />
         <Text style={styles.lede}>
           Only the catalog editor can upload seed recipe photos. Open Meals once as a household owner
           to claim that role, then return here.
@@ -406,7 +406,7 @@ export function RecipeImageUploadScreen() {
 
   return (
     <ScrollView style={styles.root} contentContainerStyle={styles.content}>
-      <BackLink label="Preferences" onPress={() => router.replace('/settings/preferences')} />
+      <BackLink label={back.label} onPress={back.onPress} />
       <Text style={styles.lede}>
         {recipes.length} recipes still need a photo
         {householdCount || catalogCount

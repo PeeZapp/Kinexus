@@ -5,6 +5,9 @@ import { DAY_LABELS, MEAL_SLOTS } from '@kinexus/domain';
 
 import { Btn, ErrorText } from '@/src/features/household/ui';
 import {
+  AudiencePicker,
+  DayPicker,
+  GenerateCard,
   GenerateModePicker,
   GoalsEditor,
   MealPrepControls,
@@ -16,7 +19,6 @@ import { generatedMealFacts, type GenerateViewProps } from '@/src/features/meals
 import { GenerateMealFooter } from '@/src/features/meals/generate/GenerateMealFooter';
 import { RecipePhoto } from '@/src/features/meals/RecipePhoto';
 import { weekApplyLabel } from '@/src/features/meals/week-labels';
-import { DayPicker, GenerateAudiencePicker } from '@/src/features/shell/generate-controls';
 import { colors, radius, space } from '@/src/features/shell/theme';
 
 export function GenerateMobile(props: GenerateViewProps) {
@@ -30,11 +32,14 @@ export function GenerateMobile(props: GenerateViewProps) {
       keyboardShouldPersistTaps="handled">
       <GenerateModePicker mode={props.mode} onChange={props.onChangeMode} />
 
-      <View style={styles.form}>
-        <GenerateAudiencePicker
+      <GenerateCard
+        title={props.mode === 'meal_prep' ? 'Prep plan' : 'Plan'}
+        subtitle={`${props.recipeCount} recipes · ${props.dietarySummary}`}>
+        <AudiencePicker
           people={props.people}
           selectedIds={props.audienceIds}
           onChange={props.onChangeAudience}
+          desktop={false}
         />
         {props.mode === 'meal_prep' ? (
           <MealPrepControls
@@ -56,22 +61,25 @@ export function GenerateMobile(props: GenerateViewProps) {
             onSelectAll={props.onSelectAllDays}
           />
         )}
-        <SlotPicker selected={props.selected} onToggle={props.onToggleSlot} />
+      </GenerateCard>
+
+      <GenerateCard title="Meals">
+        <SlotPicker selected={props.selected} onToggle={props.onToggleSlot} desktop={false} />
+      </GenerateCard>
+
+      <GenerateCard title="Portions & budget">
         <ServesPicker value={props.serves} onChange={props.onChangeServes} />
         <WeeklyBudgetField
           value={props.weeklyBudget}
           onChange={props.onChangeWeeklyBudget}
           lines={props.budgetLines}
         />
-        <GoalsEditor goals={props.goals} onChange={props.onChangeGoals} desktop={false} />
-      </View>
+      </GenerateCard>
 
-      <Text style={styles.meta}>
-        {props.recipeCount} recipes · {props.dietarySummary}
-      </Text>
+      <GoalsEditor goals={props.goals} onChange={props.onChangeGoals} desktop={false} />
 
       <Btn
-        label={props.mode === 'meal_prep' ? `Prep ${props.fillableCount}` : `Generate ${props.fillableCount}`}
+        label={props.mode === 'meal_prep' ? `Prep ${props.fillableCount} meals` : `Generate ${props.fillableCount} meals`}
         onPress={props.onGenerate}
         disabled={!canGenerate}
       />
@@ -81,7 +89,7 @@ export function GenerateMobile(props: GenerateViewProps) {
       {props.preview ? (
         <>
           <View style={styles.stats}>
-            <Text style={styles.stat}>~{props.avgCal} kcal</Text>
+            <Text style={styles.stat}>~{props.avgCal} kcal / day</Text>
             <Text style={styles.statDot}>·</Text>
             <Text style={styles.stat}>~{props.avgProt}g protein</Text>
             {props.previewSpend ? (
@@ -148,19 +156,7 @@ const styles = StyleSheet.create({
   content: {
     paddingHorizontal: space.md,
     paddingTop: space.sm,
-    gap: 14,
-  },
-  form: {
-    backgroundColor: colors.bgCard,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.lg,
-    padding: space.md,
-  },
-  meta: {
-    color: colors.textDim,
-    fontSize: 12,
-    lineHeight: 16,
+    gap: 16,
   },
   emptyHint: {
     color: colors.textMuted,
@@ -178,6 +174,12 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   stats: {
+    backgroundColor: colors.bgCard,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.lg,
+    paddingHorizontal: space.md,
+    paddingVertical: 12,
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',

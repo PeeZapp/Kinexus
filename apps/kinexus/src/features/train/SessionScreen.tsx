@@ -87,6 +87,7 @@ import { colors, radius } from '@/src/features/shell/theme';
 import { useAuth } from '@/src/lib/auth';
 import { useHousehold } from '@/src/lib/household';
 import { useUnits } from '@/src/lib/use-units';
+import { useBackLink } from '@/src/lib/navigation';
 
 const REST_TIMES = [60, 90, 120] as const;
 
@@ -237,6 +238,8 @@ export function SessionScreen({
   planDayId?: string;
 }) {
   const router = useRouter();
+  const back = useBackLink('/train/workouts' as Href, 'Workouts');
+  const goBack = back.onPress;
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const narrow = width < 420;
@@ -248,6 +251,19 @@ export function SessionScreen({
   const canSave = canCreateShared(role);
   const [sets, setSets] = useState<SessionSet[]>([]);
   const [weightDraft, setWeightDraft] = useState<Record<string, string>>({});
+  /** Ticked sets are locked; ids here were reopened with the edit button. */
+  const [unlocked, setUnlocked] = useState<Set<string>>(() => new Set());
+  const writeChains = useRef(new Map<string, Promise<void>>());
+
+  /** Serialise writes per set so a slow earlier keystroke can't land after a later one. */
+  function queueSetWrite(setId: string, write: () => Promise<void>): Promise<void> {
+    const previous = writeChains.current.get(setId) ?? Promise.resolve();
+    const next = previous.catch(() => undefined).then(write);
+    writeChains.current.set(setId, next);
+    return next.catch((err: unknown) => {
+      setError(err instanceof Error ? err.message : 'Could not save set');
+    });
+  }
 
   useEffect(() => {
     setWeightDraft({});
@@ -334,9 +350,10 @@ export function SessionScreen({
       .catch(() => undefined);
   }, [userId]);
 
+  const activeHouseholdId = activeHousehold?.id ?? null;
   useEffect(() => {
-    if (!activeHousehold || !userId) return;
-    const householdId = activeHousehold.id;
+    if (!activeHouseholdId || !userId) return;
+    const householdId = activeHouseholdId;
     let cancelled = false;
     void (async () => {
       try {
@@ -413,6 +430,9 @@ export function SessionScreen({
         if (cancelled) return;
         setSessionId(opened.sessionId);
         setSets(opened.sets);
+        // Pin the URL to the live session so back, refresh and rest-timer links
+        // resume it instead of re-entering the start flow.
+        router.replace(`/train/session/live/${opened.sessionId}` as Href);
       } catch (err: unknown) {
         if (!cancelled) setError(err instanceof Error ? err.message : 'Could not start');
       }
@@ -420,7 +440,7 @@ export function SessionScreen({
     return () => {
       cancelled = true;
     };
-  }, [activeHousehold, userId, workoutId, liveSessionId, planDayId]);
+  }, [activeHouseholdId, userId, workoutId, liveSessionId, planDayId]);
 
   useEffect(() => {
     focusRestoreAttempted.current = false;
@@ -688,16 +708,17 @@ export function SessionScreen({
 
     await Promise.all(
       persistTargets.map((item) =>
-        updateSet(
-          item.id,
-          {
-            weight: weightDisplay !== undefined ? weightDisplay : item.weight,
-            reps: item.reps,
-            done: item.done,
-            durationSec: item.durationSec,
-            distanceKm: item.distanceKm,
-          },
-          weightDisplay !== undefined ? weightUnit : 'kg',
+        queueSetWrite(item.id, () =>
+          updateSet(
+            item.id,
+            {
+              weight: weightDisplay !== undefined ? weightDisplay : item.weight,
+              reps: item.reps,
+              durationSec: item.durationSec,
+              distanceKm: item.distanceKm,
+            },
+            weightDisplay !== undefined ? weightUnit : 'kg',
+          ),
         ),
       ),
     );
@@ -706,11 +727,45 @@ export function SessionScreen({
   async function markSetsDone(targets: SessionSet[], done: boolean) {
     if (targets.length === 0) return;
     const ids = new Set(targets.map((set) => set.id));
+    // Carry each ticked set's values into the next open row of the same exercise.
+    const prefilled: SessionSet[] = [];
+    if (done) {
+      for (const target of targets) {
+        const source = sets.find((item) => item.id === target.id) ?? target;
+        const below = sets
+          .filter((item) => item.position === target.position && item.setIndex > target.setIndex)
+          .sort((a, b) => a.setIndex - b.setIndex)[0];
+        if (!below || below.done || ids.has(below.id)) continue;
+        prefilled.push({
+          ...below,
+          weight: source.weight,
+          reps: source.reps,
+          durationSec: source.durationSec,
+          distanceKm: source.distanceKm,
+        });
+      }
+    }
+    const prefillById = new Map(prefilled.map((item) => [item.id, item]));
     let nextSets: SessionSet[] = [];
     setSets((current) => {
-      nextSets = current.map((item) => (ids.has(item.id) ? { ...item, done } : item));
+      nextSets = current.map((item) =>
+        ids.has(item.id) ? { ...item, done } : (prefillById.get(item.id) ?? item),
+      );
       return nextSets;
     });
+    setUnlocked((current) => {
+      if (![...ids].some((id) => current.has(id))) return current;
+      const next = new Set(current);
+      for (const id of ids) next.delete(id);
+      return next;
+    });
+    if (prefilled.length > 0) {
+      setWeightDraft((current) => {
+        const next = { ...current };
+        for (const item of prefilled) delete next[item.id];
+        return next;
+      });
+    }
     if (done) {
       const anchor = targets[targets.length - 1];
       const nextOpen =
@@ -727,7 +782,21 @@ export function SessionScreen({
     } else if (targets[0]) {
       rememberFocus(targets[0].id);
     }
-    await Promise.all(targets.filter((set) => set.done !== done).map((set) => updateSet(set.id, { done })));
+    await Promise.all([
+      ...targets
+        .filter((set) => set.done !== done)
+        .map((set) => queueSetWrite(set.id, () => updateSet(set.id, { done }))),
+      ...prefilled.map((item) =>
+        queueSetWrite(item.id, () =>
+          updateSet(item.id, {
+            weight: item.weight,
+            reps: item.reps,
+            durationSec: item.durationSec,
+            distanceKm: item.distanceKm,
+          }),
+        ),
+      ),
+    ]);
   }
 
   function setsInClusterRound(cluster: ExerciseCluster, setIndex: number): SessionSet[] {
@@ -1110,7 +1179,7 @@ export function SessionScreen({
         );
         if (saveIt) await saveWorkoutToLibrary(linkedWorkoutId);
       }
-      router.replace('/train/workouts' as Href);
+      goBack();
     } catch (err: unknown) {
       setScoreOpen(false);
       setError(err instanceof Error ? err.message : 'Could not finish the workout');
@@ -1147,8 +1216,8 @@ export function SessionScreen({
               <Text style={styles.pageBack}>Save</Text>
             </Pressable>
           ) : null}
-          <Pressable onPress={() => router.replace('/train/workouts' as Href)} hitSlop={8} accessibilityRole="button" accessibilityLabel="Back to workouts">
-            <Text style={styles.pageBack}>Back</Text>
+          <Pressable onPress={goBack} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Back to ${back.label}`}>
+            <Text style={styles.pageBack}>← {back.label}</Text>
           </Pressable>
         </View>
       </View>
@@ -1371,7 +1440,9 @@ export function SessionScreen({
                   />
                 ) : null}
                 <View style={styles.sets}>
-                  {group.map((set, index) => (
+                  {group.map((set, index) => {
+                    const locked = set.done && !unlocked.has(set.id);
+                    return (
                     <View
                       key={set.id}
                       ref={(node) => {
@@ -1401,7 +1472,8 @@ export function SessionScreen({
                                   reps: `${minutes} min`,
                                 });
                               }}
-                              style={styles.setInput}
+                              editable={!locked}
+                              style={[styles.setInput, locked && styles.setInputLocked]}
                             />
                           </View>
                           {showOptionalKm ? (
@@ -1420,7 +1492,8 @@ export function SessionScreen({
                                   if (!Number.isFinite(km) || km < 0) return;
                                   void patch(set, { distanceKm: Math.min(999, km) });
                                 }}
-                                style={styles.setInput}
+                                editable={!locked}
+                                style={[styles.setInput, locked && styles.setInputLocked]}
                               />
                             </View>
                           ) : null}
@@ -1444,7 +1517,8 @@ export function SessionScreen({
                                 reps: `${seconds} s`,
                               });
                             }}
-                            style={styles.setInput}
+                            editable={!locked}
+                            style={[styles.setInput, locked && styles.setInputLocked]}
                           />
                         </View>
                       ) : unit === 'km' ? (
@@ -1466,7 +1540,8 @@ export function SessionScreen({
                                 reps: `${km} km`,
                               });
                             }}
-                            style={styles.setInput}
+                            editable={!locked}
+                            style={[styles.setInput, locked && styles.setInputLocked]}
                           />
                         </View>
                       ) : unit === 'm' ? (
@@ -1488,7 +1563,8 @@ export function SessionScreen({
                                 reps: `${metres} m`,
                               });
                             }}
-                            style={styles.setInput}
+                            editable={!locked}
+                            style={[styles.setInput, locked && styles.setInputLocked]}
                           />
                         </View>
                       ) : (
@@ -1499,7 +1575,8 @@ export function SessionScreen({
                               value={weightDraft[set.id] ?? displayWeight(set.weight, weightUnit)}
                               keyboardType="decimal-pad"
                               onChangeText={(weight) => void patch(set, {}, weight)}
-                              style={styles.setInput}
+                              editable={!locked}
+                              style={[styles.setInput, locked && styles.setInputLocked]}
                             />
                           </View>
                           <View style={styles.setField}>
@@ -1509,13 +1586,31 @@ export function SessionScreen({
                             <TextInput
                               value={set.reps}
                               onChangeText={(reps) => void patch(set, { reps })}
-                              style={styles.setInput}
+                              editable={!locked}
+                              style={[styles.setInput, locked && styles.setInputLocked]}
                               placeholder={targetRepsHint || undefined}
                               placeholderTextColor={colors.textDim}
                             />
                           </View>
                         </>
                       )}
+                      {set.done ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={locked ? `Edit set ${index + 1}` : `Lock set ${index + 1}`}
+                          onPress={() =>
+                            setUnlocked((current) => {
+                              const next = new Set(current);
+                              if (next.has(set.id)) next.delete(set.id);
+                              else next.add(set.id);
+                              return next;
+                            })
+                          }
+                          hitSlop={8}
+                          style={[styles.setEdit, !locked && styles.setEditOn]}>
+                          <Text style={[styles.setEditMark, !locked && styles.setEditMarkOn]}>{locked ? '✎' : '🔒'}</Text>
+                        </Pressable>
+                      ) : null}
                       <Pressable
                         accessibilityRole="checkbox"
                         accessibilityState={{ checked: set.done }}
@@ -1540,7 +1635,8 @@ export function SessionScreen({
                         <Text style={[styles.setCheckMark, set.done && styles.setCheckMarkOn]}>{set.done ? '✓' : ''}</Text>
                       </Pressable>
                     </View>
-                  ))}
+                    );
+                  })}
                 </View>
                 {unit === 'reps' ? (
                   <View style={styles.setActions}>
@@ -1981,6 +2077,19 @@ const styles = StyleSheet.create({
   },
   setFieldLabel: { color: colors.textDim, fontSize: 11, fontWeight: '700', flexShrink: 0, maxWidth: '70%' },
   setInput: { flex: 1, minWidth: 0, color: colors.text, fontSize: 15, fontWeight: '700', paddingVertical: 4 },
+  setInputLocked: { color: colors.textMuted },
+  setEdit: {
+    width: 28,
+    height: 28,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  setEditOn: { borderColor: colors.accent },
+  setEditMark: { color: colors.textMuted, fontSize: 14, fontWeight: '800' },
+  setEditMarkOn: { color: colors.accent },
   setCheck: {
     width: 32,
     height: 32,

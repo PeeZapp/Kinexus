@@ -24,6 +24,7 @@ import { useAuth } from '@/src/lib/auth';
 import { confirmAction } from '@/src/lib/confirm';
 import { useExperienceMode } from '@/src/lib/experience-mode';
 import { useHousehold } from '@/src/lib/household';
+import { useBackLink } from '@/src/lib/navigation';
 import { isLinkOnlyRecipe, openRecipeLink, sourceHostLabel } from '@/src/features/meals/recipes/link-recipe';
 
 const CATALOG_REMOVE_EMAIL = 'pzappft@gmail.com';
@@ -38,6 +39,10 @@ export function RecipeDetailScreen() {
   const servesParam = Array.isArray(serves) ? serves[0] : serves;
   const fromShopping = (Array.isArray(from) ? from[0] : from) === 'shopping';
   const router = useRouter();
+  const back = useBackLink(
+    (fromShopping ? '/meals/shopping' : '/meals/recipes') as Href,
+    fromShopping ? 'Shopping' : 'Recipes',
+  );
   const { mode } = useExperienceMode();
   const desktop = mode === 'desktop';
   const meals = useMealsSync();
@@ -107,15 +112,6 @@ export function RecipeDetailScreen() {
     router.push('/meals/recipes' as Href);
   }
 
-  function goBack() {
-    if (fromShopping) {
-      router.push('/meals/shopping' as Href);
-      return;
-    }
-    router.dismissTo('/meals/recipes' as Href);
-  }
-
-  const backLabel = fromShopping ? 'Shopping' : 'Library';
 
   async function removeFromCatalog() {
     if (!recipe || removing) return;
@@ -145,7 +141,7 @@ export function RecipeDetailScreen() {
     return (
       <View style={[styles.root, desktop && styles.rootDesktop]}>
         <Text style={styles.title}>Recipe not found</Text>
-        <BackLink label={backLabel} onPress={goBack} />
+        <BackLink label={back.label} onPress={back.onPress} />
       </View>
     );
   }
@@ -185,7 +181,7 @@ export function RecipeDetailScreen() {
   return (
     <>
     <ScrollView style={styles.root} contentContainerStyle={[styles.content, desktop && styles.contentDesktop]}>
-      <BackLink label={backLabel} onPress={goBack} />
+      <BackLink label={back.label} onPress={back.onPress} />
       <View style={[styles.hero, desktop && styles.heroDesktop]}>
         <RecipePhoto uri={recipe.imageUrl} emoji={recipe.emoji} size="fill" radius={0} />
         {canRemoveFromCatalog ? (

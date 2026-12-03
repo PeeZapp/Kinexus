@@ -1,4 +1,14 @@
-import { canEnterBudgetAmounts, canManageBudgetPlan, mapOpenFeedTxn, type HouseholdRole, type OpenFeedTransaction } from '@kinexus/domain';
+import {
+  bankFeedRangeError,
+  bankFeedStartDateError,
+  bankFeedSyncFrom,
+  canEnterBudgetAmounts,
+  canManageBudgetPlan,
+  defaultBankFeedStartDate,
+  mapOpenFeedTxn,
+  type HouseholdRole,
+  type OpenFeedTransaction,
+} from '@kinexus/domain';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { cronAuthorized } from '../../prices.js';
@@ -30,6 +40,7 @@ type FeedRow = {
   grant_id: string | null;
   status: 'pending' | 'active' | 'needs_reauth' | 'suspended' | 'revoked';
   last_synced_at: string | null;
+  sync_start_date: string | null;
 };
 
 type SecretRow = {
@@ -167,23 +178,18 @@ async function purgeRevoked(admin: SupabaseClient, feedId: string, detail: strin
 
 // ---------- sync ----------
 
-function isoDate(date: Date): string {
-  return date.toISOString().slice(0, 10);
-}
-
-function syncFromDate(lastSyncedAt: string | null): string {
-  if (lastSyncedAt) {
-    const from = new Date(Date.parse(lastSyncedAt) - OVERLAP_DAYS * 24 * 60 * 60 * 1000);
-    return isoDate(from);
-  }
-  // First sync: start of the previous month, so the current budget month is fully covered.
-  const now = new Date();
-  return isoDate(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)));
-}
-
 export type FeedSyncResult = { feedId: string; added: number; error?: string };
 
-export async function syncFeed(admin: SupabaseClient, feed: FeedRow): Promise<FeedSyncResult> {
+/**
+ * Pull transactions for a feed. Without `range` this is the normal incremental sync
+ * (from the chosen start date / last sync). With `range` it's a manual date-range pull that
+ * doesn't move the incremental sync position.
+ */
+export async function syncFeed(
+  admin: SupabaseClient,
+  feed: FeedRow,
+  range?: { from: string; to: string },
+): Promise<FeedSyncResult> {
   if (feed.status !== 'active') return { feedId: feed.id, added: 0, error: `Feed is ${feed.status}` };
   try {
     const accessToken = await accessTokenFor(admin, feed.id);
@@ -215,10 +221,12 @@ export async function syncFeed(admin: SupabaseClient, feed: FeedRow): Promise<Fe
       .filter((row) => row.enabled && shared.has(row.account_id as string))
       .map((row) => row.account_id as string);
 
-    const oldest = syncFromDate(feed.last_synced_at);
+    const oldest =
+      range?.from ??
+      bankFeedSyncFrom({ syncStartDate: feed.sync_start_date, lastSyncedAt: feed.last_synced_at, overlapDays: OVERLAP_DAYS });
     let added = 0;
     for (const accountId of enabled) {
-      const raw = await listTransactions<OpenFeedTransaction>(accessToken, accountId, oldest);
+      const raw = await listTransactions<OpenFeedTransaction>(accessToken, accountId, oldest, range?.to);
       const rows = raw
         .map((txn) => mapOpenFeedTxn(txn))
         .filter((txn): txn is NonNullable<typeof txn> => txn !== null)
@@ -242,11 +250,13 @@ export async function syncFeed(admin: SupabaseClient, feed: FeedRow): Promise<Fe
       }
     }
 
-    await updateFeed(admin, feed.id, {
-      last_synced_at: new Date().toISOString(),
-      last_sync_error: null,
-      status_detail: null,
-    });
+    await updateFeed(
+      admin,
+      feed.id,
+      range
+        ? { last_sync_error: null }
+        : { last_synced_at: new Date().toISOString(), last_sync_error: null, status_detail: null },
+    );
     return { feedId: feed.id, added };
   } catch (err) {
     if (err instanceof OpenFeedError) {
@@ -282,7 +292,7 @@ async function activateFeed(admin: SupabaseClient, feedId: string, grantId: stri
 export async function handleBankFeedConnect(
   request: Request,
   userId: string,
-  body: { householdId?: unknown; budgetId?: unknown },
+  body: { householdId?: unknown; budgetId?: unknown; startDate?: unknown },
 ): Promise<HandlerResult> {
   const blocked = notReady();
   if (blocked) return blocked;
@@ -311,17 +321,35 @@ export async function handleBankFeedConnect(
     .maybeSingle();
   if (existingError) throw existingError;
 
+  // Start date is chosen once, when (re)connecting. Ignored when amending an active feed's accounts.
+  const rawStart = str(body.startDate);
+  if (rawStart) {
+    const startError = bankFeedStartDateError(rawStart);
+    if (startError) return { status: 400, body: { error: startError } };
+  }
+
   let feed = existing as FeedRow | null;
   if (!feed) {
     const { data, error } = await admin
       .from('finance_bank_feeds')
-      .insert({ household_id: householdId, budget_id: budgetId, connected_by: userId, status: 'pending' })
+      .insert({
+        household_id: householdId,
+        budget_id: budgetId,
+        connected_by: userId,
+        status: 'pending',
+        sync_start_date: rawStart || defaultBankFeedStartDate(),
+      })
       .select('*')
       .single();
     if (error) throw error;
     feed = data as FeedRow;
   } else if (feed.status !== 'active') {
-    await updateFeed(admin, feed.id, { status: 'pending', budget_id: budgetId });
+    await updateFeed(admin, feed.id, {
+      status: 'pending',
+      budget_id: budgetId,
+      // A new start date restarts the first pull from that date (dedupe keeps it safe).
+      ...(rawStart ? { sync_start_date: rawStart, last_synced_at: null } : {}),
+    });
   }
 
   const state = randomToken();
@@ -468,6 +496,42 @@ export async function handleBankFeedSync(userId: string, body: { householdId?: u
     status: 200,
     body: { added: results.reduce((sum, r) => sum + r.added, 0), results },
   };
+}
+
+/** Manual "Pull transactions" for a date range, across the household's active feeds. */
+export async function handleBankFeedPull(
+  userId: string,
+  body: { householdId?: unknown; from?: unknown; to?: unknown },
+): Promise<HandlerResult> {
+  const blocked = notReady();
+  if (blocked) return blocked;
+  const householdId = str(body.householdId);
+  if (!householdId) return { status: 400, body: { error: 'householdId is required' } };
+  const from = str(body.from);
+  const to = str(body.to);
+  const rangeError = bankFeedRangeError(from, to);
+  if (rangeError) return { status: 400, body: { error: rangeError } };
+
+  const admin = createServiceClient();
+  const role = await memberRole(admin, userId, householdId);
+  if (!canEnterBudgetAmounts(role)) return { status: 403, body: { error: 'You do not have access to this budget' } };
+
+  const { data, error } = await admin
+    .from('finance_bank_feeds')
+    .select('*')
+    .eq('household_id', householdId)
+    .eq('status', 'active');
+  if (error) throw error;
+  const feeds = (data as FeedRow[] | null) ?? [];
+  if (feeds.length === 0) return { status: 400, body: { error: 'Connect a bank first' } };
+
+  const results: FeedSyncResult[] = [];
+  for (const feed of feeds) results.push(await syncFeed(admin, feed, { from, to }));
+  const failed = results.filter((r) => r.error);
+  if (failed.length === results.length) {
+    return { status: 502, body: { error: `Couldn’t pull transactions (${failed[0]!.error})`, results } };
+  }
+  return { status: 200, body: { added: results.reduce((sum, r) => sum + r.added, 0), results } };
 }
 
 export async function handleBankFeedDisconnect(userId: string, body: { feedId?: unknown }): Promise<HandlerResult> {

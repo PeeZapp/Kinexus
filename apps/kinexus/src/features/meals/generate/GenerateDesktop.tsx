@@ -16,6 +16,9 @@ import {
 
 import { Btn, ErrorText } from '@/src/features/household/ui';
 import {
+  AudiencePicker,
+  DayPicker,
+  GenerateCard,
   GenerateModePicker,
   GoalsEditor,
   MealPrepControls,
@@ -28,8 +31,7 @@ import { GenerateMealFooter } from '@/src/features/meals/generate/GenerateMealFo
 import { WeekSwitcher, slotTitle } from '@/src/features/meals/plan/PlanShared';
 import { RecipePhoto } from '@/src/features/meals/RecipePhoto';
 import { isoDayNumber, todayDay, weekApplyLabel, weekDayIso } from '@/src/features/meals/week-labels';
-import { DayPicker, GenerateAudiencePicker } from '@/src/features/shell/generate-controls';
-import { colors, radius, space } from '@/src/features/shell/theme';
+import { colors, radius } from '@/src/features/shell/theme';
 
 export type GenerateViewProps = {
   weekStart: string;
@@ -119,13 +121,14 @@ export function GenerateDesktop(props: GenerateViewProps) {
       <WeekSwitcher weekStart={props.weekStart} onPrev={props.onPrevWeek} onNext={props.onNextWeek} />
 
       <View style={styles.controls}>
-        <View style={styles.panel}>
+        <View style={styles.column}>
           <GenerateModePicker mode={props.mode} onChange={props.onChangeMode} />
-          <View style={styles.form}>
-            <GenerateAudiencePicker
+          <GenerateCard title={props.mode === 'meal_prep' ? 'Prep plan' : 'Plan'}>
+            <AudiencePicker
               people={props.people}
               selectedIds={props.audienceIds}
               onChange={props.onChangeAudience}
+              desktop
             />
             {props.mode === 'meal_prep' ? (
               <MealPrepControls
@@ -147,23 +150,46 @@ export function GenerateDesktop(props: GenerateViewProps) {
                 onSelectAll={props.onSelectAllDays}
               />
             )}
-            <SlotPicker selected={props.selected} onToggle={props.onToggleSlot} />
-            <ServesPicker value={props.serves} onChange={props.onChangeServes} />
-            <WeeklyBudgetField
-              value={props.weeklyBudget}
-              onChange={props.onChangeWeeklyBudget}
-              lines={props.budgetLines}
-            />
-          </View>
+          </GenerateCard>
+          <GenerateCard title="Meals">
+            <SlotPicker selected={props.selected} onToggle={props.onToggleSlot} desktop />
+          </GenerateCard>
         </View>
-        <View style={[styles.panel, styles.goalsPanel]}>
-          <GoalsEditor goals={props.goals} onChange={props.onChangeGoals} desktop defaultOpen />
-          <View style={styles.goalsActions}>
-            <Btn
-              label={props.mode === 'meal_prep' ? `Prep ${props.fillableCount}` : `Generate ${props.fillableCount}`}
-              onPress={props.onGenerate}
-              disabled={!canGenerate}
-            />
+        <View style={styles.column}>
+          <GenerateCard title="Portions & budget">
+            <View style={styles.pair}>
+              <View style={styles.pairCol}>
+                <ServesPicker value={props.serves} onChange={props.onChangeServes} />
+              </View>
+              <View style={styles.pairCol}>
+                <WeeklyBudgetField
+                  value={props.weeklyBudget}
+                  onChange={props.onChangeWeeklyBudget}
+                  lines={props.budgetLines}
+                />
+              </View>
+            </View>
+          </GenerateCard>
+          <GoalsEditor goals={props.goals} onChange={props.onChangeGoals} desktop />
+          <View style={styles.actions}>
+            {props.preview ? (
+              <Btn
+                variant="secondary"
+                label="Regenerate"
+                onPress={props.onGenerate}
+                disabled={!canGenerate}
+              />
+            ) : (
+              <Btn
+                label={
+                  props.mode === 'meal_prep'
+                    ? `Prep ${props.fillableCount} meals`
+                    : `Generate ${props.fillableCount} meals`
+                }
+                onPress={props.onGenerate}
+                disabled={!canGenerate}
+              />
+            )}
             {props.preview ? (
               <Btn label={weekApplyLabel(props.weekStart)} onPress={props.onApply} busy={props.applying} />
             ) : null}
@@ -281,30 +307,22 @@ const styles = StyleSheet.create({
     gap: 16,
     width: '100%',
   },
-  panel: {
+  column: {
     flexGrow: 1,
     flexShrink: 1,
     flexBasis: 0,
     minWidth: 0,
-    backgroundColor: colors.bgCard,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.lg,
-    padding: space.md,
-    gap: 14,
+    gap: 16,
   },
-  goalsPanel: {
-    justifyContent: 'space-between',
-  },
-  goalsActions: {
-    marginTop: 16,
+  pair: { flexDirection: 'row', gap: 16, width: '100%' },
+  pairCol: { flex: 1, minWidth: 0 },
+  actions: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'flex-end',
     gap: 8,
   },
-  form: { gap: 0 },
   emptyHint: {
     color: colors.textMuted,
     fontSize: 13,

@@ -28,6 +28,7 @@ import { Badge, Pill, TextAction, TrainButton, TrainPage } from '@/src/features/
 import { useAuth } from '@/src/lib/auth';
 import { useExperienceMode } from '@/src/lib/experience-mode';
 import { useHousehold } from '@/src/lib/household';
+import { useBackLink } from '@/src/lib/navigation';
 
 function closesLabel(closesAt: string): string {
   const closes = new Date(closesAt);
@@ -62,6 +63,7 @@ function groupPicksByCategory(detail: GroupWorkoutDetail): { category: string; p
 
 export function GroupWorkoutDetailScreen() {
   const router = useRouter();
+  const back = useBackLink('/train/buddies' as Href, 'Buddies');
   const { mode } = useExperienceMode();
   const { user } = useAuth();
   const { activeHousehold } = useHousehold();
@@ -344,7 +346,7 @@ export function GroupWorkoutDetailScreen() {
             </View>
 
             <View style={styles.actions}>
-              <TextAction label="Back" onPress={() => router.push('/train/buddies' as Href)} />
+              <TextAction label={`← ${back.label}`} onPress={back.onPress} />
               {isCreator ? (
                 <>
                   <TrainButton label="Edit" tone="ghost" onPress={() => setEditOpen(true)} disabled={busy} />
@@ -437,7 +439,7 @@ export function GroupWorkoutDetailScreen() {
             </View>
 
             <View style={styles.actions}>
-              <TextAction label="Back" onPress={() => router.push('/train/buddies' as Href)} />
+              <TextAction label={`← ${back.label}`} onPress={back.onPress} />
               {!isCreator ? (
                 <TrainButton label="Leave" tone="ghost" onPress={() => void onLeave()} disabled={busy} />
               ) : null}
@@ -447,7 +449,7 @@ export function GroupWorkoutDetailScreen() {
 
         {cancelled ? (
           <View style={styles.actions}>
-            <TextAction label="Back" onPress={() => router.push('/train/buddies' as Href)} />
+            <TextAction label={`← ${back.label}`} onPress={back.onPress} />
           </View>
         ) : null}
       </ScrollView>

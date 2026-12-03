@@ -425,9 +425,11 @@ export function listTransactions<T>(
   accessToken: string,
   accountId: string,
   oldestDate: string,
+  newestDate?: string,
 ): Promise<T[]> {
   // Account ids may contain '=' — keep them raw (encoding breaks the DPoP htu match).
   const safeId = encodeURIComponent(accountId).replace(/%3D/gi, '=');
-  const path = `/v1/banking/accounts/${safeId}/transactions?oldestDate=${oldestDate}&limit=1000`;
+  const newest = newestDate ? `&newestDate=${newestDate}` : '';
+  const path = `/v1/banking/accounts/${safeId}/transactions?oldestDate=${oldestDate}${newest}&limit=1000`;
   return fetchAllPages<T>(path, accessToken);
 }

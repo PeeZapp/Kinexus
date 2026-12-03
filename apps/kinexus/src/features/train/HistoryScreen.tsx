@@ -377,7 +377,7 @@ export function HistoryScreen() {
                               {minutes ? ` · ${minutes} min` : ''}
                             </Text>
                             {mineNote ? (
-                              <NoteLine label="Mine" value={mineNote} editable={false} onSave={() => undefined} />
+                              <NoteLine label="Mine" value={mineNote} editable={false} expandable={false} onSave={() => undefined} />
                             ) : null}
                           </Pressable>
                           <Pressable accessibilityRole="button" onPress={() => void toggleExpand(row)} hitSlop={8}>

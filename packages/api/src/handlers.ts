@@ -9,6 +9,7 @@ import {
 import { estimateRecipeNutritionWithAi } from './ai/nutrition.js';
 import { classifyBudgetMerchantsWithAi, type BudgetClassifyMerchant } from './ai/classify-budget.js';
 import { readBankScreenshotsWithAi } from './ai/read-bank-screenshots.js';
+import { readShoppingListWithAi } from './ai/read-shopping-list.js';
 import type { AiImageInput } from './ai/provider.js';
 import {
   AiBlockedError,
@@ -476,6 +477,46 @@ export async function handleBudgetTransactionsRead(
       status: 200 as const,
       body: {
         transactions: result.value.transactions,
+        skipped: result.value.skipped,
+        provider: result.provider,
+        ...(result.resultsMayVary ? { resultsMayVary: true } : {}),
+      },
+    };
+  } catch (err) {
+    if (err instanceof AiBlockedError) return aiBlockedHttp(err);
+    const message = scrubErrorMessage(err);
+    if (message.includes('is not set')) return { status: 503 as const, body: { error: 'AI provider is not configured' } };
+    if (message.includes('Not a member')) return { status: 403 as const, body: { error: message } };
+    return { status: 500 as const, body: { error: message.slice(0, 300) } };
+  }
+}
+
+export async function handleShoppingListRead(
+  userId: string,
+  body: {
+    householdId?: unknown;
+    images?: unknown;
+  },
+) {
+  const householdId = typeof body.householdId === 'string' ? body.householdId.trim() : '';
+  if (!householdId) return { status: 400 as const, body: { error: 'householdId is required' } };
+  const images = parseScreenshotImages(body.images);
+  if (images.length === 0) return { status: 400 as const, body: { error: 'Add at least one image' } };
+  const bodyChars = images.reduce((sum, image) => sum + image.base64.length, 0);
+  if (bodyChars > MAX_SCREENSHOT_BODY_CHARS) {
+    return { status: 400 as const, body: { error: 'Images are too large. Try fewer or smaller images.' } };
+  }
+  try {
+    const resolved = await resolveVisionAiClient({
+      userId,
+      householdId,
+      feature: 'read_shopping_list',
+    });
+    const result = await readShoppingListWithAi(resolved, images);
+    return {
+      status: 200 as const,
+      body: {
+        items: result.value.items,
         skipped: result.value.skipped,
         provider: result.provider,
         ...(result.resultsMayVary ? { resultsMayVary: true } : {}),

@@ -30,6 +30,8 @@ import {
   Field,
 } from '@/src/features/household/ui';
 import { Sheet } from '@/src/features/meals/meals-kit';
+import { ChildMealPicks } from '@/src/features/meals/picks/ChildMealPicks';
+import { canManageMealPlan } from '@/src/features/meals/picker-access';
 import { colors, radius, space } from '@/src/features/shell/theme';
 import { useAuth } from '@/src/lib/auth';
 import { confirmAction } from '@/src/lib/confirm';
@@ -451,9 +453,11 @@ function FamilyPersonSheet({
   const [custom, setCustom] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [picksOpen, setPicksOpen] = useState(false);
 
   useEffect(() => {
     if (!visible || !entry) return;
+    setPicksOpen(false);
     setName(entry.person?.name ?? entry.member?.profile.displayName ?? '');
     setPersonType(entry.person?.personType ?? (member?.role === 'child' || member?.role === 'teen' ? 'child' : 'adult'));
     setBirthday(entry.person?.birthday ?? '');
@@ -473,6 +477,7 @@ function FamilyPersonSheet({
       row.userId === person?.userId || !people.some((other) => other.userId === row.userId),
   );
   const customDietary = dietary.filter((tag) => !DIETARY_PRESETS.includes(tag));
+  const canSetPicks = Boolean(person && person.personType === 'child' && canManageMealPlan(actorRole));
 
   function toggleDiet(tag: string) {
     setDietary((prev) => (prev.includes(tag) ? prev.filter((item) => item !== tag) : [...prev, tag]));
@@ -560,8 +565,22 @@ function FamilyPersonSheet({
   }
 
   return (
-    <Sheet visible={visible} title={entry.name} onClose={onClose}>
+    <Sheet
+      visible={visible}
+      title={picksOpen ? `${entry.name} · Meal picks` : entry.name}
+      onClose={onClose}
+      scrollTopToken={picksOpen ? 1 : 0}>
+      {picksOpen && person ? (
+        <ChildMealPicks person={person} onBack={() => setPicksOpen(false)} />
+      ) : (
       <View style={styles.sheetStack}>
+        {canSetPicks ? (
+          <View style={styles.block}>
+            <Text style={styles.kicker}>Meal picks</Text>
+            <Text style={styles.meta}>Recipes {entry.name} can choose from when you hand them a meal slot.</Text>
+            <Btn label="Choose meal picks" variant="secondary" onPress={() => setPicksOpen(true)} />
+          </View>
+        ) : null}
         {canEdit ? (
           <>
             <Field label="Name" value={name} onChangeText={setName} autoCapitalize="words" editable={!busy} />
@@ -695,6 +714,7 @@ function FamilyPersonSheet({
 
         <ErrorText message={error} />
       </View>
+      )}
     </Sheet>
   );
 }

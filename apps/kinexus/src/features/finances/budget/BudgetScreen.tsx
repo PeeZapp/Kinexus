@@ -619,13 +619,27 @@ export function BudgetScreen() {
           setBankFeedOpen(false);
           setActionError(null);
         }}
-        onConnect={async () => {
+        onConnect={async (startDate) => {
           const budgetId = finances.budget?.id;
           if (!budgetId) {
             setActionError('Set up your budget first');
             return;
           }
-          await run(() => bankFeed.connect(budgetId));
+          await run(() => bankFeed.connect(budgetId, startDate));
+        }}
+        onPull={async (from, to) => {
+          let added = 0;
+          const ok = await run(async () => {
+            added = await bankFeed.pullRange(from, to);
+          });
+          if (ok) {
+            setToast(
+              added > 0
+                ? `${added} new bank transaction${added === 1 ? '' : 's'} pulled`
+                : 'No new transactions in those dates',
+            );
+          }
+          return ok;
         }}
         onSync={async () => {
           let added = 0;

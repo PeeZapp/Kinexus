@@ -758,6 +758,7 @@ export function WorkoutsScreen() {
                               label="Mine"
                               value={workout.notes.find((note) => note.position === -1)?.body ?? ''}
                               editable={false}
+                              expandable={false}
                               onSave={() => undefined}
                             />
                           ) : null}
@@ -1283,7 +1284,7 @@ function WorkoutDetailBody({
         <View style={styles.detailRowCopy}>
           <Text style={styles.detailExercise}>{exerciseTitle(exercise.name)}</Text>
           {exercise.personalNote ? (
-            <NoteLine label="Mine" value={exercise.personalNote} editable={false} onSave={() => undefined} />
+            <NoteLine label="Mine" value={exercise.personalNote} editable={false} expandable={false} onSave={() => undefined} />
           ) : null}
           {exercise.note ? <Text style={styles.detailNote}>{exercise.note}</Text> : null}
         </View>

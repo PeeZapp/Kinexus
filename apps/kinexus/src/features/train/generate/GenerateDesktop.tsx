@@ -31,13 +31,14 @@ export type TrainGenerateViewProps = {
   onApply: () => void;
   applying: boolean;
   onBack: () => void;
+  backLabel: string;
 };
 
 export function GenerateDesktop(props: TrainGenerateViewProps) {
   return (
     <ScrollView style={styles.root} contentContainerStyle={styles.content}>
       <View style={styles.header}>
-        <BackLink label="Plan" onPress={props.onBack} />
+        <BackLink label={props.backLabel} onPress={props.onBack} />
         <Text style={styles.title}>Generate</Text>
       </View>
       <View style={styles.layout}>

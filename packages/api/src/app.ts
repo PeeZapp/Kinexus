@@ -8,6 +8,7 @@ import {
   handleAi,
   handleBudgetClassify,
   handleBudgetTransactionsRead,
+  handleShoppingListRead,
   handleCollectibleLookup,
   handleCollectibleSearch,
   handleScrape,
@@ -101,6 +102,7 @@ import {
   handleBankFeedConsentReturn,
   handleBankFeedCron,
   handleBankFeedDisconnect,
+  handleBankFeedPull,
   handleBankFeedSync,
 } from './finances/openfeed/bank-feed.js';
 import { appPublicJwks } from './finances/openfeed/client.js';
@@ -568,7 +570,7 @@ function registerMealsRoutes(router: Hono) {
     const result = await handleBankFeedConnect(
       c.req.raw,
       authed.user.id,
-      body as { householdId?: unknown; budgetId?: unknown },
+      body as { householdId?: unknown; budgetId?: unknown; startDate?: unknown },
     );
     return c.json(result.body, result.status as ContentfulStatusCode);
   });
@@ -588,6 +590,17 @@ function registerMealsRoutes(router: Hono) {
     if ('error' in authed) return c.json({ error: authed.error }, authed.status);
     const body = await c.req.json().catch(() => ({}));
     const result = await handleBankFeedSync(authed.user.id, body as { householdId?: unknown });
+    return c.json(result.body, result.status as ContentfulStatusCode);
+  });
+
+  router.post('/budget/bank-feed/pull', async (c) => {
+    const authed = await userFromRequest(c.req.raw);
+    if ('error' in authed) return c.json({ error: authed.error }, authed.status);
+    const body = await c.req.json().catch(() => ({}));
+    const result = await handleBankFeedPull(
+      authed.user.id,
+      body as { householdId?: unknown; from?: unknown; to?: unknown },
+    );
     return c.json(result.body, result.status as ContentfulStatusCode);
   });
 
@@ -611,6 +624,14 @@ function registerMealsRoutes(router: Hono) {
 
   router.get('/budget/bank-feed/cron', async (c) => {
     const result = await handleBankFeedCron(c.req.raw);
+    return c.json(result.body, result.status as ContentfulStatusCode);
+  });
+
+  router.post('/shopping/read-list', async (c) => {
+    const authed = await userFromRequest(c.req.raw);
+    if ('error' in authed) return c.json({ error: authed.error }, authed.status);
+    const body = await c.req.json().catch(() => ({}));
+    const result = await handleShoppingListRead(authed.user.id, body as { householdId?: unknown; images?: unknown });
     return c.json(result.body, result.status as ContentfulStatusCode);
   });
 

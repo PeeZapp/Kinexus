@@ -125,6 +125,13 @@ export type {
 } from './budget-carry';
 export {
   BANK_FEED_STATUSES,
+  BANK_FEED_MAX_RANGE_DAYS,
+  BANK_FEED_MAX_YEARS_BACK,
+  bankFeedRangeError,
+  bankFeedStartDateError,
+  bankFeedSyncFrom,
+  defaultBankFeedStartDate,
+  formatBankFeedDate,
   bankFeedFreshness,
   bankFeedStatusLabel,
   mapOpenFeedTxn,

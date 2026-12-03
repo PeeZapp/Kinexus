@@ -1375,18 +1375,22 @@ export function useMealsSync() {
   );
 
   const addShoppingItem = useCallback(
-    async (name: string, amount?: string) => {
+    async (name: string, amount?: string): Promise<string> => {
       if (!householdId || !supabase) throw new Error('Not ready');
       if (!online) throw new Error('Adding shopping items needs a connection');
-      const { error } = await supabase.from('shopping_items').insert({
-        household_id: householdId,
-        week_start: weekStart,
-        name: name.trim(),
-        amount: amount?.trim() || null,
-        category: 'Other',
-        checked: false,
-        metadata: { manual: true, recipeSources: [], sharedMealCount: 0, mergedFrom: [] },
-      });
+      const { data, error } = await supabase
+        .from('shopping_items')
+        .insert({
+          household_id: householdId,
+          week_start: weekStart,
+          name: name.trim(),
+          amount: amount?.trim() || null,
+          category: 'Other',
+          checked: false,
+          metadata: { manual: true, recipeSources: [], sharedMealCount: 0, mergedFrom: [] },
+        })
+        .select('id')
+        .single();
       if (error) throw error;
       try {
         await supabase.rpc(rpc.notifyHouseholdAlert, {
@@ -1401,6 +1405,7 @@ export function useMealsSync() {
         // Non-blocking.
       }
       await queryClient.invalidateQueries({ queryKey: shoppingKey(householdId, weekStart) });
+      return data.id as string;
     },
     [householdId, online, queryClient, weekStart],
   );

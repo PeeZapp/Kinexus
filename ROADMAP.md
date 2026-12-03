@@ -147,7 +147,15 @@ Only after the product story and core modules are clear.
 - Pricing hypotheses, not implementation first
 - Materials for fundraising if pursued
 
-### 15. Release
+### 15. App Store Optimisation
+Make the store listings earn installs before broad launch.
+
+- Keyword research, app name / subtitle / short description per store (App Store + Google Play)
+- Screenshots, preview video, and icon that show the household-OS story
+- Localised listings where early demand appears
+- Ratings / review prompts at good moments; track conversion and iterate
+
+### 16. Release
 Broader launch once product, legal, and monetisation direction are set.
 
 - Store / web launch readiness
@@ -179,4 +187,5 @@ Voice list capture is planned above (Alexa skill + Google phone assistant). Nest
 12. Google phone assistant  
 13. Expand Grok Bot capabilities  
 14. Monetisation planning & fundraising  
-15. Release 
+15. App Store Optimisation  
+16. Release 

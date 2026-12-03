@@ -14,8 +14,76 @@ export type BankFeed = {
   statusDetail: string | null;
   lastSyncedAt: string | null;
   lastSyncError: string | null;
+  /** Date chosen at connect; syncs never fetch earlier than this. */
+  syncStartDate: string | null;
   createdAt: string;
 };
+
+/** Furthest back a start date / range pull may go (banks rarely share more). */
+export const BANK_FEED_MAX_YEARS_BACK = 7;
+/** Longest single range pull, in days. */
+export const BANK_FEED_MAX_RANGE_DAYS = 2 * 366;
+
+function isIsoDate(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+function isoDayUtc(date: Date): string {
+  return date.toISOString().slice(0, 10);
+}
+
+/** Default start for a new connection: the 1st of last month. */
+export function defaultBankFeedStartDate(now: Date = new Date()): string {
+  return isoDayUtc(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)));
+}
+
+function earliestAllowed(now: Date): string {
+  return isoDayUtc(new Date(Date.UTC(now.getUTCFullYear() - BANK_FEED_MAX_YEARS_BACK, now.getUTCMonth(), now.getUTCDate())));
+}
+
+/** Validate a start date chosen at connect. Returns an error message or null. */
+export function bankFeedStartDateError(value: unknown, now: Date = new Date()): string | null {
+  if (!isIsoDate(value)) return 'Pick a valid start date';
+  if (value > isoDayUtc(now)) return 'The start date can’t be in the future';
+  if (value < earliestAllowed(now)) return `The start date can’t be more than ${BANK_FEED_MAX_YEARS_BACK} years ago`;
+  return null;
+}
+
+/** Validate a manual pull range. Returns an error message or null. */
+export function bankFeedRangeError(from: unknown, to: unknown, now: Date = new Date()): string | null {
+  if (!isIsoDate(from) || !isIsoDate(to)) return 'Pick both a From and a To date';
+  if (from > to) return 'The From date must be before the To date';
+  if (from > isoDayUtc(now)) return 'The From date can’t be in the future';
+  if (from < earliestAllowed(now)) return `The From date can’t be more than ${BANK_FEED_MAX_YEARS_BACK} years ago`;
+  const days = (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000;
+  if (days > BANK_FEED_MAX_RANGE_DAYS) return 'Pick a range of 2 years or less';
+  return null;
+}
+
+/**
+ * Where an automatic sync starts: 10 days before the last sync (to catch late-posting
+ * transactions), but never before the chosen start date.
+ */
+export function bankFeedSyncFrom(input: {
+  syncStartDate: string | null;
+  lastSyncedAt: string | null;
+  now?: Date;
+  overlapDays?: number;
+}): string {
+  const now = input.now ?? new Date();
+  const floor = input.syncStartDate ?? defaultBankFeedStartDate(now);
+  if (!input.lastSyncedAt) return floor;
+  const overlap = (input.overlapDays ?? 10) * 86_400_000;
+  const from = isoDayUtc(new Date(Date.parse(input.lastSyncedAt) - overlap));
+  return from < floor ? floor : from;
+}
+
+export function formatBankFeedDate(iso: string): string {
+  const date = new Date(`${iso}T00:00:00Z`);
+  return date.toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
 
 export type BankFeedAccount = {
   id: string;

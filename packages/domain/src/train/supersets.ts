@@ -76,6 +76,34 @@ export function linkSuperset<T extends SupersetMember>(
   return normalizeSupersets(rest);
 }
 
+/**
+ * New index order after moving one exercise up/down without splitting supersets.
+ * Inside a superset it swaps with its partner; at a superset's edge (or as a single)
+ * the whole cluster jumps past the neighbouring cluster. Null when it can't move.
+ */
+export function moveWithinClusters<T extends SupersetMember>(
+  exercises: readonly T[],
+  index: number,
+  direction: -1 | 1,
+): number[] | null {
+  const clusters = clusterExercises(exercises);
+  const at = clusters.findIndex((cluster) => cluster.indices.includes(index));
+  const cluster = clusters[at];
+  if (!cluster) return null;
+  const order = clusters.map((item) => [...item.indices]);
+  const inner = cluster.indices.indexOf(index);
+  const innerTarget = inner + direction;
+  if (cluster.type === 'superset' && innerTarget >= 0 && innerTarget < cluster.indices.length) {
+    const members = order[at]!;
+    [members[inner], members[innerTarget]] = [members[innerTarget]!, members[inner]!];
+    return order.flat();
+  }
+  const target = at + direction;
+  if (target < 0 || target >= order.length) return null;
+  [order[at], order[target]] = [order[target]!, order[at]!];
+  return order.flat();
+}
+
 /** Break every exercise out of the superset that contains this one. */
 export function unlinkSuperset<T extends SupersetMember>(exercises: readonly T[], index: number): T[] {
   const supersetId = exercises[index]?.supersetId;

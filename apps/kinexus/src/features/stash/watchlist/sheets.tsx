@@ -193,10 +193,128 @@ export function WatchlistSettingsSheet({
   );
 }
 
+/** Search-only lookup: find a title and open its details without adding it anywhere. */
+export function LookupSheet({
+  visible,
+  country,
+  onClose,
+  onPick,
+}: {
+  visible: boolean;
+  country: string;
+  onClose: () => void;
+  onPick: (hit: WatchlistSearchHit) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [hits, setHits] = useState<WatchlistSearchHitWithRole[]>([]);
+  const [people, setPeople] = useState<WatchlistPersonHit[]>([]);
+  const [personId, setPersonId] = useState<number | null>(null);
+  const [personName, setPersonName] = useState<string | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  async function runSearch(nextPersonId?: number | null) {
+    const trimmed = query.trim();
+    if (!trimmed) return;
+    setMessage(null);
+    setSearching(true);
+    try {
+      if (/^https?:\/\//i.test(trimmed)) {
+        const listError = watchlistListError(parseWatchlistUrl(trimmed));
+        if (listError) {
+          setHits([]);
+          setPeople([]);
+          setPersonId(null);
+          setPersonName(null);
+          setMessage(listError);
+          return;
+        }
+        const results = await resolveWatchlistLink(trimmed, country);
+        setHits(results);
+        setPeople([]);
+        setPersonId(null);
+        setPersonName(null);
+        if (results.length === 0) setMessage('No title matched that link. Try searching by name.');
+        return;
+      }
+      const payload = await searchWatchlistWithPeople(trimmed, country, { personId: nextPersonId ?? null });
+      setHits(payload.results);
+      setPeople(payload.people);
+      setPersonId(payload.personId);
+      setPersonName(payload.personName);
+      if (payload.results.length === 0) setMessage('No titles matched. Try a movie, a year, or a person\'s name.');
+    } catch (err) {
+      setHits([]);
+      setPeople([]);
+      setPersonId(null);
+      setPersonName(null);
+      setMessage(err instanceof Error ? err.message : 'Search failed');
+    } finally {
+      setSearching(false);
+    }
+  }
+
+  return (
+    <Sheet visible={visible} title="Look up a title" onClose={onClose} wide>
+      <View style={styles.stack}>
+        <Field
+          label="Movie, show, or person"
+          value={query}
+          onChangeText={setQuery}
+          placeholder="The Bear, Tom Hanks, or an IMDb link"
+          autoCapitalize="none"
+          onSubmitEditing={() => void runSearch()}
+        />
+        <Text style={styles.hint}>Just looking — nothing is added to a list or marked watched.</Text>
+        <Btn label="Search" onPress={() => void runSearch()} busy={searching} disabled={!query.trim() || searching} />
+        {hits.length > 0 ? (
+          <View style={styles.hits}>
+            {people.length > 1 ? (
+              <View style={styles.wrap}>
+                {people.map((person) => (
+                  <Pill
+                    key={person.id}
+                    label={person.name}
+                    active={person.id === personId}
+                    onPress={() => void runSearch(person.id)}
+                  />
+                ))}
+              </View>
+            ) : null}
+            {personName ? <Text style={styles.hint}>Movies with {personName}</Text> : null}
+            {hits.map((hit) => {
+              const poster = tmdbImageUrl(hit.posterPath, 'w92');
+              return (
+                <Pressable key={`${hit.mediaType}-${hit.tmdbId}`} onPress={() => onPick(hit)} style={styles.hit}>
+                  {poster ? <Image source={{ uri: poster }} style={styles.hitPoster} /> : <View style={styles.hitPoster} />}
+                  <View style={styles.hitCopy}>
+                    <Text style={styles.hitName}>{hit.title}</Text>
+                    <Text style={styles.hint}>
+                      {titleYearLabel(hit)}
+                      {hit.role ? ` · ${hit.role}` : ''}
+                    </Text>
+                    {hit.director ? (
+                      <Text style={styles.director} numberOfLines={1}>
+                        Dir. {hit.director}
+                      </Text>
+                    ) : null}
+                  </View>
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
+        {message ? <Text style={styles.error}>{message}</Text> : null}
+      </View>
+    </Sheet>
+  );
+}
+
 export function AddTitleSheet({
   visible,
   lists,
   defaultListId,
+  initialQuery,
   country,
   onClose,
   onAdd,
@@ -206,6 +324,8 @@ export function AddTitleSheet({
   visible: boolean;
   lists: WatchlistList[];
   defaultListId: string | null;
+  /** Prefill the search box (e.g. a shared link waiting in "To sort"). */
+  initialQuery?: string | null;
   country: string;
   onClose: () => void;
   onAdd: (hit: WatchlistSearchHit, listId: string, status: WatchlistItemStatus, sourceUrl?: string | null) => Promise<void>;
@@ -227,7 +347,7 @@ export function AddTitleSheet({
 
   useEffect(() => {
     if (!visible) return;
-    setQuery('');
+    setQuery(initialQuery ?? '');
     setHits([]);
     setPeople([]);
     setPersonId(null);
@@ -238,7 +358,7 @@ export function AddTitleSheet({
     setStatus('want');
     setLocalError(null);
     setSourceUrl(null);
-  }, [defaultListId, lists, visible]);
+  }, [defaultListId, initialQuery, lists, visible]);
 
   async function runSearch(nextPersonId?: number | null) {
     setLocalError(null);

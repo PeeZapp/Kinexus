@@ -2,6 +2,8 @@ import { useCallback, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useRouter, type Href } from 'expo-router';
 
+import { bestForTime, formatElapsed } from '@kinexus/domain';
+
 import { ListImportWizard } from '@/src/features/lists/ListImportWizard';
 import { type ListImportWriters, workoutWeightToKg } from '@/src/features/lists/list-io-adapters';
 import { shareOrDownloadExport } from '@/src/features/lists/list-file-io';
@@ -87,6 +89,8 @@ function groupByWeek(rows: FinishedSessionRow[]): WeekBucket[] {
 }
 
 function sessionMinutes(row: FinishedSessionRow): number {
+  // Measured time wins; durationMin is the workout's planned length.
+  if (row.activeSec != null && row.activeSec > 0) return Math.max(1, Math.round(row.activeSec / 60));
   if (row.durationMin != null && row.durationMin > 0) return row.durationMin;
   const start = Date.parse(row.startedAt);
   const end = Date.parse(row.finishedAt);
@@ -212,6 +216,22 @@ export function HistoryScreen() {
   const thisWeekMinutes = thisWeekRows.reduce((sum, row) => sum + sessionMinutes(row), 0);
 
   const weeks = useMemo(() => groupByWeek(visible), [visible]);
+  /** Fastest uncapped For Time session per workout. */
+  const bestForTimeIds = useMemo(() => {
+    const byWorkout = new Map<string, FinishedSessionRow[]>();
+    for (const row of rows) {
+      if (row.format !== 'for_time' || !row.workoutId) continue;
+      const list = byWorkout.get(row.workoutId) ?? [];
+      list.push(row);
+      byWorkout.set(row.workoutId, list);
+    }
+    const ids = new Set<string>();
+    for (const list of byWorkout.values()) {
+      const best = bestForTime(list);
+      if (best && list.length > 1) ids.add(best.id);
+    }
+    return ids;
+  }, [rows]);
   const selectedCount = selectedIds.size;
 
   function toggleSelected(id: string) {
@@ -374,7 +394,12 @@ export function HistoryScreen() {
                             <Text style={styles.name}>{row.name}</Text>
                             <Text style={styles.meta}>
                               {when}
-                              {minutes ? ` · ${minutes} min` : ''}
+                              {row.format === 'for_time' && row.activeSec != null
+                                ? ` · For Time ${formatElapsed(row.activeSec)}${row.capped ? ' (capped)' : ''}`
+                                : minutes
+                                  ? ` · ${minutes} min`
+                                  : ''}
+                              {bestForTimeIds.has(row.id) ? <Text style={styles.best}> · Best</Text> : null}
                             </Text>
                             {mineNote ? (
                               <NoteLine label="Mine" value={mineNote} editable={false} expandable={false} onSave={() => undefined} />
@@ -638,6 +663,7 @@ const styles = StyleSheet.create({
   pressed: { backgroundColor: colors.bgHover },
   name: { color: colors.text, fontSize: 16, fontWeight: '700' },
   meta: { color: colors.textMuted, fontSize: 13 },
+  best: { color: colors.accent, fontWeight: '700' },
   chevron: { color: colors.textDim, fontSize: 16, fontWeight: '700' },
   detail: {
     borderTopWidth: 1,

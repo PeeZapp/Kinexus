@@ -18,6 +18,8 @@ export type TrackingTargetRow = {
   targetSets: number;
   targetReps: string;
   targetDurationSec?: number | null;
+  /** Intervals: seconds off after each active period (display only). */
+  targetRestSec?: number | null;
   targetDistanceKm?: number | null;
 };
 
@@ -329,6 +331,9 @@ export function formatTrackingTarget(row: TrackingTargetRow): string {
       row.targetDurationSec != null && row.targetDurationSec > 0
         ? row.targetDurationSec
         : Number.parseInt(row.targetReps, 10) || 30;
+    if (row.targetRestSec != null && row.targetRestSec >= 0) {
+      return `${sets} × ${seconds} s on / ${row.targetRestSec} s off`;
+    }
     return `${sets} × ${seconds} s`;
   }
 

@@ -1,15 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import type { Href } from 'expo-router';
 import { useShareIntentContext } from 'expo-share-intent';
 import * as FileSystem from 'expo-file-system/legacy';
 
-import { isShareStatementFile, type ShareTarget, type ShareTargetGuess } from '@kinexus/domain';
+import { isShareStatementFile, type ShareTargetGuess } from '@kinexus/domain';
 
 import { CookShell } from '@/src/features/cook/CookShell';
-import { useReadlistSync } from '@/src/features/readlist/use-readlist-sync';
-import { ShareTargetPicker, type ShareTargetPickerLists } from '@/src/features/share/ShareTargetPicker';
+import { ShareTargetFlow } from '@/src/features/share/ShareTargetFlow';
 import {
   decideShareIntent,
   type ShareIntentFile,
@@ -17,9 +16,6 @@ import {
 } from '@/src/features/share/share-intent-route';
 import { stashShareIntentPayload, takeStashedShareIntentPayload } from '@/src/features/share/share-intent-stash';
 import { handoffShareTarget } from '@/src/features/share/share-target-handlers';
-import type { LastUsedShareList } from '@/src/features/share/share-target-last-list';
-import { useStashSync } from '@/src/features/stash/use-stash-sync';
-import { useWatchlistSync } from '@/src/features/stash/use-watchlist-sync';
 import { colors, space } from '@/src/features/shell/theme';
 import { useAuth } from '@/src/lib/auth';
 import { rememberAuthReturn } from '@/src/lib/auth-return';
@@ -64,25 +60,6 @@ export default function ShareIntentRoute() {
   const pickerOpened = useRef(false);
   const [guess, setGuess] = useState<ShareTargetGuess | null>(null);
   const [pendingFiles, setPendingFiles] = useState<ShareIntentFile[] | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  const watchlist = useWatchlistSync();
-  const readlist = useReadlistSync();
-  const stash = useStashSync();
-
-  const lists = useMemo<ShareTargetPickerLists>(
-    () => ({
-      watchlist: watchlist.lists
-        .filter((list) => list.kind === 'custom')
-        .map((list) => ({ id: list.id, name: list.name })),
-      readlist: readlist.lists.map((list) => ({ id: list.id, name: list.name })),
-      wishlist: stash.lists
-        .filter((list) => list.kind === 'wishlist')
-        .map((list) => ({ id: list.id, name: list.name })),
-      saves: stash.collections.map((collection) => ({ id: collection.id, name: collection.name })),
-    }),
-    [readlist.lists, stash.collections, stash.lists, watchlist.lists],
-  );
 
   useEffect(() => {
     if (Platform.OS === 'web') {
@@ -185,26 +162,6 @@ export default function ShareIntentRoute() {
     user,
   ]);
 
-  async function onPick(input: { target: ShareTarget; list: LastUsedShareList | null }) {
-    if (!guess) return;
-    setBusy(true);
-    try {
-      resetShareIntent(true);
-      await handoffShareTarget(
-        {
-          target: input.target,
-          url: guess.url,
-          text: guess.text,
-          list: input.list,
-          files: pendingFiles,
-        },
-        router,
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-
   function onCancel() {
     resetShareIntent(true);
     setPendingFiles(null);
@@ -215,13 +172,12 @@ export default function ShareIntentRoute() {
     return (
       <CookShell title="Share" showInstall={false}>
         <View style={styles.root}>
-          <ShareTargetPicker
-            visible
+          <ShareTargetFlow
             guess={guess}
-            lists={lists}
-            busy={busy}
+            files={pendingFiles}
+            router={router}
+            onConsumed={() => resetShareIntent(true)}
             onCancel={onCancel}
-            onPick={(next) => void onPick(next)}
           />
         </View>
       </CookShell>

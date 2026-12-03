@@ -1,5 +1,7 @@
 import type {
   CatalogExercise,
+  SessionClock,
+  WorkoutFormat,
   Day,
   EffortLevel,
   ExerciseDifficulty,
@@ -23,6 +25,7 @@ import type {
   WeightUnit,
 } from '@kinexus/domain';
 import {
+  workoutFormatFrom,
   appendWorkoutSetCall,
   applyLoggedSets,
   buildTrainingPlanIcs,
@@ -57,6 +60,8 @@ import {
   isTrainGlobalLevel,
   linkWorkoutSessionCall,
   moveSessionExerciseCall,
+  reorderSessionExercisesCall,
+  setSessionSupersetsCall,
   replaceSessionExerciseCall,
   rewriteSessionSetsCall,
   sessionHasLoggedSets,
@@ -121,6 +126,8 @@ export type WorkoutExercise = {
   targetSets: number;
   targetReps: string;
   targetDurationSec: number | null;
+  /** Intervals only: seconds off after each active period. Null = same as active. */
+  targetRestSec?: number | null;
   targetDistanceKm: number | null;
   /** Stored kg. */
   targetWeight: number | null;
@@ -138,6 +145,7 @@ export type WorkoutExerciseInput = {
   targetSets: number;
   targetReps: string;
   targetDurationSec?: number | null;
+  targetRestSec?: number | null;
   targetDistanceKm?: number | null;
   targetWeight?: number | null;
   targetEffort?: EffortLevel | null;
@@ -176,6 +184,10 @@ export type WorkoutDraft = {
   visibility: WorkoutRow['visibility'];
   splitId: string | null;
   durationMin: number | null;
+  /** standard = sets/reps; for_time = race the list against the clock. */
+  format: WorkoutFormat;
+  /** For Time cap in seconds. */
+  timeCapSec: number | null;
   createdBy: string | null;
   /** Who put this workout into the Yours library. */
   addedBy: string | null;
@@ -267,6 +279,7 @@ export type SessionSet = LoggedSet & {
   setIndex: number;
   durationSec: number | null;
   distanceKm: number | null;
+  supersetId: string | null;
 };
 
 function db() {
@@ -418,6 +431,8 @@ function mapWorkoutDraft(
     visibility: WorkoutRow['visibility'];
     split_id: string | null;
     duration_min: number | null;
+    format?: string | null;
+    time_cap_sec?: number | null;
     created_by: string | null;
     added_by?: string | null;
     share_token: string | null;
@@ -440,6 +455,7 @@ function mapWorkoutDraft(
       target_sets: number;
       target_reps: string;
       target_duration_sec?: number | null;
+      target_rest_sec?: number | null;
       target_distance_km?: number | null;
       target_weight: number | null;
       target_effort: string | null;
@@ -459,6 +475,8 @@ function mapWorkoutDraft(
     visibility: row.visibility,
     splitId: row.split_id,
     durationMin: row.duration_min,
+    format: workoutFormatFrom(row.format),
+    timeCapSec: row.time_cap_sec ?? null,
     createdBy: row.created_by,
     addedBy: row.added_by ?? null,
     shareToken: row.share_token,
@@ -491,6 +509,7 @@ function mapWorkoutDraft(
           targetSets: exercise.target_sets,
           targetReps: exercise.target_reps,
           targetDurationSec: exercise.target_duration_sec ?? null,
+          targetRestSec: exercise.target_rest_sec ?? null,
           targetDistanceKm,
           targetWeight: exercise.target_weight,
           targetEffort: effortLevelFrom(exercise.target_effort),
@@ -571,6 +590,8 @@ export async function createWorkout(input: {
   visibility: WorkoutRow['visibility'];
   splitId: string | null;
   durationMin: number | null;
+  format?: WorkoutFormat;
+  timeCapSec?: number | null;
   level?: TrainGlobalLevel | null;
   goal?: TrainGlobalGoal | null;
   equipment?: TrainGlobalEquipment[];
@@ -619,6 +640,8 @@ export async function createWorkout(input: {
         source_workout_id: input.sourceWorkoutId ?? null,
         source_creator_id: input.sourceCreatorId ?? null,
         plan_only: Boolean(input.planOnly),
+        format: input.format ?? 'standard',
+        time_cap_sec: input.format === 'for_time' ? (input.timeCapSec ?? null) : null,
       })
       .select('id')
       .single();
@@ -630,6 +653,14 @@ export async function createWorkout(input: {
     const { error } = await db()
       .from('workouts')
       .update({ plan_only: true, added_by: null })
+      .eq('id', workoutId);
+    if (error) throw new Error(error.message);
+  }
+
+  if (usePrivateRpc && input.format === 'for_time') {
+    const { error } = await db()
+      .from('workouts')
+      .update({ format: 'for_time', time_cap_sec: input.timeCapSec ?? null })
       .eq('id', workoutId);
     if (error) throw new Error(error.message);
   }
@@ -665,6 +696,9 @@ export async function saveWorkout(
     visibility: WorkoutRow['visibility'];
     splitId: string | null;
     durationMin: number | null;
+    /** Omit to leave the stored format unchanged. */
+    format?: WorkoutFormat;
+    timeCapSec?: number | null;
     level?: TrainGlobalLevel | null;
     goal?: TrainGlobalGoal | null;
     equipment?: TrainGlobalEquipment[];
@@ -683,6 +717,12 @@ export async function saveWorkout(
       level: draft.level ?? null,
       goal: draft.goal ?? null,
       equipment: draft.equipment ?? [],
+      ...(draft.format
+        ? {
+            format: draft.format,
+            time_cap_sec: draft.format === 'for_time' ? (draft.timeCapSec ?? null) : null,
+          }
+        : {}),
     })
     .eq('id', workoutId);
   if (error) throw error;
@@ -733,6 +773,10 @@ async function replaceWorkoutChildren(
             target_sets: compat.targetSets,
             target_reps: compat.targetReps,
             target_duration_sec: compat.targetDurationSec,
+            // Only sent for intervals so other workouts still save if the column is missing.
+            ...(compat.targetUnit === 'sec' && exercise.targetRestSec != null && exercise.targetRestSec >= 0
+              ? { target_rest_sec: Math.min(3600, Math.round(exercise.targetRestSec)) }
+              : {}),
             target_distance_km: compat.targetDistanceKm,
             target_weight: exercise.targetWeight ?? null,
             target_effort: exercise.targetEffort ?? null,
@@ -1012,6 +1056,8 @@ export async function copyWorkoutToMyLibrary(input: {
     visibility: 'private',
     splitId: null,
     durationMin: input.source.durationMin,
+    format: input.source.format,
+    timeCapSec: input.source.timeCapSec,
     level: input.source.level,
     goal: input.source.goal,
     equipment: input.source.equipment,
@@ -1085,6 +1131,7 @@ export async function loadGlobalWorkouts(userId: string | null): Promise<GlobalW
             target_sets: number;
             target_reps: string;
             target_duration_sec?: number | null;
+            target_rest_sec?: number | null;
             target_distance_km?: number | null;
             target_weight: number | null;
             target_effort: string | null;
@@ -1105,6 +1152,7 @@ export async function loadGlobalWorkouts(userId: string | null): Promise<GlobalW
             targetSets: rowExercise.target_sets,
             targetReps: rowExercise.target_reps,
             targetDurationSec: rowExercise.target_duration_sec ?? null,
+            targetRestSec: rowExercise.target_rest_sec ?? null,
             targetDistanceKm,
             targetWeight: rowExercise.target_weight,
             targetEffort: effortLevelFrom(rowExercise.target_effort),
@@ -1151,6 +1199,10 @@ export type FinishedSessionRow = {
   finishedAt: string;
   durationMin: number | null;
   caloriesBurned: number | null;
+  /** Measured active time; null for sessions logged before the timer existed. */
+  activeSec: number | null;
+  format: WorkoutFormat;
+  capped: boolean;
 };
 
 export async function loadFinishedSessions(
@@ -1160,7 +1212,7 @@ export async function loadFinishedSessions(
 ): Promise<FinishedSessionRow[]> {
   const { data, error } = await db()
     .from('workout_sessions')
-    .select('id, name, workout_id, started_at, finished_at, duration_min, calories_burned')
+    .select('id, name, workout_id, started_at, finished_at, duration_min, calories_burned, active_sec, format, capped')
     .eq('user_id', userId)
     .eq('household_id', householdId)
     .not('finished_at', 'is', null)
@@ -1175,6 +1227,9 @@ export async function loadFinishedSessions(
     finishedAt: row.finished_at as string,
     durationMin: row.duration_min,
     caloriesBurned: row.calories_burned,
+    activeSec: row.active_sec,
+    format: workoutFormatFrom(row.format),
+    capped: Boolean(row.capped),
   }));
 }
 
@@ -1588,13 +1643,19 @@ export type LiveSession = {
   durationMin: number | null;
   caloriesBurned: number | null;
   finishedAt: string | null;
+  startedAt: string;
+  clockStartedAt: string | null;
+  pausedAt: string | null;
+  pausedMs: number;
   sets: SessionSet[];
 };
 
 export async function loadLiveSession(sessionId: string): Promise<LiveSession | null> {
   const { data, error } = await db()
     .from('workout_sessions')
-    .select('id, name, workout_id, remix_spec, duration_min, calories_burned, finished_at')
+    .select(
+      'id, name, workout_id, remix_spec, duration_min, calories_burned, finished_at, started_at, clock_started_at, paused_at, paused_ms',
+    )
     .eq('id', sessionId)
     .maybeSingle();
   if (error) throw error;
@@ -1607,6 +1668,10 @@ export async function loadLiveSession(sessionId: string): Promise<LiveSession | 
     durationMin: data.duration_min,
     caloriesBurned: data.calories_burned,
     finishedAt: data.finished_at,
+    startedAt: data.started_at,
+    clockStartedAt: data.clock_started_at,
+    pausedAt: data.paused_at,
+    pausedMs: Number(data.paused_ms ?? 0),
     sets: await loadSets(sessionId),
   };
 }
@@ -1636,6 +1701,7 @@ async function loadSets(sessionId: string): Promise<SessionSet[]> {
     done: row.done,
     durationSec: row.duration_sec ?? null,
     distanceKm: row.distance_km == null ? null : Number(row.distance_km),
+    supersetId: row.superset_id ?? null,
   }));
 }
 
@@ -1727,6 +1793,8 @@ export async function appendSessionExercise(input: {
   targetSets: number;
   targetReps: string;
   lastWeight?: string;
+  /** Join this superset, placed directly after its last member. */
+  supersetId?: string | null;
 }): Promise<SessionSet[]> {
   const existing = await loadSets(input.sessionId);
   const nextPosition =
@@ -1740,9 +1808,42 @@ export async function appendSessionExercise(input: {
     weight: input.lastWeight ?? '',
     reps: input.targetReps,
     done: false,
+    superset_id: input.supersetId ?? null,
   }));
   const call = appendWorkoutSetCall(input.sessionId, rows);
   const { error } = await db().rpc(rpc.appendWorkoutSet, call.args);
+  if (error) throw new Error(error.message);
+  const supersetId = input.supersetId;
+  if (!supersetId) return loadSets(input.sessionId);
+  const positions = [...new Set(existing.map((set) => set.position))].sort((a, b) => a - b);
+  const lastMember = Math.max(
+    ...existing.filter((set) => set.supersetId === supersetId).map((set) => set.position),
+  );
+  const at = positions.indexOf(lastMember);
+  if (at < 0) return loadSets(input.sessionId);
+  const order = [...positions.slice(0, at + 1), nextPosition, ...positions.slice(at + 1)];
+  return reorderSessionExercises({ sessionId: input.sessionId, order });
+}
+
+/** Put whole exercise slots into one superset, or clear it with `supersetId: null`. */
+export async function setSessionSupersets(input: {
+  sessionId: string;
+  positions: readonly number[];
+  supersetId: string | null;
+}): Promise<SessionSet[]> {
+  const call = setSessionSupersetsCall(input.sessionId, input.positions, input.supersetId);
+  const { error } = await db().rpc(rpc.setSessionSupersets, call.args);
+  if (error) throw new Error(error.message);
+  return loadSets(input.sessionId);
+}
+
+/** Reorder exercise slots; `order` lists the current positions in their new order. */
+export async function reorderSessionExercises(input: {
+  sessionId: string;
+  order: readonly number[];
+}): Promise<SessionSet[]> {
+  const call = reorderSessionExercisesCall(input.sessionId, input.order);
+  const { error } = await db().rpc(rpc.reorderSessionExercises, call.args);
   if (error) throw new Error(error.message);
   return loadSets(input.sessionId);
 }
@@ -1799,6 +1900,7 @@ export async function addSessionSet(input: {
       done: false,
       duration_sec: last.durationSec,
       distance_km: last.distanceKm,
+      superset_id: last.supersetId,
     },
   ]);
   const { error } = await db().rpc(rpc.appendWorkoutSet, call.args);
@@ -1871,12 +1973,61 @@ export async function saveWorkoutRating(input: {
   if (error) throw error;
 }
 
+/** Session clock as stored on workout_sessions (epoch ms in the domain clock). */
+export function sessionClockFrom(live: Pick<LiveSession, 'startedAt' | 'clockStartedAt' | 'pausedAt' | 'pausedMs'>, format: WorkoutFormat): SessionClock {
+  const toMs = (value: string | null) => (value ? Date.parse(value) : Number.NaN);
+  const clockStart = toMs(live.clockStartedAt);
+  // Standard sessions start the clock when the session opens; For Time waits for GO.
+  const startedAt = Number.isFinite(clockStart)
+    ? clockStart
+    : format === 'for_time'
+      ? null
+      : Number.isFinite(toMs(live.startedAt))
+        ? toMs(live.startedAt)
+        : null;
+  const pausedAt = toMs(live.pausedAt);
+  return { startedAt, pausedAt: Number.isFinite(pausedAt) ? pausedAt : null, pausedMs: Math.max(0, live.pausedMs) };
+}
+
+export async function saveSessionClock(sessionId: string, clock: SessionClock): Promise<void> {
+  const { error } = await db()
+    .from('workout_sessions')
+    .update({
+      clock_started_at: clock.startedAt == null ? null : new Date(clock.startedAt).toISOString(),
+      paused_at: clock.pausedAt == null ? null : new Date(clock.pausedAt).toISOString(),
+      paused_ms: Math.max(0, Math.round(clock.pausedMs)),
+    })
+    .eq('id', sessionId);
+  if (error) throw new Error(error.message);
+}
+
+/** Fastest uncapped For Time result for this workout, in seconds. */
+export async function loadBestForTime(userId: string, workoutId: string): Promise<number | null> {
+  const { data, error } = await db()
+    .from('workout_sessions')
+    .select('active_sec')
+    .eq('user_id', userId)
+    .eq('workout_id', workoutId)
+    .eq('format', 'for_time')
+    .eq('capped', false)
+    .not('finished_at', 'is', null)
+    .not('active_sec', 'is', null)
+    .gt('active_sec', 0)
+    .order('active_sec', { ascending: true })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  return data?.active_sec ?? null;
+}
+
 export async function finishSession(input: {
   sessionId: string;
   userId: string;
   sets: SessionSet[];
   records: Record<string, ExerciseRecord>;
   workoutId?: string | null;
+  /** Measured (or user-edited) session length. */
+  timing?: { activeSec: number; format: WorkoutFormat; capped: boolean } | null;
 }): Promise<void> {
   const groups = new Map<string, SessionSet[]>();
   for (const set of input.sets) {
@@ -1914,7 +2065,17 @@ export async function finishSession(input: {
   ).calories;
   const { error: caloriesError } = await db()
     .from('workout_sessions')
-    .update({ calories_burned: caloriesBurned })
+    .update({
+      calories_burned: caloriesBurned,
+      ...(input.timing
+        ? {
+            active_sec: Math.max(0, Math.min(86400, Math.round(input.timing.activeSec))),
+            format: input.timing.format,
+            capped: input.timing.capped,
+            paused_at: null,
+          }
+        : {}),
+    })
     .eq('id', input.sessionId);
   if (caloriesError) throw new Error(caloriesError.message);
 }

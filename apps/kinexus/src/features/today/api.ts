@@ -1,5 +1,5 @@
 import { Platform } from 'react-native';
-import type { NewsSection, OverviewPlace, WeatherReport, WordleRound } from '@kinexus/domain';
+import type { NewsSection, OverviewPlace, WeatherReport, WordleFamilyEntry, WordleRound } from '@kinexus/domain';
 
 import { supabase } from '@/src/lib/supabase';
 
@@ -74,4 +74,9 @@ export async function fetchOverviewNews(
 
 export async function scoreWordle(date: string, guesses: string[]): Promise<WordleRound> {
   return post<WordleRound>('/overview/wordle', { date, guesses });
+}
+
+export async function fetchFamilyWordle(householdId: string, date: string): Promise<WordleFamilyEntry[]> {
+  const payload = await post<{ entries?: WordleFamilyEntry[] }>('/overview/wordle/family', { householdId, date });
+  return payload.entries ?? [];
 }

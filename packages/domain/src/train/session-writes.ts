@@ -8,6 +8,7 @@ export type SessionSetWrite = {
   done?: boolean;
   duration_sec?: number | null;
   distance_km?: number | null;
+  superset_id?: string | null;
 };
 
 export function appendWorkoutSetCall(sessionId: string, sets: readonly SessionSetWrite[]) {
@@ -57,6 +58,20 @@ export function moveSessionExerciseCall(sessionId: string, position: number, dir
   return {
     rpc: 'move_session_exercise' as const,
     args: { p_session_id: sessionId, p_position: position, p_direction: direction },
+  };
+}
+
+export function reorderSessionExercisesCall(sessionId: string, order: readonly number[]) {
+  return {
+    rpc: 'reorder_session_exercises' as const,
+    args: { p_session_id: sessionId, p_order: [...order] },
+  };
+}
+
+export function setSessionSupersetsCall(sessionId: string, positions: readonly number[], supersetId: string | null) {
+  return {
+    rpc: 'set_session_supersets' as const,
+    args: { p_session_id: sessionId, p_positions: [...positions], p_superset_id: supersetId },
   };
 }
 

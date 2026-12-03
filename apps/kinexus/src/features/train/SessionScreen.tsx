@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, type Href } from 'expo-router';
@@ -8,17 +8,25 @@ import {
   canCreateShared,
   canPublishTrainGlobal,
   clusterExercises,
+  exerciseMatchesRemixCategory,
   exerciseSearchScore,
+  forTimeResult,
+  forTimeRound,
+  formatElapsed,
   formatTrackingTarget,
   generateFromCategoryMix,
   getRemixDefaultsForCategory,
   isDurationTarget,
+  moveWithinClusters,
   nextSimilarExercise,
+  normalizeSupersets,
+  parseElapsed,
   parseRemixSplit,
   parseWeight,
   remixCategoryOf,
   sessionHasLoggedSets,
   shuffledRestQuiz,
+  startIntervalRun,
   targetUnitFrom,
   toStoredKg,
   trackingToUnit,
@@ -33,6 +41,7 @@ import {
 import { Sheet } from '@/src/features/meals/meals-kit';
 import { AppModal } from '@/src/features/shell/AppModal';
 import { useRestTimer } from '@/src/features/train/rest-timer-context';
+import { IntervalTimer, primeIntervalAudio, type IntervalJob } from '@/src/features/train/IntervalTimer';
 import {
   abandonEmptyOpenSessions,
   abandonWorkoutSession,
@@ -43,6 +52,7 @@ import {
   displayWeight,
   finishSession,
   linkSessionWorkout,
+  loadBestForTime,
   loadLibrary,
   loadLiveSession,
   loadMyRestScores,
@@ -50,11 +60,11 @@ import {
   loadRestTops,
   loadWorkoutById,
   loadWorkouts,
-  moveSessionExercise,
   openSession,
   prepareToStartWorkout,
   removeSessionExercise,
   removeSessionSet,
+  reorderSessionExercises,
   replaceSessionExercise,
   rewriteSessionExercises,
   saveRestBest,
@@ -62,6 +72,7 @@ import {
   saveWorkoutRating,
   saveWorkoutToLibrary,
   saveWorkoutUserNotes,
+  setSessionSupersets,
   updateSet,
   weightLabel,
   type LibraryExercise,
@@ -73,6 +84,7 @@ import {
   type WorkoutExercise,
 } from '@/src/features/train/api';
 import { cascadeSetEdits } from '@/src/features/train/cascade-set-edits';
+import { SessionClockBar, useSessionClock, type LiveTiming } from '@/src/features/train/SessionClockBar';
 import { chooseResumeOrStartNew, confirmAction } from '@/src/features/train/confirm';
 import { clock, exerciseFacts, exerciseTitle } from '@/src/features/train/format';
 import {
@@ -91,6 +103,16 @@ import { useBackLink } from '@/src/lib/navigation';
 
 const REST_TIMES = [60, 90, 120] as const;
 
+/** What the exercise picker sheet is choosing for. */
+type PickMode =
+  | { kind: 'add' }
+  | { kind: 'swap'; position: number }
+  | { kind: 'superset'; position: number };
+
+function newSupersetId(): string {
+  return `ss-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+}
+
 const BASE_VISIBILITY = [
   { value: 'private', label: 'Only me' },
   { value: 'household', label: 'Household' },
@@ -100,7 +122,10 @@ const BASE_VISIBILITY = [
 function templateSignature(workout: WorkoutDraft): string {
   return [...workout.exercises]
     .sort((a, b) => a.position - b.position)
-    .map((exercise) => `${exercise.position}:${exercise.exerciseId ?? ''}`)
+    .map(
+      (exercise) =>
+        `${exercise.position}:${exercise.exerciseId ?? ''}${exercise.supersetId ? `+${exercise.supersetId}` : ''}`,
+    )
     .join('|');
 }
 
@@ -165,7 +190,7 @@ function metresFromSet(set: SessionSet): string {
 function exerciseSignature(sets: SessionSet[]): string {
   const ids = new Map<number, string>();
   for (const set of sets) {
-    if (!ids.has(set.position)) ids.set(set.position, set.exerciseId ?? '');
+    if (!ids.has(set.position)) ids.set(set.position, `${set.exerciseId ?? ''}${set.supersetId ? `+${set.supersetId}` : ''}`);
   }
   return [...ids.entries()]
     .sort((a, b) => a[0] - b[0])
@@ -194,6 +219,8 @@ function draftFromLive(live: LiveSession, userId: string, planOnly = false): Wor
     visibility: 'private',
     splitId: live.remixSpec,
     durationMin: live.durationMin,
+    format: 'standard',
+    timeCapSec: null,
     createdBy: userId,
     addedBy: planOnly ? null : userId,
     shareToken: null,
@@ -270,6 +297,15 @@ export function SessionScreen({
   }, [weightUnit]);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [workout, setWorkout] = useState<WorkoutDraft | null>(null);
+  const [liveTiming, setLiveTiming] = useState<LiveTiming | null>(null);
+  const format = workout?.format ?? 'standard';
+  const forTime = format === 'for_time';
+  const timeCapSec = forTime ? (workout?.timeCapSec ?? null) : null;
+  const sessionClock = useSessionClock(sessionId, liveTiming, format);
+  const [bestSec, setBestSec] = useState<number | null>(null);
+  const [finishTime, setFinishTime] = useState('');
+  /** Clock was running when the finish sheet opened; resume if the sheet is dismissed. */
+  const resumeOnCloseRef = useRef(false);
   const visibilityOptions = useMemo(() => {
     const canGlobal =
       creator.isApprovedCreator &&
@@ -286,6 +322,7 @@ export function SessionScreen({
   const [restSeconds, setRestSeconds] = useState<number>(90);
   const [restOpen, setRestOpen] = useState(false);
   const [setPrompt, setSetPrompt] = useState(false);
+  const [intervalJob, setIntervalJob] = useState<IntervalJob | null>(null);
   const [library, setLibrary] = useState<LibraryExercise[]>([]);
   const [offered, setOffered] = useState<Record<number, string[]>>({});
   const [detailId, setDetailId] = useState<string | null>(null);
@@ -309,6 +346,7 @@ export function SessionScreen({
   const [topScores, setTopScores] = useState<RestGameScore[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+  const [pickMode, setPickMode] = useState<PickMode>({ kind: 'add' });
   const [addQuery, setAddQuery] = useState('');
   const [adding, setAdding] = useState(false);
   const rest = useRestTimer();
@@ -370,6 +408,12 @@ export function SessionScreen({
           setRecords(nextRecords);
           setSessionId(live.id);
           setSets(live.sets);
+          setLiveTiming({
+            startedAt: live.startedAt,
+            clockStartedAt: live.clockStartedAt,
+            pausedAt: live.pausedAt,
+            pausedMs: live.pausedMs,
+          });
           if (live.workoutId) {
             const workouts = await loadWorkouts(householdId);
             const found = workouts.find((item) => item.id === live.workoutId);
@@ -478,12 +522,54 @@ export function SessionScreen({
     return [...map.entries()].sort((a, b) => a[0] - b[0]);
   }, [sets]);
 
+  const slotMembers = useMemo(
+    () => groups.map(([, group]) => ({ supersetId: group[0]?.supersetId ?? null })),
+    [groups],
+  );
+  const clusters = useMemo(() => clusterExercises(slotMembers), [slotMembers]);
+
+  /** Session positions of the cluster that holds this slot (just the slot when single). */
+  function clusterPositions(position: number): { positions: number[]; supersetId: string | null } {
+    const slot = groups.findIndex(([item]) => item === position);
+    const cluster = clusters.find((item) => item.indices.includes(slot));
+    if (!cluster || cluster.type === 'single') return { positions: [position], supersetId: null };
+    return {
+      positions: cluster.indices.flatMap((index) => (groups[index] ? [groups[index][0]] : [])),
+      supersetId: slotMembers[slot]?.supersetId ?? null,
+    };
+  }
+
+  /** Next slot after this slot's cluster, if any. */
+  function slotAfterCluster(position: number): number | null {
+    const { positions } = clusterPositions(position);
+    const last = positions[positions.length - 1];
+    const at = groups.findIndex(([item]) => item === last);
+    return groups[at + 1]?.[0] ?? null;
+  }
+
   const remix = parseRemixSplit(workout?.splitId);
   const remixDirty = Boolean(remix) && savedSignature !== exerciseSignature(sets);
+
+  const swapSourceId =
+    pickMode.kind === 'swap' ? (groups.find(([item]) => item === pickMode.position)?.[1][0]?.exerciseId ?? null) : null;
+  const swapCategory = useMemo(() => {
+    const source = swapSourceId ? library.find((exercise) => exercise.id === swapSourceId) : undefined;
+    return source ? remixCategoryOf(source) : null;
+  }, [library, swapSourceId]);
+
+  const slotName = (position: number) =>
+    exerciseTitle(groups.find(([item]) => item === position)?.[1][0]?.exerciseName ?? 'Exercise');
+  const pickAnchorName = pickMode.kind === 'add' ? '' : slotName(pickMode.position);
+  const pickNextPosition = pickMode.kind === 'superset' ? slotAfterCluster(pickMode.position) : null;
+  const pickNextName = pickNextPosition == null ? '' : slotName(pickNextPosition);
+  const pickTitle =
+    pickMode.kind === 'swap' ? `Swap ${pickAnchorName}` : pickMode.kind === 'superset' ? 'Superset with…' : 'Add exercise';
 
   const addResults = useMemo(() => {
     const query = addQuery.trim();
     const taken = new Set(sets.flatMap((set) => (set.exerciseId ? [set.exerciseId] : [])));
+    const similar = (exercise: LibraryExercise) =>
+      swapCategory ? exerciseMatchesRemixCategory(exercise, swapCategory) : false;
     const scored = library
       .filter((exercise) => exercise.status === 'active' && !exercise.mergedInto)
       .map((exercise) => {
@@ -498,15 +584,22 @@ export function SessionScreen({
           .filter(Boolean)
           .join(' ');
         const score = query ? exerciseSearchScore(query, haystack) : 1;
-        return score == null ? null : { exercise, score };
+        return score == null ? null : { exercise, score, similar: similar(exercise) };
       })
-      .filter((row): row is { exercise: LibraryExercise; score: number } => Boolean(row))
+      .filter((row): row is { exercise: LibraryExercise; score: number; similar: boolean } => Boolean(row))
       .filter((row) => !taken.has(row.exercise.id))
-      .sort((a, b) => b.score - a.score || a.exercise.name.localeCompare(b.exercise.name));
+      .sort(
+        (a, b) =>
+          (query ? 0 : Number(b.similar) - Number(a.similar)) ||
+          b.score - a.score ||
+          Number(b.similar) - Number(a.similar) ||
+          a.exercise.name.localeCompare(b.exercise.name),
+      );
     return scored.slice(0, query ? 40 : 30).map((row) => row.exercise);
-  }, [addQuery, library, sets]);
+  }, [addQuery, library, sets, swapCategory]);
 
-  async function openAddExercise() {
+  async function openAddExercise(mode: PickMode = { kind: 'add' }) {
+    setPickMode(mode);
     setAddOpen(true);
     setAddQuery('');
     setError(null);
@@ -539,6 +632,7 @@ export function SessionScreen({
         targetSets: defaults.sets,
         targetReps: loaded[exercise.id]?.lastReps?.trim() || defaults.reps,
         lastWeight: loaded[exercise.id]?.lastWeight ?? '',
+        supersetId: await supersetIdFor(pickMode),
       });
       setSets(nextSets);
       setAddOpen(false);
@@ -547,6 +641,83 @@ export function SessionScreen({
       setError(err instanceof Error ? err.message : 'Could not add exercise');
     } finally {
       setAdding(false);
+    }
+  }
+
+  /** Superset id a new exercise should join; starts one on the anchor when needed. */
+  async function supersetIdFor(mode: PickMode): Promise<string | null> {
+    if (mode.kind !== 'superset' || !sessionId) return null;
+    const current = clusterPositions(mode.position);
+    if (current.supersetId) return current.supersetId;
+    const id = newSupersetId();
+    await setSessionSupersets({ sessionId, positions: [mode.position], supersetId: id });
+    return id;
+  }
+
+  async function pickExercise(exercise: LibraryExercise) {
+    if (pickMode.kind === 'swap') {
+      const group = groups.find(([item]) => item === pickMode.position)?.[1];
+      if (!group || adding) return;
+      setAdding(true);
+      try {
+        await swapSlotTo(pickMode.position, group, exercise);
+        setAddOpen(false);
+        setAddQuery('');
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : 'Could not swap exercise');
+      } finally {
+        setAdding(false);
+      }
+      return;
+    }
+    await addExerciseToSession(exercise);
+  }
+
+  /** Join this slot's cluster with the cluster right after it. */
+  async function pairWithNext(position: number) {
+    const next = slotAfterCluster(position);
+    if (!sessionId || next == null || adding) return;
+    setAdding(true);
+    setError(null);
+    try {
+      const mine = clusterPositions(position);
+      const theirs = clusterPositions(next);
+      const id = mine.supersetId ?? theirs.supersetId ?? newSupersetId();
+      const nextSets = await setSessionSupersets({
+        sessionId,
+        positions: [...mine.positions, ...theirs.positions],
+        supersetId: id,
+      });
+      setSets(nextSets);
+      setAddOpen(false);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Could not make superset');
+    } finally {
+      setAdding(false);
+    }
+  }
+
+  /** Take one exercise out of its superset; it drops in right after the group. */
+  async function unlinkFromSuperset(position: number) {
+    if (!sessionId) return;
+    setError(null);
+    try {
+      const { positions } = clusterPositions(position);
+      if (positions.length <= 2) {
+        setSets(await setSessionSupersets({ sessionId, positions, supersetId: null }));
+        return;
+      }
+      let nextSets = await setSessionSupersets({ sessionId, positions: [position], supersetId: null });
+      const last = positions[positions.length - 1];
+      if (last !== position && last != null) {
+        const order = groups.map(([item]) => item).filter((item) => item !== position);
+        order.splice(order.indexOf(last) + 1, 0, position);
+        nextSets = await reorderSessionExercises({ sessionId, order });
+      }
+      setSets(nextSets);
+      setOffered({});
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Could not unlink exercise');
     }
   }
 
@@ -572,11 +743,19 @@ export function SessionScreen({
     }
   }
 
+  /** Slot order after moving, keeping supersets together; null when it can't move. */
+  function movedOrder(position: number, direction: -1 | 1): number[] | null {
+    const slot = groups.findIndex(([item]) => item === position);
+    const order = moveWithinClusters(slotMembers, slot, direction);
+    return order ? order.flatMap((index) => (groups[index] ? [groups[index][0]] : [])) : null;
+  }
+
   async function moveExercise(position: number, direction: -1 | 1) {
-    if (!sessionId) return;
+    const order = movedOrder(position, direction);
+    if (!sessionId || !order) return;
     setError(null);
     try {
-      const nextSets = await moveSessionExercise({ sessionId, position, direction });
+      const nextSets = await reorderSessionExercises({ sessionId, order });
       setSets(nextSets);
       setOffered({});
     } catch (err: unknown) {
@@ -726,6 +905,8 @@ export function SessionScreen({
 
   async function markSetsDone(targets: SessionSet[], done: boolean) {
     if (targets.length === 0) return;
+    // Ticking before GO in a For Time session starts the clock straight away.
+    if (done && forTime && !sessionClock.started) sessionClock.start();
     const ids = new Set(targets.map((set) => set.id));
     // Carry each ticked set's values into the next open row of the same exercise.
     const prefilled: SessionSet[] = [];
@@ -818,7 +999,7 @@ export function SessionScreen({
     const done = !set.done;
     const targets = cluster.type === 'superset' ? setsInClusterRound(cluster, set.setIndex) : [set];
     await markSetsDone(targets, done);
-    if (done) {
+    if (done && !forTime) {
       restLabelRef.current = label;
       setSetPrompt(true);
     }
@@ -827,11 +1008,53 @@ export function SessionScreen({
   async function toggleClusterExercise(cluster: ExerciseCluster, group: SessionSet[], done: boolean, label: string) {
     const targets = cluster.type === 'superset' ? setsInCluster(cluster) : group;
     await markSetsDone(targets, done);
-    if (done) {
+    if (done && !forTime) {
       restLabelRef.current = label;
       setSetPrompt(true);
     }
   }
+
+  function startIntervals(
+    cluster: ExerciseCluster,
+    group: SessionSet[],
+    plan: { targetDurationSec?: number | null; targetRestSec?: number | null } | undefined,
+    label: string,
+  ) {
+    const open = group.filter((set) => !set.done).sort((a, b) => a.setIndex - b.setIndex);
+    const first = open[0];
+    if (!first) return;
+    const workSec =
+      (first.durationSec != null && first.durationSec > 0 ? first.durationSec : null) ??
+      (plan?.targetDurationSec != null && plan.targetDurationSec > 0 ? plan.targetDurationSec : null) ??
+      (Number.parseInt(first.reps, 10) || 30);
+    const restSec = plan?.targetRestSec != null && plan.targetRestSec >= 0 ? plan.targetRestSec : workSec;
+    // Superset: one rep (on + off), then hand back so the partner exercise can be logged.
+    const superset = cluster.type === 'superset';
+    const targets = superset ? [first] : open;
+    if (rest.active) rest.dismiss();
+    setSetPrompt(false);
+    primeIntervalAudio();
+    const now = Date.now();
+    setIntervalJob({
+      id: `${first.id}-${now}`,
+      run: startIntervalRun({ workSec, restSec, rounds: targets.length, skipFinalRest: !superset, now }),
+      label,
+      setIds: targets.map((set) => set.id),
+      firstRep: group.findIndex((set) => set.id === first.id) + 1,
+      totalReps: group.length,
+      minimized: false,
+    });
+  }
+
+  const markSetsDoneRef = useRef(markSetsDone);
+  markSetsDoneRef.current = markSetsDone;
+  const setsRef = useRef(sets);
+  setsRef.current = sets;
+  const onIntervalWorkDone = useCallback((setId: string) => {
+    const set = setsRef.current.find((item) => item.id === setId);
+    if (set && !set.done) void markSetsDoneRef.current([set], true);
+  }, []);
+  const closeIntervals = useCallback(() => setIntervalJob(null), []);
 
   function beginRest(game: RestExtra) {
     setRestOpen(false);
@@ -914,34 +1137,52 @@ export function SessionScreen({
     return catalog;
   }
 
-  async function swapSlot(position: number, group: SessionSet[]) {
-    const currentId = group[0]?.exerciseId;
-    if (!currentId || !sessionId || !userId) return;
-    const catalog = await ensureLibrary();
-    const taken = groups.flatMap(([slot, slotGroup]) => {
-      const id = slotGroup[0]?.exerciseId;
-      return slot !== position && id ? [id] : [];
-    });
-    const result = nextSimilarExercise(currentId, catalog, offered[position] ?? [currentId], taken);
-    if (!result) {
-      setError('No similar exercise');
-      return;
+  /** Replace a slot with a random similar exercise (the picker's "Surprise me"). */
+  async function surpriseSwap(position: number) {
+    const group = groups.find(([item]) => item === position)?.[1];
+    const currentId = group?.[0]?.exerciseId;
+    if (!group || !currentId || adding) return;
+    setAdding(true);
+    try {
+      const catalog = await ensureLibrary();
+      const taken = groups.flatMap(([slot, slotGroup]) => {
+        const id = slotGroup[0]?.exerciseId;
+        return slot !== position && id ? [id] : [];
+      });
+      const result = nextSimilarExercise(currentId, catalog, offered[position] ?? [currentId], taken);
+      if (!result) {
+        setError('No similar exercise');
+        return;
+      }
+      await swapSlotTo(position, group, result.exercise);
+      setOffered((current) => ({ ...current, [position]: result.offeredIds }));
+      setAddOpen(false);
+      setAddQuery('');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Could not swap exercise');
+    } finally {
+      setAdding(false);
     }
-    const loaded = records[result.exercise.id] ? records : { ...records, ...(await loadRecords(userId, [result.exercise.id])) };
+  }
+
+  async function swapSlotTo(position: number, group: SessionSet[], exercise: { id: string; name: string }) {
+    const currentId = group[0]?.exerciseId;
+    if (!sessionId || !userId) return;
+    const loaded = records[exercise.id] ? records : { ...records, ...(await loadRecords(userId, [exercise.id])) };
     if (loaded !== records) setRecords(loaded);
-    const lastWeight = loaded[result.exercise.id]?.lastWeight ?? '';
-    const lastReps = loaded[result.exercise.id]?.lastReps?.trim() ?? '';
+    const lastWeight = loaded[exercise.id]?.lastWeight ?? '';
+    const lastReps = loaded[exercise.id]?.lastReps?.trim() ?? '';
     await replaceSessionExercise({
       sessionId,
       position,
-      exerciseId: result.exercise.id,
-      name: result.exercise.name,
+      exerciseId: exercise.id,
+      name: exercise.name,
       lastWeight,
     });
     const swapped = group.map((set) => ({
       ...set,
-      exerciseId: result.exercise.id,
-      exerciseName: result.exercise.name,
+      exerciseId: exercise.id,
+      exerciseName: exercise.name,
       weight: lastWeight,
       reps: lastReps || set.reps,
       done: false,
@@ -949,14 +1190,13 @@ export function SessionScreen({
     if (lastReps) {
       await Promise.all(swapped.map((set) => updateSet(set.id, { reps: set.reps, done: false })));
     }
-    setOffered((current) => ({ ...current, [position]: result.offeredIds }));
     setSets((existing) =>
       existing.map((set) => {
         const hit = swapped.find((row) => row.id === set.id);
         return hit ?? set;
       }),
     );
-    setDetailId((current) => (current === currentId ? result.exercise.id : current));
+    setDetailId((current) => (current === currentId ? exercise.id : current));
     setError(null);
   }
 
@@ -991,7 +1231,7 @@ export function SessionScreen({
     if (!workout || !sessionId || !activeHousehold || !userId || saving || !workout.splitId) return;
     const name = saveName.trim();
     if (!name) return;
-    const exercises: WorkoutExercise[] = groups.flatMap(([position, group]) => {
+    const exercises: WorkoutExercise[] = normalizeSupersets(groups.flatMap(([position, group]) => {
       const exerciseId = group[0]?.exerciseId;
       if (!exerciseId) return [];
       return [
@@ -1006,10 +1246,10 @@ export function SessionScreen({
           targetEffort: null,
           targetRpe: null,
           note: '',
-          supersetId: null,
+          supersetId: group[0]?.supersetId ?? null,
         },
       ];
-    });
+    }));
     const personIds = saveVisibility === 'people' ? savePeople : [];
     const payload = exercises.flatMap((exercise) =>
       exercise.exerciseId
@@ -1022,6 +1262,7 @@ export function SessionScreen({
               targetWeight: exercise.targetWeight,
               targetEffort: exercise.targetEffort,
               targetRpe: exercise.targetRpe,
+              supersetId: exercise.supersetId,
             },
           ]
         : [],
@@ -1038,6 +1279,8 @@ export function SessionScreen({
         visibility: saveVisibility,
         splitId: workout.splitId,
         durationMin: workout.durationMin,
+        format: workout.format,
+        timeCapSec: workout.timeCapSec,
         level: workout.level,
         goal: workout.goal,
         equipment: workout.equipment,
@@ -1085,6 +1328,7 @@ export function SessionScreen({
     setFinishing(true);
     setError(null);
     if (rest.active) rest.dismiss();
+    setIntervalJob(null);
     try {
       const sessionExercises = groups.flatMap(([position, group]) => {
         const exerciseId = group[0]?.exerciseId;
@@ -1158,6 +1402,7 @@ export function SessionScreen({
         sets,
         records,
         workoutId: linkedWorkoutId,
+        timing: finishTiming(),
       });
       await clearSessionFocusSetId(sessionId);
       if (score !== null && activeHousehold && linkedWorkoutId) {
@@ -1187,16 +1432,70 @@ export function SessionScreen({
     }
   }
 
-  async function askFinish() {
+  const allDone = sets.length > 0 && sets.every((set) => set.done);
+  const rounds = groups.reduce((max, [, group]) => Math.max(max, group.length), 0);
+  const round = forTimeRound(
+    groups.map(([, group]) => group.filter((set) => set.done).length),
+    rounds,
+  );
+
+  function finishTiming() {
+    const measured = sessionClock.elapsedNow();
+    const typed = parseElapsed(finishTime);
+    const activeSec = typed ?? measured;
+    if (!forTime) return { activeSec, format, capped: false };
+    const result = forTimeResult(activeSec, timeCapSec, allDone);
+    // Unfinished For Time results never count as a best time.
+    return { activeSec: result.sec, format, capped: result.capped || !allDone };
+  }
+
+  function openFinish() {
     if (!sessionId || finishing) return;
-    if (workout?.id) {
-      setScoreOpen(true);
+    resumeOnCloseRef.current = sessionClock.running;
+    if (sessionClock.running) sessionClock.pause();
+    const measured = sessionClock.elapsedNow();
+    const shown = forTime ? forTimeResult(measured, timeCapSec, allDone).sec : measured;
+    setFinishTime(formatElapsed(shown));
+    setScoreOpen(true);
+  }
+
+  function closeFinish() {
+    setScoreOpen(false);
+    if (resumeOnCloseRef.current) sessionClock.resume();
+    resumeOnCloseRef.current = false;
+  }
+
+  async function askFinish() {
+    openFinish();
+  }
+
+  // For Time: stop the clock when every round is ticked or the cap is hit.
+  const openFinishRef = useRef(openFinish);
+  openFinishRef.current = openFinish;
+  useEffect(() => {
+    if (!forTime || !sessionClock.running || scoreOpen || finishing) return;
+    const capHit = timeCapSec != null && sessionClock.elapsedSec >= timeCapSec;
+    if (allDone || capHit) {
+      openFinishRef.current();
+      resumeOnCloseRef.current = !allDone && !capHit;
+    }
+  }, [forTime, allDone, timeCapSec, sessionClock.running, sessionClock.elapsedSec, scoreOpen, finishing]);
+
+  useEffect(() => {
+    if (!forTime || !userId || !workout?.id) {
+      setBestSec(null);
       return;
     }
-    const confirmed = await confirmAction('Finish', 'End this workout?');
-    if (!confirmed) return;
-    await complete(null);
-  }
+    let cancelled = false;
+    void loadBestForTime(userId, workout.id)
+      .then((value) => {
+        if (!cancelled) setBestSec(value);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [forTime, userId, workout?.id]);
 
   const activeSeconds = rest.totalSec || restSeconds;
   const activeBest =
@@ -1231,6 +1530,16 @@ export function SessionScreen({
         }}
         scrollEventThrottle={16}>
         <ErrorBanner message={error} />
+        {sessionId ? (
+          <SessionClockBar
+            state={sessionClock}
+            format={format}
+            timeCapSec={timeCapSec}
+            round={round}
+            rounds={rounds}
+            bestSec={bestSec}
+          />
+        ) : null}
         <Segmented
           value={mode}
           options={[
@@ -1254,16 +1563,65 @@ export function SessionScreen({
             onSave={(body) => void savePersonalNote(-1, body)}
           />
         ) : null}
-        {clusterExercises(
-          groups.map(([, group]) => ({
-            supersetId: savedPlan(group[0]?.position ?? -1, group[0]?.exerciseId)?.supersetId ?? null,
-          })),
-        ).map((cluster, clusterIndex) => {
+        {clusters.map((cluster, clusterIndex) => {
           const cards = cluster.indices.map((slot) => {
             const entry = groups[slot];
             if (!entry) return null;
             const [position, group] = entry;
             const name = group[0]?.exerciseName ?? 'Exercise';
+            const canUp = movedOrder(position, -1) !== null;
+            const canDown = movedOrder(position, 1) !== null;
+            const actionButtons = (
+              <>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Move ${exerciseTitle(name)} up`}
+                  disabled={!canUp}
+                  onPress={() => void moveExercise(position, -1)}
+                  hitSlop={8}>
+                  <Text style={[styles.swap, !canUp && styles.actionDisabled]}>Up</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Move ${exerciseTitle(name)} down`}
+                  disabled={!canDown}
+                  onPress={() => void moveExercise(position, 1)}
+                  hitSlop={8}>
+                  <Text style={[styles.swap, !canDown && styles.actionDisabled]}>Down</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Swap ${exerciseTitle(name)}`}
+                  onPress={() => void openAddExercise({ kind: 'swap', position })}
+                  hitSlop={8}>
+                  <Text style={styles.swap}>Swap</Text>
+                </Pressable>
+                {cluster.type === 'superset' ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Take ${exerciseTitle(name)} out of the superset`}
+                    onPress={() => void unlinkFromSuperset(position)}
+                    hitSlop={8}>
+                    <Text style={styles.swap}>Unlink</Text>
+                  </Pressable>
+                ) : (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Superset ${exerciseTitle(name)}`}
+                    onPress={() => void openAddExercise({ kind: 'superset', position })}
+                    hitSlop={8}>
+                    <Text style={styles.swap}>Superset</Text>
+                  </Pressable>
+                )}
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Remove ${exerciseTitle(name)}`}
+                  onPress={() => void askRemoveExercise(position, name)}
+                  hitSlop={8}>
+                  <Text style={styles.remove}>Remove</Text>
+                </Pressable>
+              </>
+            );
             const exerciseId = group[0]?.exerciseId;
             const record = exerciseId ? records[exerciseId] : undefined;
             const plan = savedPlan(position, exerciseId);
@@ -1284,9 +1642,30 @@ export function SessionScreen({
               targetSets: plan?.targetSets ?? group.length,
               targetReps: plan?.targetReps || targetReps,
               targetDurationSec: plan?.targetDurationSec ?? group[0]?.durationSec ?? null,
+              targetRestSec:
+                unit === 'sec'
+                  ? (plan?.targetRestSec ?? group[0]?.durationSec ?? plan?.targetDurationSec ?? null)
+                  : null,
               targetDistanceKm: plan?.targetDistanceKm ?? group[0]?.distanceKm ?? null,
             });
             const part = cluster.type === 'superset' ? `Part ${cluster.indices.indexOf(slot) + 1}` : '';
+            const intervalButton =
+              unit === 'sec' && doneCount < group.length ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Start interval timer for ${exerciseTitle(name)}`}
+                  disabled={intervalJob != null}
+                  onPress={() => startIntervals(cluster, group, plan, exerciseTitle(name))}
+                  style={({ pressed }) => [
+                    styles.intervalStart,
+                    intervalJob != null && styles.actionDisabled,
+                    pressed && styles.intervalStartPressed,
+                  ]}>
+                  <Text style={styles.intervalStartLabel}>
+                    ▶ {cluster.type === 'superset' ? 'Start rep' : doneCount > 0 ? 'Resume intervals' : 'Start intervals'}
+                  </Text>
+                </Pressable>
+              ) : null;
             if (mode === 'compact') {
               const exerciseDone = group.length > 0 && doneCount === group.length;
               return (
@@ -1317,40 +1696,8 @@ export function SessionScreen({
                         onSave={(body) => void savePersonalNote(position, body)}
                       />
                     ) : null}
-                    <View style={styles.compactActions}>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`Move ${exerciseTitle(name)} up`}
-                        disabled={groups[0]?.[0] === position}
-                        onPress={() => void moveExercise(position, -1)}
-                        hitSlop={8}>
-                        <Text style={[styles.swap, groups[0]?.[0] === position && styles.actionDisabled]}>Up</Text>
-                      </Pressable>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`Move ${exerciseTitle(name)} down`}
-                        disabled={groups[groups.length - 1]?.[0] === position}
-                        onPress={() => void moveExercise(position, 1)}
-                        hitSlop={8}>
-                        <Text style={[styles.swap, groups[groups.length - 1]?.[0] === position && styles.actionDisabled]}>
-                          Down
-                        </Text>
-                      </Pressable>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`Swap ${exerciseTitle(name)}`}
-                        onPress={() => void swapSlot(position, group)}
-                        hitSlop={8}>
-                        <Text style={styles.swap}>Swap</Text>
-                      </Pressable>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`Remove ${exerciseTitle(name)}`}
-                        onPress={() => void askRemoveExercise(position, name)}
-                        hitSlop={8}>
-                        <Text style={styles.remove}>Remove</Text>
-                      </Pressable>
-                    </View>
+                    {intervalButton}
+                    <View style={styles.compactActions}>{actionButtons}</View>
                   </View>
                   <Pressable
                     accessibilityRole="checkbox"
@@ -1396,38 +1743,7 @@ export function SessionScreen({
                     </View>
                   </Pressable>
                   {progress?.isPr ? <Badge label="PR" /> : null}
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Move ${exerciseTitle(name)} up`}
-                    disabled={groups[0]?.[0] === position}
-                    onPress={() => void moveExercise(position, -1)}
-                    hitSlop={8}>
-                    <Text style={[styles.swap, groups[0]?.[0] === position && styles.actionDisabled]}>Up</Text>
-                  </Pressable>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Move ${exerciseTitle(name)} down`}
-                    disabled={groups[groups.length - 1]?.[0] === position}
-                    onPress={() => void moveExercise(position, 1)}
-                    hitSlop={8}>
-                    <Text style={[styles.swap, groups[groups.length - 1]?.[0] === position && styles.actionDisabled]}>
-                      Down
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Swap ${exerciseTitle(name)}`}
-                    onPress={() => void swapSlot(position, group)}
-                    hitSlop={8}>
-                    <Text style={styles.swap}>Swap</Text>
-                  </Pressable>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Remove ${exerciseTitle(name)}`}
-                    onPress={() => void askRemoveExercise(position, name)}
-                    hitSlop={8}>
-                    <Text style={styles.remove}>Remove</Text>
-                  </Pressable>
+                  {actionButtons}
                 </View>
                 {plan?.note ? <NoteLine label="Note" value={plan.note} editable={false} onSave={() => undefined} /> : null}
                 {userId && workout?.id ? (
@@ -1638,6 +1954,7 @@ export function SessionScreen({
                     );
                   })}
                 </View>
+                {intervalButton}
                 {unit === 'reps' ? (
                   <View style={styles.setActions}>
                     <Pressable
@@ -1665,10 +1982,32 @@ export function SessionScreen({
             <View key={`superset-${clusterIndex}`} style={styles.superset}>
               <Text style={styles.supersetLabel}>Superset</Text>
               {cards}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Add an exercise to this superset"
+                disabled={!sessionId || adding}
+                onPress={() => {
+                  const last = groups[cluster.indices[cluster.indices.length - 1] ?? -1]?.[0];
+                  if (last != null) void openAddExercise({ kind: 'superset', position: last });
+                }}
+                hitSlop={8}
+                style={styles.supersetAdd}>
+                <Text style={styles.swap}>+ Add to superset</Text>
+              </Pressable>
             </View>
           );
         })}
       </ScrollView>
+      {intervalJob ? (
+        <IntervalTimer
+          key={intervalJob.id}
+          job={intervalJob}
+          onChange={setIntervalJob}
+          onWorkDone={onIntervalWorkDone}
+          onFinish={closeIntervals}
+          onStop={closeIntervals}
+        />
+      ) : null}
       <View style={[styles.dock, { paddingBottom: Math.max(insets.bottom, 8) }]}>
         <TrainButton
           label="Add"
@@ -1697,16 +2036,44 @@ export function SessionScreen({
           onPress={() => void askFinish()}
         />
       </View>
-      <Sheet visible={addOpen} title="Add exercise" onClose={() => setAddOpen(false)}>
+      <Sheet visible={addOpen} title={pickTitle} onClose={() => setAddOpen(false)}>
         <View style={styles.addSheet}>
+          {pickMode.kind === 'swap' ? (
+            <Text style={styles.addHint}>Similar exercises first. Search to find anything else.</Text>
+          ) : null}
+          {pickMode.kind === 'superset' ? (
+            <Text style={styles.addHint}>Pick an exercise to do back-to-back with {pickAnchorName}.</Text>
+          ) : null}
           <Field value={addQuery} onChangeText={setAddQuery} placeholder="Search exercises" editable={!adding} />
           <ScrollView style={styles.addList} keyboardShouldPersistTaps="handled">
+            {pickMode.kind === 'swap' && swapCategory ? (
+              <Pressable
+                accessibilityRole="button"
+                disabled={adding}
+                onPress={() => void surpriseSwap(pickMode.position)}
+                style={styles.addRow}>
+                <Text style={[styles.addName, styles.addAccent]}>Surprise me</Text>
+                <Text style={styles.addMeta}>Random similar exercise</Text>
+              </Pressable>
+            ) : null}
+            {pickMode.kind === 'superset' && pickNextName ? (
+              <Pressable
+                accessibilityRole="button"
+                disabled={adding}
+                onPress={() => void pairWithNext(pickMode.position)}
+                style={styles.addRow}>
+                <Text style={[styles.addName, styles.addAccent]} numberOfLines={1}>
+                  Pair with {pickNextName}
+                </Text>
+                <Text style={styles.addMeta}>Already in this workout, next in line</Text>
+              </Pressable>
+            ) : null}
             {addResults.map((exercise) => (
               <Pressable
                 key={exercise.id}
                 accessibilityRole="button"
                 disabled={adding}
-                onPress={() => void addExerciseToSession(exercise)}
+                onPress={() => void pickExercise(exercise)}
                 style={styles.addRow}>
                 <Text style={styles.addName} numberOfLines={1}>
                   {exerciseTitle(exercise.name)}
@@ -1773,9 +2140,24 @@ export function SessionScreen({
           </Pressable>
         </Pressable>
       </AppModal>
-      <Sheet visible={scoreOpen} title="Score" onClose={() => setScoreOpen(false)}>
+      <Sheet visible={scoreOpen} title="Finish" onClose={closeFinish}>
         <View style={styles.scoreBlock}>
-          <View style={styles.scores}>
+          <Text style={styles.finishLabel}>{forTime ? 'Your time' : 'Workout time'}</Text>
+          <Field value={finishTime} onChangeText={setFinishTime} placeholder="mm:ss" editable={!finishing} />
+          {finishTime.trim() && parseElapsed(finishTime) == null ? (
+            <Text style={styles.saveError}>Use mm:ss, h:mm:ss or minutes</Text>
+          ) : null}
+          {forTime && finishTiming().capped ? (
+            <Text style={styles.finishNote}>Time cap reached. Saved as capped.</Text>
+          ) : forTime && bestSec != null ? (
+            <Text style={styles.finishNote}>
+              {(parseElapsed(finishTime) ?? Infinity) < bestSec
+                ? `New best! Previous ${formatElapsed(bestSec)}`
+                : `Best ${formatElapsed(bestSec)}`}
+            </Text>
+          ) : null}
+          {workout?.id ? <Text style={styles.finishLabel}>Rate it to finish</Text> : null}
+          <View style={[styles.scores, !workout?.id && styles.hidden]}>
             {Array.from({ length: 10 }, (_, index) => index + 1).map((score) => (
               <Pressable
                 key={score}
@@ -1788,7 +2170,12 @@ export function SessionScreen({
               </Pressable>
             ))}
           </View>
-          <TrainButton label="Skip" tone="ghost" disabled={finishing} onPress={() => void complete(null)} />
+          <TrainButton
+            label={workout?.id ? 'Finish without rating' : 'Finish'}
+            tone={workout?.id ? 'ghost' : 'accent'}
+            disabled={finishing || (finishTime.trim() !== '' && parseElapsed(finishTime) == null)}
+            onPress={() => void complete(null)}
+          />
         </View>
       </Sheet>
       <Sheet visible={saveOpen} title="Save" onClose={() => setSaveOpen(false)}>
@@ -2013,6 +2400,8 @@ const styles = StyleSheet.create({
   },
   addName: { color: colors.text, fontSize: 15, fontWeight: '600' },
   addMeta: { color: colors.textMuted, fontSize: 12 },
+  addAccent: { color: colors.accent },
+  addHint: { color: colors.textMuted, fontSize: 13 },
   addEmpty: { color: colors.textMuted, fontSize: 13, paddingVertical: 16 },
   superset: {
     gap: 8,
@@ -2023,6 +2412,7 @@ const styles = StyleSheet.create({
     padding: 8,
   },
   supersetLabel: { color: colors.accent, fontSize: 12, fontWeight: '800', paddingHorizontal: 4 },
+  supersetAdd: { alignSelf: 'flex-start', paddingHorizontal: 4, paddingVertical: 4 },
   compactRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2058,6 +2448,17 @@ const styles = StyleSheet.create({
   remove: { color: colors.danger, fontSize: 13, fontWeight: '700' },
   actionDisabled: { opacity: 0.35 },
   setActions: { flexDirection: 'row', gap: 16, marginTop: 8 },
+  intervalStart: {
+    marginTop: 8,
+    minHeight: 44,
+    borderRadius: radius.md,
+    backgroundColor: '#15803D',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+  },
+  intervalStartPressed: { opacity: 0.85 },
+  intervalStartLabel: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
   sets: { gap: 4 },
   setRow: { flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: radius.sm, paddingVertical: 2, paddingHorizontal: 2 },
   setRowDone: { backgroundColor: colors.accentSoft },
@@ -2174,6 +2575,9 @@ const styles = StyleSheet.create({
   pip: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.border },
   pipOn: { backgroundColor: colors.accent },
   scoreBlock: { gap: 12, paddingBottom: 8 },
+  finishLabel: { color: colors.textMuted, fontSize: 13, fontWeight: '700' },
+  finishNote: { color: colors.accent, fontSize: 14, fontWeight: '700' },
+  hidden: { display: 'none' },
   scores: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   score: {
     width: 36,

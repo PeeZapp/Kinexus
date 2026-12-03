@@ -1,4 +1,5 @@
 import {
+  workoutFormatFrom,
   buddyHubVisibility,
   defaultTrainBuddyPermissions,
   effortLevelFrom,
@@ -339,6 +340,8 @@ function mapWorkoutRow(row: {
     visibility: row.visibility,
     splitId: row.split_id,
     durationMin: row.duration_min,
+    format: workoutFormatFrom((row as { format?: string | null }).format),
+    timeCapSec: (row as { time_cap_sec?: number | null }).time_cap_sec ?? null,
     createdBy: row.created_by,
     addedBy: row.added_by ?? row.created_by ?? null,
     shareToken: row.share_token,

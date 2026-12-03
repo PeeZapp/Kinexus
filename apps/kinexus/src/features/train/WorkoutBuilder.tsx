@@ -56,6 +56,7 @@ import {
   type TrainGlobalGoal,
   type TrainGlobalLevel,
   type TrainVisibility,
+  type WorkoutFormat,
 } from '@kinexus/domain';
 
 import { AppModal } from '@/src/features/shell/AppModal';
@@ -100,6 +101,10 @@ export type WorkoutBuilderSeed = {
   equipment?: TrainGlobalEquipment[];
   splitId: string | null;
   durationMin: number | null;
+  /** standard (default) or for_time (race the list against the clock). */
+  format?: WorkoutFormat;
+  /** For Time cap in seconds. */
+  timeCapSec?: number | null;
   exercises: {
     exerciseId: string | null;
     name: string;
@@ -108,6 +113,8 @@ export type WorkoutBuilderSeed = {
     targetSets: number;
     targetReps: string;
     targetDurationSec?: number | null;
+    /** Intervals: seconds off after each active period. */
+    targetRestSec?: number | null;
     targetDistanceKm?: number | null;
     /** Stored kg. */
     targetWeight?: number | null;
@@ -146,6 +153,8 @@ type BuiltExercise = {
   targetReps: string;
   /** Optional km when unit is min (walk 60 min · 5 km). */
   distanceRaw: string;
+  /** Rest seconds between active periods when unit is sec. */
+  restRaw: string;
   /** Stored kg. */
   targetWeight: number | null;
   targetEffort: EffortLevel | null;
@@ -215,6 +224,17 @@ function amountValid(unit: TargetUnit, raw: string): boolean {
   return false;
 }
 
+function restValid(raw: string): boolean {
+  const value = Number.parseInt(raw.trim(), 10);
+  return Number.isFinite(value) && value >= 0 && value <= 3600;
+}
+
+function restRawFromSeed(exercise: WorkoutBuilderSeed['exercises'][number], unit: TargetUnit): string {
+  if (unit !== 'sec') return '';
+  if (exercise.targetRestSec != null && exercise.targetRestSec >= 0) return String(exercise.targetRestSec);
+  return amountRawFromSeed(exercise, unit);
+}
+
 function fadeSets(unit: TargetUnit, setsRaw: string): boolean {
   return (unit === 'min' || unit === 'km' || unit === 'm') && (parseSets(setsRaw) ?? 1) === 1;
 }
@@ -256,6 +276,7 @@ function toSelected(seed: WorkoutBuilderSeed): BuiltExercise[] {
       targetUnit,
       targetSets: String(exercise.targetSets),
       targetReps: amountRawFromSeed(exercise, targetUnit),
+      restRaw: restRawFromSeed(exercise, targetUnit),
       distanceRaw:
         targetUnit === 'min' && exercise.targetDistanceKm != null && exercise.targetDistanceKm > 0
           ? String(exercise.targetDistanceKm)
@@ -324,6 +345,11 @@ export function WorkoutBuilder({
     [creator.isApprovedCreator, seed.visibility],
   );
   const [meta] = useState({ splitId: seed.splitId, durationMin: seed.durationMin });
+  const [format, setFormat] = useState<WorkoutFormat>(seed.format ?? 'standard');
+  const [roundsRaw, setRoundsRaw] = useState(() =>
+    String(Math.max(1, ...seed.exercises.map((exercise) => exercise.targetSets || 1))),
+  );
+  const [capRaw, setCapRaw] = useState(() => (seed.timeCapSec ? String(Math.round(seed.timeCapSec / 60)) : ''));
   const [name, setName] = useState(seed.name);
   const [visibility, setVisibility] = useState(seed.visibility);
   const [personIds, setPersonIds] = useState(seed.personIds);
@@ -446,6 +472,7 @@ export function WorkoutBuilder({
 
   const summaryText = [
     name.trim() || 'Workout',
+    ...(format === 'for_time' ? ['For Time'] : []),
     `${estimate.minutes} min`,
     `~${estimate.calories} kcal`,
     `${selected.length} exercise${selected.length === 1 ? '' : 's'}`,
@@ -506,6 +533,7 @@ export function WorkoutBuilder({
               targetUnit,
             ),
       distanceRaw: '',
+      restRaw: targetUnit === 'sec' ? String(trackingDefaults.targetDurationSec ?? 30) : '',
       targetWeight: null,
       targetEffort: null,
       targetRpe: null,
@@ -549,6 +577,7 @@ export function WorkoutBuilder({
           targetSets: sameUnit ? row.targetSets : built.targetSets,
           targetReps: sameUnit ? row.targetReps : built.targetReps,
           distanceRaw: sameUnit && built.targetUnit === 'min' ? row.distanceRaw : '',
+          restRaw: sameUnit ? row.restRaw : built.restRaw,
           targetWeight: sameUnit ? row.targetWeight : null,
           targetEffort: sameUnit ? row.targetEffort : null,
           targetRpe: sameUnit ? row.targetRpe : null,
@@ -660,6 +689,16 @@ export function WorkoutBuilder({
       focusProblem('name');
       return;
     }
+    const forTimeRounds = format === 'for_time' ? parseSets(roundsRaw) : null;
+    if (format === 'for_time' && forTimeRounds === null) {
+      setError('Rounds 1–20');
+      return;
+    }
+    const capMin = capRaw.trim() ? Number.parseInt(capRaw, 10) : null;
+    if (format === 'for_time' && capMin !== null && (!Number.isFinite(capMin) || capMin < 1 || capMin > 240)) {
+      setError('Time cap 1–240 minutes');
+      return;
+    }
     for (const exercise of selected) {
       if (parseSets(exercise.targetSets) === null) {
         setError(`Sets 1–20 for ${exerciseTitle(exercise.name)}`);
@@ -678,6 +717,11 @@ export function WorkoutBuilder({
                   ? 'Km 0.01–999'
                   : 'Metres 1–99999';
         setError(`${label} for ${exerciseTitle(exercise.name)}`);
+        focusProblem('exercise', exercise.key);
+        return;
+      }
+      if (exercise.targetUnit === 'sec' && !restValid(exercise.restRaw)) {
+        setError(`Rest seconds 0–3600 for ${exerciseTitle(exercise.name)}`);
         focusProblem('exercise', exercise.key);
         return;
       }
@@ -708,8 +752,11 @@ export function WorkoutBuilder({
         equipment,
         splitId: meta.splitId,
         durationMin: estimate.minutes > 0 ? estimate.minutes : meta.durationMin,
+        format,
+        timeCapSec: format === 'for_time' && capMin !== null ? capMin * 60 : null,
         exercises: selected.map((exercise) => {
-          const sets = parseSets(exercise.targetSets)!;
+          // For Time: every exercise runs once per round.
+          const sets = forTimeRounds ?? parseSets(exercise.targetSets)!;
           const unit = exercise.targetUnit;
           if (unit === 'min') {
             const minutes = Number.parseInt(exercise.targetReps.trim(), 10);
@@ -757,6 +804,7 @@ export function WorkoutBuilder({
               targetSets: compat.targetSets,
               targetReps: compat.targetReps,
               targetDurationSec: compat.targetDurationSec,
+              targetRestSec: Number.parseInt(exercise.restRaw.trim(), 10),
               targetDistanceKm: null,
               targetWeight: exercise.targetWeight,
               targetEffort: exercise.targetEffort,
@@ -948,6 +996,53 @@ export function WorkoutBuilder({
         editable={editable}
         inputRef={nameRef}
       />
+      <Text style={styles.section}>Format</Text>
+      <Segmented
+        compact
+        value={format}
+        options={[
+          { value: 'standard', label: 'Standard' },
+          { value: 'for_time', label: 'For Time' },
+        ]}
+        onChange={(next) => {
+          if (editable) setFormat(next);
+        }}
+      />
+      {format === 'for_time' ? (
+        <>
+          <Text style={styles.formatHint}>Race through every exercise, each round, against the clock.</Text>
+          <View style={styles.formatRow}>
+            <View style={styles.formatCell}>
+              <Text style={styles.section}>Rounds</Text>
+              <Field
+                value={roundsRaw}
+                onChangeText={(value) => {
+                  const digits = value.replace(/[^d]/g, '').slice(0, 2);
+                  setRoundsRaw(digits);
+                  const rounds = parseSets(digits);
+                  if (rounds !== null) {
+                    setSelected((current) => current.map((row) => ({ ...row, targetSets: String(rounds) })));
+                  }
+                }}
+                keyboard="numeric"
+                editable={editable}
+                compact
+              />
+            </View>
+            <View style={styles.formatCell}>
+              <Text style={styles.section}>Time cap (min)</Text>
+              <Field
+                value={capRaw}
+                onChangeText={(value) => setCapRaw(value.replace(/[^d]/g, '').slice(0, 3))}
+                placeholder="None"
+                keyboard="numeric"
+                editable={editable}
+                compact
+              />
+            </View>
+          </View>
+        </>
+      ) : null}
       {visibilityControls}
       {onPersonalNotes ? (
         <NoteLine
@@ -1000,6 +1095,7 @@ export function WorkoutBuilder({
                         : unit === 'sec'
                           ? Number.parseInt(exercise.targetReps, 10) || 30
                           : null,
+                    targetRestSec: unit === 'sec' && restValid(exercise.restRaw) ? Number.parseInt(exercise.restRaw, 10) : null,
                     targetDistanceKm:
                       unit === 'km'
                         ? Number.isFinite(amount)
@@ -1087,6 +1183,10 @@ export function WorkoutBuilder({
                                   targetUnit,
                                 ),
                           distanceRaw: targetUnit === 'min' ? row.distanceRaw : '',
+                          restRaw:
+                            targetUnit === 'sec'
+                              ? row.restRaw || String(defaults.targetDurationSec ?? 30)
+                              : '',
                         }
                       : row,
                   ),
@@ -1101,6 +1201,9 @@ export function WorkoutBuilder({
               }}
               onDistance={(distanceRaw) => {
                 setSelected((current) => current.map((row) => (row.key === exercise.key ? { ...row, distanceRaw } : row)));
+              }}
+              onRest={(restRaw) => {
+                setSelected((current) => current.map((row) => (row.key === exercise.key ? { ...row, restRaw } : row)));
               }}
               onEffort={(targetEffort) => {
                 setSelected((current) => current.map((row) => (row.key === exercise.key ? { ...row, targetEffort } : row)));
@@ -1603,6 +1706,7 @@ function SelectedExercise({
   onSets,
   onReps,
   onDistance,
+  onRest,
   onEffort,
   onPersonalNote,
 }: {
@@ -1632,6 +1736,7 @@ function SelectedExercise({
   onSets: (value: string) => void;
   onReps: (value: string) => void;
   onDistance: (value: string) => void;
+  onRest: (value: string) => void;
   onEffort: (value: EffortLevel | null) => void;
   onPersonalNote?: (value: string) => void;
 }) {
@@ -1894,6 +1999,16 @@ function SelectedExercise({
               width={72}
             />
           ) : null}
+          {exercise.targetUnit === 'sec' ? (
+            <LabeledSlot
+              label="Rest s"
+              editable={editable}
+              keyboard="number-pad"
+              value={exercise.restRaw}
+              onChangeText={(value) => onRest(value.replace(/[^\d]/g, ''))}
+              width={72}
+            />
+          ) : null}
         </View>
         <View style={styles.loadGuide}>
           <Text style={styles.loadGuideLabel}>{guideTitleFor(guideKind)}</Text>
@@ -1990,6 +2105,9 @@ const styles = StyleSheet.create({
   sectionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   filters: { zIndex: 20 },
   section: { color: colors.textMuted, fontSize: 13, fontWeight: '700' },
+  formatHint: { color: colors.textMuted, fontSize: 13 },
+  formatRow: { flexDirection: 'row', gap: 10 },
+  formatCell: { flex: 1, gap: 6 },
   count: { color: colors.textDim, fontSize: 13, fontWeight: '700', fontVariant: ['tabular-nums'] },
   selectedBlock: { gap: 8, flexShrink: 1 },
   selectedBlockSplit: { flex: 1, minHeight: 0, flexShrink: 1 },

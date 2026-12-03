@@ -74,7 +74,7 @@ import {
   handleUpsertMyProfileMeta,
 } from './creators/public-profile.js';
 import { handleOverviewNews, handleOverviewPlaces, handleOverviewWeather } from './overview.js';
-import { handleOverviewWordle } from './wordle.js';
+import { handleOverviewWordle, handleOverviewWordleFamily } from './wordle.js';
 import { handleGroceryCatalog, handleGroceryCompare } from './grocery/handlers.js';
 import type { GroceryCatalogRequest, GroceryCompareRequest } from './grocery/compare.js';
 import {
@@ -715,6 +715,14 @@ function registerMealsRoutes(router: Hono) {
     if ('error' in authed) return c.json({ error: authed.error }, authed.status);
     const body = await c.req.json().catch(() => ({}));
     const result = await handleOverviewWordle(body as { date?: unknown; guesses?: unknown });
+    return c.json(result.body, result.status as ContentfulStatusCode);
+  });
+
+  router.post('/overview/wordle/family', async (c) => {
+    const authed = await userFromRequest(c.req.raw);
+    if ('error' in authed) return c.json({ error: authed.error }, authed.status);
+    const body = await c.req.json().catch(() => ({}));
+    const result = await handleOverviewWordleFamily(authed.user.id, body as { date?: unknown; householdId?: unknown });
     return c.json(result.body, result.status as ContentfulStatusCode);
   });
 

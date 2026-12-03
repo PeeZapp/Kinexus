@@ -60,6 +60,8 @@ export type WorkoutExercise = {
   targetReps: string;
   /** Seconds: total for time/min, per-round for intervals/sec. */
   targetDurationSec?: number | null;
+  /** Intervals only: seconds off after each active period. Null = same as active. */
+  targetRestSec?: number | null;
   targetDistanceKm?: number | null;
   /** Stored kg. Null when unset or using effort only. */
   targetWeight: number | null;

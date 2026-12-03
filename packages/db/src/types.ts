@@ -2099,6 +2099,37 @@ export type Database = {
         };
         Relationships: [];
       };
+      share_inbox_items: {
+        Row: {
+          id: string;
+          household_id: string;
+          created_by: string | null;
+          kind: 'watchlist' | 'readlist';
+          list_id: string | null;
+          url: string | null;
+          title: string | null;
+          note: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          household_id: string;
+          created_by?: string | null;
+          kind: 'watchlist' | 'readlist';
+          list_id?: string | null;
+          url?: string | null;
+          title?: string | null;
+          note?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          list_id?: string | null;
+          url?: string | null;
+          title?: string | null;
+          note?: string | null;
+        };
+        Relationships: [];
+      };
       watchlist_items: {
         Row: {
           id: string;
@@ -3655,6 +3686,8 @@ export type Database = {
           equipment: string[];
           source_workout_id: string | null;
           source_creator_id: string | null;
+          format: 'standard' | 'for_time';
+          time_cap_sec: number | null;
           created_at: string;
           updated_at: string;
         };
@@ -3677,6 +3710,8 @@ export type Database = {
           equipment?: string[];
           source_workout_id?: string | null;
           source_creator_id?: string | null;
+          format?: 'standard' | 'for_time';
+          time_cap_sec?: number | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -3696,6 +3731,8 @@ export type Database = {
           equipment?: string[];
           source_workout_id?: string | null;
           source_creator_id?: string | null;
+          format?: 'standard' | 'for_time';
+          time_cap_sec?: number | null;
         };
         Relationships: [
           {
@@ -3720,6 +3757,7 @@ export type Database = {
           target_sets: number;
           target_reps: string;
           target_duration_sec: number | null;
+          target_rest_sec: number | null;
           target_distance_km: number | null;
           superset_id: string | null;
           target_weight: number | null;
@@ -3739,6 +3777,7 @@ export type Database = {
           target_sets?: number;
           target_reps?: string;
           target_duration_sec?: number | null;
+          target_rest_sec?: number | null;
           target_distance_km?: number | null;
           superset_id?: string | null;
           target_weight?: number | null;
@@ -3755,6 +3794,7 @@ export type Database = {
           target_sets?: number;
           target_reps?: string;
           target_duration_sec?: number | null;
+          target_rest_sec?: number | null;
           target_distance_km?: number | null;
           superset_id?: string | null;
           target_weight?: number | null;
@@ -3869,6 +3909,12 @@ export type Database = {
           calories_burned: number | null;
           started_at: string;
           finished_at: string | null;
+          clock_started_at: string | null;
+          paused_at: string | null;
+          paused_ms: number;
+          active_sec: number | null;
+          format: 'standard' | 'for_time';
+          capped: boolean;
         };
         Insert: {
           id?: string;
@@ -3881,6 +3927,12 @@ export type Database = {
           calories_burned?: number | null;
           started_at?: string;
           finished_at?: string | null;
+          clock_started_at?: string | null;
+          paused_at?: string | null;
+          paused_ms?: number;
+          active_sec?: number | null;
+          format?: 'standard' | 'for_time';
+          capped?: boolean;
         };
         Update: {
           name?: string;
@@ -3888,6 +3940,12 @@ export type Database = {
           finished_at?: string | null;
           calories_burned?: number | null;
           duration_min?: number | null;
+          clock_started_at?: string | null;
+          paused_at?: string | null;
+          paused_ms?: number;
+          active_sec?: number | null;
+          format?: 'standard' | 'for_time';
+          capped?: boolean;
         };
         Relationships: [];
       };
@@ -3906,6 +3964,7 @@ export type Database = {
           done: boolean;
           duration_sec: number | null;
           distance_km: number | null;
+          superset_id: string | null;
         };
         Insert: {
           id?: string;
@@ -3921,6 +3980,7 @@ export type Database = {
           done?: boolean;
           duration_sec?: number | null;
           distance_km?: number | null;
+          superset_id?: string | null;
         };
         Update: {
           weight?: string;
@@ -3930,6 +3990,7 @@ export type Database = {
           exercise_name?: string;
           duration_sec?: number | null;
           distance_km?: number | null;
+          superset_id?: string | null;
         };
         Relationships: [];
       };
@@ -4713,6 +4774,21 @@ export type Database = {
           p_session_id: string;
           p_position: number;
           p_direction: number;
+        };
+        Returns: undefined;
+      };
+      reorder_session_exercises: {
+        Args: {
+          p_session_id: string;
+          p_order: number[];
+        };
+        Returns: undefined;
+      };
+      set_session_supersets: {
+        Args: {
+          p_session_id: string;
+          p_positions: number[];
+          p_superset_id?: string | null;
         };
         Returns: undefined;
       };

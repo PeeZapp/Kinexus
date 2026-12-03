@@ -1,4 +1,5 @@
 const STORAGE_KEY = 'kinexus-trolley-lines';
+const RESULT_KEY = 'kinexus-trolley-result';
 const COLES_KEY = 'eae83861d1cd4de6bb9cd8a2cd6f041e';
 
 function decodeLines(value) {
@@ -39,59 +40,107 @@ function overlay(title, lines) {
   document.documentElement.appendChild(box);
 }
 
-async function addWoolworths(lines) {
-  const response = await fetch('/api/v3/ui/trolley/update', {
+class AuthError extends Error {}
+
+async function post(path, headers, body) {
+  const response = await fetch(path, {
     method: 'POST',
     credentials: 'include',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      items: lines.map((line) => ({
-        stockcode: Number(line.productId),
-        quantity: line.packs,
-        source: 'Kinexus',
-      })),
-    }),
+    headers: { 'content-type': 'application/json', accept: 'application/json', ...headers },
+    body: JSON.stringify(body),
   });
-  if (response.status === 401 || response.status === 403) throw new Error('Sign in to Woolworths, then refresh this cart.');
-  if (!response.ok) throw new Error('Woolworths did not take the trolley update.');
+  if (response.status === 401 || response.status === 403) throw new AuthError(String(response.status));
+  if (!response.ok) throw new Error(String(response.status));
 }
 
-async function addColes(lines) {
-  const response = await fetch('/api/bff/trolley/items', {
-    method: 'POST',
-    credentials: 'include',
-    headers: {
-      'content-type': 'application/json',
-      'ocp-apim-subscription-key': COLES_KEY,
-    },
-    body: JSON.stringify({
-      items: lines.map((line) => ({ productId: String(line.productId), quantity: line.packs })),
-    }),
-  });
-  if (response.status === 401 || response.status === 403) throw new Error('Sign in to Coles, then refresh this cart.');
-  if (!response.ok) throw new Error('Coles did not take the trolley update.');
+function shop() {
+  const host = location.hostname;
+  if (host.endsWith('woolworths.com.au')) {
+    return {
+      name: 'Woolworths',
+      cart: '/shop/cart',
+      add: (lines) =>
+        post('/api/v3/ui/trolley/update', {}, {
+          items: lines.map((line) => ({ stockcode: Number(line.productId), quantity: line.packs, source: 'Kinexus' })),
+        }),
+    };
+  }
+  if (host.endsWith('coles.com.au')) {
+    return {
+      name: 'Coles',
+      cart: '/checkout',
+      add: (lines) =>
+        post('/api/bff/trolley/items', { 'ocp-apim-subscription-key': COLES_KEY }, {
+          items: lines.map((line) => ({ productId: String(line.productId), quantity: line.packs })),
+        }),
+    };
+  }
+  return null;
 }
 
+/** Adds all lines at once; if the shop rejects the batch, adds one by one so one bad product does not sink the rest. */
 async function run(job) {
   const lines = Array.isArray(job.lines) ? job.lines : [];
   if (lines.length === 0) throw new Error('Open Fill trolley again from Kinexus.');
-  const host = location.hostname;
-  if (host.endsWith('woolworths.com.au')) await addWoolworths(lines);
-  else if (host.endsWith('coles.com.au')) await addColes(lines);
-  else throw new Error('Open this link on Coles or Woolworths.');
-  overlay(`Added ${lines.length} to your trolley`, ['Checkout stays on this site.']);
+  const target = shop();
+  if (!target) throw new Error('Open this link on Coles or Woolworths.');
+  try {
+    await target.add(lines);
+    return { shop: target, added: lines.length, failed: [] };
+  } catch (err) {
+    if (err instanceof AuthError) throw new AuthError(`Sign in to ${target.name}, then refresh this page.`);
+    const batchStatus = err instanceof Error ? err.message : '?';
+    const failed = [];
+    let added = 0;
+    for (const line of lines) {
+      try {
+        await target.add([line]);
+        added += 1;
+      } catch (one) {
+        if (one instanceof AuthError) throw new AuthError(`Sign in to ${target.name}, then refresh this page.`);
+        failed.push({ productId: line.productId, status: one instanceof Error ? one.message : '?' });
+      }
+    }
+    if (added === 0) throw new Error(`${target.name} did not take the trolley update (error ${batchStatus}).`);
+    return { shop: target, added, failed };
+  }
+}
+
+function showSavedResult() {
+  const raw = sessionStorage.getItem(RESULT_KEY);
+  if (!raw) return;
+  sessionStorage.removeItem(RESULT_KEY);
+  try {
+    const result = JSON.parse(raw);
+    const show = () => overlay(result.title, result.lines);
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', show);
+    else show();
+  } catch {
+    // Ignore a bad note.
+  }
 }
 
 capture();
+showSavedResult();
 const saved = sessionStorage.getItem(STORAGE_KEY);
 if (saved) {
   sessionStorage.removeItem(STORAGE_KEY);
   const start = () => {
-    run(JSON.parse(saved)).catch((err) => {
-      const message = err instanceof Error ? err.message : 'Could not add those products.';
-      if (message !== 'Open Fill trolley again from Kinexus.') sessionStorage.setItem(STORAGE_KEY, saved);
-      overlay('Trolley not filled', [message]);
-    });
+    run(JSON.parse(saved))
+      .then((result) => {
+        const notes = result.failed.length
+          ? [`${result.failed.length} could not be added:`, ...result.failed.map((row) => `Product ${row.productId} (error ${row.status})`)]
+          : ['Checkout stays on this site.'];
+        // Reload the cart so the shop shows what was just added.
+        sessionStorage.setItem(RESULT_KEY, JSON.stringify({ title: `Added ${result.added} to your trolley`, lines: notes }));
+        location.replace(result.shop.cart);
+      })
+      .catch((err) => {
+        const message = err instanceof Error ? err.message : 'Could not add those products.';
+        // Only retry on refresh when nothing was added, e.g. after signing in.
+        if (err instanceof AuthError) sessionStorage.setItem(STORAGE_KEY, saved);
+        overlay('Trolley not filled', [message]);
+      });
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
   else start();

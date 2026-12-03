@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { clusterExercises, linkSuperset, normalizeSupersets, unlinkSuperset } from './supersets';
+import { clusterExercises, linkSuperset, moveWithinClusters, normalizeSupersets, unlinkSuperset } from './supersets';
 
 function row(name: string, supersetId: string | null = null) {
   return { name, supersetId };
@@ -46,5 +46,28 @@ describe('clusterExercises', () => {
   it('treats a leftover id as a single exercise', () => {
     expect(normalizeSupersets([row('a', 'ss')])).toEqual([row('a', null)]);
     expect(clusterExercises([row('a', 'ss')])).toEqual([{ type: 'single', indices: [0] }]);
+  });
+});
+
+describe('moveWithinClusters', () => {
+  const list = [row('a'), row('b', 'ss'), row('c', 'ss'), row('d')];
+
+  it('moves a single past a whole superset', () => {
+    expect(moveWithinClusters(list, 0, 1)).toEqual([1, 2, 0, 3]);
+    expect(moveWithinClusters(list, 3, -1)).toEqual([0, 3, 1, 2]);
+  });
+
+  it('swaps partners inside a superset', () => {
+    expect(moveWithinClusters(list, 1, 1)).toEqual([0, 2, 1, 3]);
+  });
+
+  it('moves the whole superset from its edge', () => {
+    expect(moveWithinClusters(list, 1, -1)).toEqual([1, 2, 0, 3]);
+    expect(moveWithinClusters(list, 2, 1)).toEqual([0, 3, 1, 2]);
+  });
+
+  it('returns null at the ends', () => {
+    expect(moveWithinClusters(list, 0, -1)).toBeNull();
+    expect(moveWithinClusters(list, 3, 1)).toBeNull();
   });
 });

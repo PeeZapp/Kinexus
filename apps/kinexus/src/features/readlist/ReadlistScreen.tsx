@@ -43,6 +43,8 @@ import { useAuth } from '@/src/lib/auth';
 import { chooseKeepOrRemoveFromList, confirmAction } from '@/src/lib/confirm';
 import { useExperienceMode } from '@/src/lib/experience-mode';
 import { useHousehold } from '@/src/lib/household';
+import { ShareInboxTray } from '@/src/features/share/ShareInboxTray';
+import { useShareInbox, type ShareInboxItem } from '@/src/features/share/use-share-inbox';
 
 export function ReadlistScreen() {
   const { mode } = useExperienceMode();
@@ -77,6 +79,8 @@ export function ReadlistScreen() {
   const [importOpen, setImportOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const searchSeq = useRef(0);
+  const shareInbox = useShareInbox('readlist');
+  const [sortingId, setSortingId] = useState<string | null>(null);
 
   const addTargetListId = selectedListId ?? readlist.defaultListId;
 
@@ -319,6 +323,11 @@ export function ReadlistScreen() {
       setCatalogHits([]);
       setShelf('want_to_read');
       setToast({ message: `Added ${hit.title}`, itemId: result.itemId });
+      if (sortingId) {
+        const done = sortingId;
+        setSortingId(null);
+        void shareInbox.remove(done).catch(() => undefined);
+      }
     } catch (err) {
       setActionError(readlistActionError(err, 'Could not add book'));
     } finally {
@@ -542,6 +551,18 @@ export function ReadlistScreen() {
   return (
     <>
       <ErrorText message={actionError ?? (readlist.error ? readlistActionError(readlist.error) : null)} />
+      <ShareInboxTray
+        kind="readlist"
+        onFind={(item: ShareInboxItem) => {
+          const listId =
+            item.listId && orderedLists.some((list) => list.id === item.listId) ? item.listId : readlist.defaultListId;
+          setAlreadyReadOpen(false);
+          setSelectedItemId(null);
+          setSelectedListId(listId);
+          setSortingId(item.id);
+          setCatalogQuery(item.title || item.url || '');
+        }}
+      />
       {mode === 'desktop' ? <ReadlistDesktop {...layoutProps} /> : <ReadlistMobile {...layoutProps} />}
       <AddAlreadyReadSheet
         visible={addAlreadyReadOpen}

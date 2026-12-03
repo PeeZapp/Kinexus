@@ -411,6 +411,7 @@ export function WatchlistListCard({
 }
 
 export function WatchlistIdeaActions({
+  onLookup,
   onNext,
   onSurprise,
   onLike,
@@ -418,6 +419,7 @@ export function WatchlistIdeaActions({
   servicesLabel,
   disabled,
 }: {
+  onLookup: () => void;
   onNext: () => void;
   onSurprise: () => void;
   onLike: () => void;
@@ -427,6 +429,7 @@ export function WatchlistIdeaActions({
 }) {
   return (
     <View style={styles.ideaRow}>
+      <Btn label="Look up" variant="ghost" onPress={onLookup} disabled={disabled} />
       <Btn label="What next" variant="secondary" onPress={onNext} disabled={disabled} />
       <Btn label="Surprise me" variant="ghost" onPress={onSurprise} disabled={disabled} />
       <Btn label="Something like this" variant="ghost" onPress={onLike} disabled={disabled} />

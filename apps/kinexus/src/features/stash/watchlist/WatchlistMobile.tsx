@@ -45,6 +45,7 @@ export function WatchlistMobile(props: WatchlistLayoutProps) {
         />
         {props.previewOnly ? <Text style={styles.previewHint}>Preview only</Text> : null}
         <WatchlistIdeaActions
+          onLookup={props.onLookup}
           onNext={props.onWhatNext}
           onSurprise={props.onSurprise}
           onLike={props.onLikeThis}
@@ -107,6 +108,7 @@ export function WatchlistMobile(props: WatchlistLayoutProps) {
     <ScrollView style={styles.shell} contentContainerStyle={styles.shellContent}>
       <ListBackLink label="Watchlists" onPress={props.onBack} />
       <WatchlistIdeaActions
+        onLookup={props.onLookup}
         onNext={props.onWhatNext}
         onSurprise={props.onSurprise}
         onLike={props.onLikeThis}

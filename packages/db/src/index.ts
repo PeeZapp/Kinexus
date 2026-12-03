@@ -19,6 +19,8 @@ export const rpc = {
   deleteWorkoutSet: 'delete_workout_set',
   deleteWorkoutSetsAtPosition: 'delete_workout_sets_at_position',
   moveSessionExercise: 'move_session_exercise',
+  reorderSessionExercises: 'reorder_session_exercises',
+  setSessionSupersets: 'set_session_supersets',
   replaceSessionExercise: 'replace_session_exercise',
   rewriteSessionSets: 'rewrite_session_sets',
   linkWorkoutSession: 'link_workout_session',

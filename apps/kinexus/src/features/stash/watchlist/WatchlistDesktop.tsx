@@ -87,6 +87,7 @@ export type WatchlistLayoutProps = {
   onImport?: () => void;
   onExport?: () => void;
   exportLabel?: string;
+  onLookup: () => void;
   onWhatNext: () => void;
   onSurprise: () => void;
   onLikeThis: () => void;
@@ -150,6 +151,7 @@ export function WatchlistDesktop(props: WatchlistLayoutProps) {
         />
         {props.previewOnly ? <Text style={styles.previewHint}>Preview only</Text> : null}
         <WatchlistIdeaActions
+          onLookup={props.onLookup}
           onNext={props.onWhatNext}
           onSurprise={props.onSurprise}
           onLike={props.onLikeThis}
@@ -216,6 +218,7 @@ export function WatchlistDesktop(props: WatchlistLayoutProps) {
     <DetailShell desktop>
       <ListBackLink label="Watchlists" onPress={props.onBack} />
       <WatchlistIdeaActions
+        onLookup={props.onLookup}
         onNext={props.onWhatNext}
         onSurprise={props.onSurprise}
         onLike={props.onLikeThis}

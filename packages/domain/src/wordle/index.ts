@@ -17,6 +17,17 @@ export type WordleRound = {
   rejected?: string;
 };
 
+/** One household member's result for the day. Never carries letters or the answer. */
+export type WordleFamilyEntry = {
+  userId: string;
+  name: string;
+  isYou: boolean;
+  status: WordleStatus | 'not_started';
+  guessCount: number;
+  /** Colour grid; present only once the viewer has finished their own round. */
+  tiles?: WordleTile[][];
+};
+
 const TILE_RANK: Record<WordleTile, number> = { absent: 1, present: 2, correct: 3 };
 
 export function scoreWordleGuess(guess: string, answer: string): WordleTile[] {

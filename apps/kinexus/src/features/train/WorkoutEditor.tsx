@@ -143,6 +143,8 @@ export function WorkoutEditor({ workoutId }: { workoutId: string }) {
         visibility: result.visibility,
         splitId: result.splitId,
         durationMin: result.durationMin,
+        format: result.format ?? 'standard',
+        timeCapSec: result.timeCapSec ?? null,
         level: result.level,
         goal: result.goal,
         equipment: result.equipment,
@@ -213,6 +215,8 @@ export function WorkoutEditor({ workoutId }: { workoutId: string }) {
           equipment: workout.equipment,
           splitId: workout.splitId,
           durationMin: workout.durationMin,
+          format: workout.format,
+          timeCapSec: workout.timeCapSec,
           exercises: workout.exercises,
           notes: workout.notes,
         }}

@@ -383,6 +383,8 @@ export function WorkoutsScreen() {
       visibility: result.visibility,
       splitId: result.splitId,
       durationMin: result.durationMin,
+      format: result.format,
+      timeCapSec: result.timeCapSec,
       level: result.level,
       goal: result.goal,
       equipment: result.equipment,
@@ -399,6 +401,7 @@ export function WorkoutsScreen() {
                 targetSets: exercise.targetSets,
                 targetReps: exercise.targetReps,
                 targetDurationSec: exercise.targetDurationSec,
+                targetRestSec: exercise.targetRestSec,
                 targetDistanceKm: exercise.targetDistanceKm,
                 targetWeight: exercise.targetWeight,
                 targetEffort: exercise.targetEffort,
@@ -1209,7 +1212,7 @@ export function WorkoutsScreen() {
   );
 }
 
-function WorkoutDetailBody({
+export function WorkoutDetailBody({
   minutes,
   focuses,
   creator,
@@ -1327,7 +1330,7 @@ function WorkoutDetailBody({
   );
 }
 
-function ExerciseDetailBody({
+export function ExerciseDetailBody({
   exercise,
 }: {
   exercise: (LibraryExercise & { personalNote?: string }) | { name: string; note?: string; personalNote?: string };

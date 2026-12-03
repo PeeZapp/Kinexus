@@ -75,6 +75,7 @@ import { PlanDesktop } from '@/src/features/train/plan/PlanDesktop';
 import { PlanMobile } from '@/src/features/train/plan/PlanMobile';
 import type { PlanAudienceRow, PlanDayCardModel } from '@/src/features/train/plan/types';
 import { useTrainWeek } from '@/src/features/train/TrainWeekContext';
+import { WorkoutPreviewSheet } from '@/src/features/train/WorkoutPreviewSheet';
 import { TextAction, TrainPage } from '@/src/features/train/ui';
 import { ErrorBanner, LoadingState } from '@/src/features/shell/states';
 import { colors, radius, space } from '@/src/features/shell/theme';
@@ -229,6 +230,7 @@ export function PlanScreen() {
   const [typeDay, setTypeDay] = useState<Day | null>(null);
   const [savedCard, setSavedCard] = useState<PlanDayCardModel | null>(null);
   const [menuCard, setMenuCard] = useState<PlanDayCardModel | null>(null);
+  const [previewCard, setPreviewCard] = useState<PlanDayCardModel | null>(null);
   const [buildChoiceCard, setBuildChoiceCard] = useState<PlanDayCardModel | null>(null);
   const [buildCard, setBuildCard] = useState<PlanDayCardModel | null>(null);
   const [jointAlerts, setJointAlerts] = useState<{ session: JointSessionRow; message: string }[]>([]);
@@ -808,6 +810,8 @@ export function PlanScreen() {
       visibility: result.visibility,
       splitId: result.splitId,
       durationMin: result.durationMin,
+      format: result.format,
+      timeCapSec: result.timeCapSec,
       level: result.level,
       goal: result.goal,
       equipment: result.equipment,
@@ -1185,7 +1189,7 @@ export function PlanScreen() {
         setError('No workout on this day');
         return;
       }
-      router.push(`/train/${card.workoutId}` as Href);
+      setPreviewCard(card);
     },
     onOpenWorkoutMenu: (card: PlanDayCardModel) => {
       if (card.restDay) setTypeCard(card);
@@ -1272,6 +1276,22 @@ export function PlanScreen() {
         </View>
       ) : null}
       {desktop ? <PlanDesktop {...viewProps} /> : <PlanMobile {...viewProps} />}
+      <WorkoutPreviewSheet
+        workoutId={previewCard?.workoutId ?? null}
+        library={library}
+        busy={busy}
+        onClose={() => setPreviewCard(null)}
+        onStart={() => {
+          const card = previewCard;
+          setPreviewCard(null);
+          if (card) void onStart(card);
+        }}
+        onEdit={() => {
+          const id = previewCard?.workoutId;
+          setPreviewCard(null);
+          if (id) router.push(`/train/${id}` as Href);
+        }}
+      />
       <DecideJointSessionModal
         visible={Boolean(decideSession)}
         session={decideSession}

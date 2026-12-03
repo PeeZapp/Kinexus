@@ -1,3 +1,5 @@
+import { formatElapsed } from '@kinexus/domain';
+
 import type { FinishedSessionRow } from '@/src/features/train/api';
 
 function csvCell(value: string | number | null | undefined): string {
@@ -7,6 +9,8 @@ function csvCell(value: string | number | null | undefined): string {
 }
 
 function sessionMinutes(row: FinishedSessionRow): number {
+  // Measured time wins; durationMin is the workout's planned length.
+  if (row.activeSec != null && row.activeSec > 0) return Math.max(1, Math.round(row.activeSec / 60));
   if (row.durationMin != null && row.durationMin > 0) return row.durationMin;
   const start = Date.parse(row.startedAt);
   const end = Date.parse(row.finishedAt);
@@ -16,7 +20,7 @@ function sessionMinutes(row: FinishedSessionRow): number {
 
 /** Lite session summary CSV for History export. */
 export function buildHistoryCsv(rows: FinishedSessionRow[]): { fileName: string; mimeType: string; text: string } {
-  const header = ['date', 'name', 'duration_min', 'calories_burned'];
+  const header = ['date', 'name', 'duration_min', 'calories_burned', 'format', 'time'];
   const lines = [
     header.join(','),
     ...rows.map((row) =>
@@ -25,6 +29,8 @@ export function buildHistoryCsv(rows: FinishedSessionRow[]): { fileName: string;
         csvCell(row.name),
         csvCell(sessionMinutes(row) || ''),
         csvCell(row.caloriesBurned ?? ''),
+        csvCell(row.format),
+        csvCell(row.activeSec != null ? formatElapsed(row.activeSec) + (row.capped ? ' (capped)' : '') : ''),
       ].join(','),
     ),
   ];

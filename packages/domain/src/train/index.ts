@@ -304,6 +304,8 @@ export {
   isStaleEmptySession,
   linkWorkoutSessionCall,
   moveSessionExerciseCall,
+  reorderSessionExercisesCall,
+  setSessionSupersetsCall,
   replaceSessionExerciseCall,
   rewriteSessionSetsCall,
   sessionHasLoggedSets,
@@ -344,8 +346,17 @@ export type {
 } from './custom-exercises';
 export { estimateSessionFromSets, estimateWorkout } from './estimate';
 export type { EstimateExercise, EstimateSessionSet, WorkoutEstimate } from './estimate';
-export { clusterExercises, linkSuperset, normalizeSupersets, unlinkSuperset } from './supersets';
+export { clusterExercises, linkSuperset, moveWithinClusters, normalizeSupersets, unlinkSuperset } from './supersets';
 export type { ExerciseCluster, SupersetMember } from './supersets';
+export {
+  intervalPosition,
+  intervalTotalMs,
+  pauseIntervalRun,
+  resumeIntervalRun,
+  skipIntervalPhase,
+  startIntervalRun,
+} from './interval-timer';
+export type { IntervalPhase, IntervalPosition, IntervalRun } from './interval-timer';
 export {
   EFFORT_COLOR,
   EFFORT_GUIDE_OPTIONS,
@@ -369,3 +380,19 @@ export {
   weightUnitFrom,
 } from './units';
 export type { MeasurementSystem, WeightUnit } from './units';
+export {
+  WORKOUT_FORMATS,
+  bestForTime,
+  clockElapsedMs,
+  clockElapsedSec,
+  clockRunning,
+  forTimeResult,
+  forTimeRound,
+  formatElapsed,
+  parseElapsed,
+  pauseClock,
+  resumeClock,
+  startClock,
+  workoutFormatFrom,
+} from './session-clock';
+export type { SessionClock, TimedResult, WorkoutFormat } from './session-clock';

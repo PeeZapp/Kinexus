@@ -1,12 +1,21 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Animated, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { localPuzzleDate, wordleKeyboard, wordlePuzzleNumber, type WordleRound, type WordleTile } from '@kinexus/domain';
+import {
+  localPuzzleDate,
+  wordleKeyboard,
+  wordlePuzzleNumber,
+  type WordleFamilyEntry,
+  type WordleRound,
+  type WordleTile,
+} from '@kinexus/domain';
 
 import { ErrorText } from '@/src/features/household/ui';
 import { colors, radius } from '@/src/features/shell/theme';
-import { scoreWordle } from '@/src/features/today/api';
+import { fetchFamilyWordle, scoreWordle } from '@/src/features/today/api';
 import { loadWordleGuesses, saveWordleGuesses } from '@/src/features/today/wordle-store';
 import { useAuth } from '@/src/lib/auth';
+import { useHousehold } from '@/src/lib/household';
+import { supabase } from '@/src/lib/supabase';
 
 const KEY_ROWS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'] as const;
 const WIN_LABEL = ['Genius', 'Magnificent', 'Impressive', 'Splendid', 'Great', 'Phew'];
@@ -48,6 +57,7 @@ export function WordleCard() {
   const [freshGuess, setFreshGuess] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [savedTick, setSavedTick] = useState(0);
 
   const playing = round?.status === 'playing';
   const [focused, setFocused] = useState(false);
@@ -120,6 +130,7 @@ export function WordleCard() {
         setFreshGuess(guess);
         setDraft('');
         await saveWordleGuesses(user, date, next.rows.map((row) => row.guess));
+        setSavedTick((value) => value + 1);
       })
       .catch((err: unknown) => {
         setError(err instanceof Error ? err.message : 'Could not check that word.');
@@ -264,8 +275,93 @@ export function WordleCard() {
           </View>
         ) : null}
       </View>
+      <FamilyScores date={date} refreshKey={savedTick} />
     </View>
   );
+}
+
+const FAMILY_REFRESH_MS = 2 * 60 * 1000;
+
+function FamilyScores({ date, refreshKey }: { date: string; refreshKey: number }) {
+  const { user } = useAuth();
+  const { activeHousehold, members } = useHousehold();
+  const householdId = activeHousehold?.id ?? null;
+  const shared = Boolean(user && !user.isDevBypass && supabase && householdId && members.length > 1);
+  const [entries, setEntries] = useState<WordleFamilyEntry[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!shared || !householdId) {
+      setEntries(null);
+      return;
+    }
+    let cancel = false;
+    const load = () => {
+      void fetchFamilyWordle(householdId, date)
+        .then((next) => {
+          if (cancel) return;
+          setEntries(next);
+          setError(null);
+        })
+        .catch((err: unknown) => {
+          if (!cancel) setError(err instanceof Error ? err.message : 'Family scores are unavailable right now.');
+        });
+    };
+    load();
+    const timer = setInterval(load, FAMILY_REFRESH_MS);
+    return () => {
+      cancel = true;
+      clearInterval(timer);
+    };
+  }, [shared, householdId, date, refreshKey]);
+
+  if (!shared) return null;
+  return (
+    <View style={styles.family}>
+      <Text style={styles.familyTitle}>Family today</Text>
+      {error ? <Text style={styles.body}>{error}</Text> : null}
+      {!entries && !error ? <Text style={styles.body}>Loading scores…</Text> : null}
+      {entries?.map((entry) => (
+        <View key={entry.userId} style={styles.familyRow}>
+          <View style={styles.familyWho}>
+            <Text style={styles.familyName} numberOfLines={1}>
+              {entry.isYou ? `${entry.name} (you)` : entry.name}
+            </Text>
+            <Text style={[styles.familyScore, entry.status === 'won' ? styles.familyWon : null]}>
+              {familyScoreLabel(entry)}
+            </Text>
+          </View>
+          {entry.tiles?.length ? (
+            <View style={styles.miniGrid} accessibilityLabel={`${entry.name}'s colour grid`}>
+              {entry.tiles.map((row, rowIndex) => (
+                <View key={rowIndex} style={styles.miniRow}>
+                  {row.map((tile, index) => (
+                    <View key={index} style={[styles.miniTile, { backgroundColor: NYT[tile] }]} />
+                  ))}
+                </View>
+              ))}
+            </View>
+          ) : null}
+        </View>
+      ))}
+      {entries?.some((entry) => !entry.isYou && entry.status !== 'not_started' && !entry.tiles) ? (
+        <Text style={styles.familyHint}>Finish today’s word to see everyone’s grids.</Text>
+      ) : null}
+    </View>
+  );
+}
+
+function familyScoreLabel(entry: WordleFamilyEntry): string {
+  switch (entry.status) {
+    case 'won':
+      return `${entry.guessCount}/6`;
+    case 'lost':
+      return 'X/6';
+    case 'playing':
+      return `Playing · ${entry.guessCount}/6 so far`;
+    default:
+      return 'Not played yet';
+  }
 }
 
 function ShakeRow({ shake, children }: { shake: number; children: ReactNode }) {
@@ -465,5 +561,55 @@ const styles = StyleSheet.create({
     color: NYT.text,
     fontSize: 12,
     fontWeight: '700',
+  },
+  family: {
+    gap: 10,
+  },
+  familyTitle: {
+    color: colors.text,
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  familyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingVertical: 6,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  familyWho: {
+    flexShrink: 1,
+    gap: 2,
+  },
+  familyName: {
+    color: colors.text,
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  familyScore: {
+    color: colors.textMuted,
+    fontSize: 13,
+  },
+  familyWon: {
+    color: NYT.correct,
+    fontWeight: '700',
+  },
+  familyHint: {
+    color: colors.textMuted,
+    fontSize: 12,
+  },
+  miniGrid: {
+    gap: 2,
+  },
+  miniRow: {
+    flexDirection: 'row',
+    gap: 2,
+  },
+  miniTile: {
+    width: 10,
+    height: 10,
+    borderRadius: 2,
   },
 });

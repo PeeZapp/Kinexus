@@ -50,6 +50,7 @@ import {
   AddTitleSheet,
   AddWatchlistSheet,
   CuratedTitleSheet,
+  LookupSheet,
   TitleSheet,
   WatchlistSettingsSheet,
 } from '@/src/features/stash/watchlist/sheets';
@@ -76,6 +77,8 @@ import { useExperienceMode } from '@/src/lib/experience-mode';
 import { useAuth } from '@/src/lib/auth';
 import { useHousehold } from '@/src/lib/household';
 import { supabase } from '@/src/lib/supabase';
+import { ShareInboxTray } from '@/src/features/share/ShareInboxTray';
+import { useShareInbox, type ShareInboxItem } from '@/src/features/share/use-share-inbox';
 
 function toListCard(
   list: WatchlistList,
@@ -144,6 +147,8 @@ export function WatchlistScreen() {
   const [providerId, setProviderId] = useState<number | null>(null);
   const [addList, setAddList] = useState(false);
   const [addTitle, setAddTitle] = useState(false);
+  const [sorting, setSorting] = useState<ShareInboxItem | null>(null);
+  const shareInbox = useShareInbox('watchlist');
   const [ideasMode, setIdeasMode] = useState<WatchlistIdeasMode | null>(null);
   const [servicesOpen, setServicesOpen] = useState(false);
   const [streaming, setStreaming] = useState<WatchlistStreamingPrefs>(EMPTY_STREAMING_PREFS);
@@ -153,6 +158,8 @@ export function WatchlistScreen() {
   const [curatedQuery, setCuratedQuery] = useState('');
   const [curatedId, setCuratedId] = useState<string | null>(null);
   const [curatedHit, setCuratedHit] = useState<WatchlistSearchHit | null>(null);
+  const [lookupOpen, setLookupOpen] = useState(false);
+  const lookupReturn = useRef(false);
   const [globalListId, setGlobalListId] = useState<string | null>(null);
   const [openItemId, setOpenItemId] = useState<string | null>(null);
   const [renameId, setRenameId] = useState<string | null>(null);
@@ -862,6 +869,7 @@ export function WatchlistScreen() {
     onImport: () => setImportOpen(true),
     onExport: selectedListId ? () => setExportOpen(true) : undefined,
     exportLabel: 'Share',
+    onLookup: () => setLookupOpen(true),
     onWhatNext: () => setIdeasMode('next'),
     onSurprise: () => setIdeasMode('surprise'),
     onLikeThis: () => setIdeasMode('like'),
@@ -944,6 +952,13 @@ export function WatchlistScreen() {
   return (
     <View style={{ flex: 1 }}>
       <ErrorText message={actionError ?? (watchlist.error ? watchlistActionError(watchlist.error) : null)} />
+      <ShareInboxTray
+        kind="watchlist"
+        onFind={(item) => {
+          setSorting(item);
+          setAddTitle(true);
+        }}
+      />
       {mode === 'desktop' ? <WatchlistDesktop {...layout} /> : <WatchlistMobile {...layout} />}
       <WatchlistProviderToggle />
       <AddWatchlistSheet
@@ -967,8 +982,14 @@ export function WatchlistScreen() {
         onAddFromCast={addCastTitle}
         busy={busy}
         error={actionError}
-        onClose={() => setCuratedHit(null)}
+        onClose={() => {
+          setCuratedHit(null);
+          // Back to the lookup results if that's where the title was opened from.
+          if (lookupReturn.current) setLookupOpen(true);
+          lookupReturn.current = false;
+        }}
         onAdd={async (hit, listId, nextStatus) => {
+          lookupReturn.current = false;
           if (nextStatus === 'watched') {
             setCuratedHit(null);
             openWatched({ hit, queueListId: listId });
@@ -978,22 +999,49 @@ export function WatchlistScreen() {
           if (ok) setCuratedHit(null);
         }}
       />
+      <LookupSheet
+        visible={lookupOpen}
+        country={watchlist.country}
+        onClose={() => setLookupOpen(false)}
+        onPick={(hit) => {
+          lookupReturn.current = true;
+          setLookupOpen(false);
+          setCuratedHit(hit);
+        }}
+      />
       <AddTitleSheet
         visible={addTitle}
         lists={customLists}
-        defaultListId={selectedList && isWatchedList(selectedList) ? null : selectedListId}
+        defaultListId={
+          sorting?.listId && customLists.some((list) => list.id === sorting.listId)
+            ? sorting.listId
+            : selectedList && isWatchedList(selectedList)
+              ? null
+              : selectedListId
+        }
+        initialQuery={sorting ? sorting.url || sorting.title : null}
         country={watchlist.country}
         busy={busy}
         error={actionError}
-        onClose={() => setAddTitle(false)}
+        onClose={() => {
+          setAddTitle(false);
+          setSorting(null);
+        }}
         onAdd={async (hit, listId, nextStatus, sourceUrl) => {
+          const sorted = sorting;
           if (nextStatus === 'watched') {
             setAddTitle(false);
+            setSorting(null);
+            if (sorted) void shareInbox.remove(sorted.id).catch(() => undefined);
             openWatched({ hit, sourceUrl, queueListId: listId });
             return;
           }
           const ok = await run(() => watchlist.addTitleToList(listId, hit, { status: nextStatus, sourceUrl }));
-          if (ok) setAddTitle(false);
+          if (ok) {
+            setAddTitle(false);
+            setSorting(null);
+            if (sorted) void shareInbox.remove(sorted.id).catch(() => undefined);
+          }
         }}
       />
       <WatchlistSettingsSheet

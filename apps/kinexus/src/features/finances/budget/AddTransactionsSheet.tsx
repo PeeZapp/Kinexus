@@ -65,6 +65,8 @@ export function AddTransactionsSheet({
   error,
   sharedIntake = null,
   onSharedIntakeConsumed,
+  feedIntake = null,
+  onFeedReconciled,
   onClose,
   onAdded,
   onSave,
@@ -78,6 +80,16 @@ export function AddTransactionsSheet({
   /** Shared screenshots / statement from the share target handoff. */
   sharedIntake?: StashedBudgetTxnShare | null;
   onSharedIntakeConsumed?: () => void;
+  /** Unreconciled bank feed rows — opens straight into review. */
+  feedIntake?: ReadonlyArray<{
+    id: string;
+    date: string;
+    description: string;
+    amount: number;
+    merchantKey: string;
+  }> | null;
+  /** Called after save with bank feed rows that were imported or already in the budget. */
+  onFeedReconciled?: (result: { imported: string[]; dismissed: string[] }) => Promise<void>;
   onClose: () => void;
   onAdded: (count: number) => void;
   onSave: (
@@ -226,6 +238,34 @@ export function AddTransactionsSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, sharedIntake, aiOff, activeHousehold?.id]);
 
+  useEffect(() => {
+    if (!visible || !feedIntake || feedIntake.length === 0 || intakeStarted.current) return;
+    intakeStarted.current = true;
+    let cancelled = false;
+    setWorking(true);
+    setLocalError(null);
+    void goToReview(
+      feedIntake.map((row) => ({
+        date: row.date,
+        description: row.description,
+        amount: row.amount,
+        merchantKey: row.merchantKey,
+        sourceId: row.id,
+      })),
+    )
+      .catch((err) => {
+        if (!cancelled) setLocalError(err instanceof Error ? err.message : 'Could not load bank transactions');
+      })
+      .finally(() => {
+        if (!cancelled) setWorking(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // Process the feed intake once per open; goToReview uses latest lines/txns.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, feedIntake]);
+
   async function rememberBank(id: BankId) {
     setBankId(id);
     setBankOpen(false);
@@ -295,7 +335,14 @@ export function AddTransactionsSheet({
   }
 
   async function goToReview(
-    incoming: Array<{ date: string; description: string; amount: number; merchantKey: string; pending?: boolean }>,
+    incoming: Array<{
+      date: string;
+      description: string;
+      amount: number;
+      merchantKey: string;
+      pending?: boolean;
+      sourceId?: string;
+    }>,
   ) {
     let aiGuesses: Array<{
       merchantKey: string;
@@ -400,6 +447,20 @@ export function AddTransactionsSheet({
   async function addSelected() {
     setLocalError(null);
     const selected = rows.filter((row) => row.selected);
+    const feedAlready = rows.filter((row) => !row.selected && row.alreadyAdded && row.sourceId);
+    if (selected.length === 0 && onFeedReconciled && feedAlready.length > 0) {
+      // Everything from the bank is already in the budget — just clear the inbox.
+      setWorking(true);
+      try {
+        await onFeedReconciled({ imported: [], dismissed: feedAlready.map((row) => row.sourceId!) });
+        onClose();
+      } catch (err) {
+        setLocalError(err instanceof Error ? err.message : 'Could not update bank transactions');
+      } finally {
+        setWorking(false);
+      }
+      return;
+    }
     if (selected.length === 0) {
       setLocalError('Tick at least one transaction');
       return;
@@ -436,6 +497,14 @@ export function AddTransactionsSheet({
         };
       });
       await onSave(payload);
+      if (onFeedReconciled) {
+        const imported = selected.map((row) => row.sourceId).filter((id): id is string => Boolean(id));
+        // Bank rows already in the budget (e.g. from an earlier CSV) leave the inbox too.
+        const dismissed = rows
+          .filter((row) => !row.selected && row.alreadyAdded && row.sourceId)
+          .map((row) => row.sourceId!);
+        if (imported.length > 0 || dismissed.length > 0) await onFeedReconciled({ imported, dismissed });
+      }
       onAdded(payload.length);
       onClose();
     } catch (err) {

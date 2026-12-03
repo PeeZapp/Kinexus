@@ -8,6 +8,8 @@ export type ReviewTxnInput = {
   amount: number;
   merchantKey: string;
   pending?: boolean;
+  /** Bank feed inbox row id, when the txn came from a connected bank. */
+  sourceId?: string;
 };
 
 export type ReviewPrefill =
@@ -61,7 +63,9 @@ function dayOffset(iso: string, days: number): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
-function batchKey(txn: Pick<ReviewTxnInput, 'date' | 'amount' | 'description'>): string {
+function batchKey(txn: Pick<ReviewTxnInput, 'date' | 'amount' | 'description' | 'sourceId'>): string {
+  // Bank feed rows have stable ids — two identical coffees on one day are both real.
+  if (txn.sourceId) return `src|${txn.sourceId}`;
   return `${txn.date}|${txn.amount}|${txn.description.trim().toLowerCase()}`;
 }
 

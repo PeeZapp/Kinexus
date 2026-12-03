@@ -71,6 +71,17 @@ describe('budget carry', () => {
     expect(monthCarryVariance(100, 40)).toBe(60);
   });
 
+  it('skips months where the budget had no categorised activity', () => {
+    const medical = line({ id: 'm', kind: 'expense', name: 'Medical', planned: 100 });
+    const txns = [
+      // Old uncategorised import — budget not in use in 2025.
+      txn({ id: '0', lineId: null, date: '2025-06-10', amount: -500 }),
+      txn({ id: '1', lineId: 'm', date: '2026-02-05', amount: -40 }),
+    ];
+    const actions = carryAccrueActions({ lines: [medical], txns, carries: [], asOfMonth: '2026-03-01' });
+    expect(actions.map((a) => [a.monthStart, a.amount])).toEqual([['2026-02-01', 60]]);
+  });
+
   it('builds dashboard rows and clamps apply amounts', () => {
     const medical = line({ id: 'm', kind: 'expense', name: 'Medical' });
     const rows = carryDashboardRows([medical], [

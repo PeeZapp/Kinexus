@@ -124,6 +124,22 @@ export type {
   FinanceBudgetCarryEvent,
 } from './budget-carry';
 export {
+  BANK_FEED_STATUSES,
+  bankFeedFreshness,
+  bankFeedStatusLabel,
+  mapOpenFeedTxn,
+  openFeedTxnDate,
+} from './bank-feed';
+export type {
+  BankFeed,
+  BankFeedAccount,
+  BankFeedStatus,
+  BankFeedTxn,
+  BankFeedTxnStatus,
+  MappedFeedTxn,
+  OpenFeedTransaction,
+} from './bank-feed';
+export {
   DEFAULT_BUDGET_SEED,
   DEFAULT_EXPENSE_LINES,
   DEFAULT_INCOME_LINES,

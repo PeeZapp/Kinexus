@@ -110,3 +110,21 @@ export async function readBudgetTransactionsFromScreenshots(input: {
     skipped: payload.skipped ?? 0,
   };
 }
+
+// ---------- OpenFeed bank feeds ----------
+
+/** Starts the OpenFeed connection; returns the URL to send the user to. */
+export async function startBankFeedConnect(input: { householdId: string; budgetId: string }): Promise<string> {
+  const payload = await post<{ url?: string }>('/budget/bank-feed/connect', input);
+  if (!payload.url) throw new Error('No bank connection URL returned');
+  return payload.url;
+}
+
+export async function syncBankFeeds(householdId: string): Promise<{ added: number }> {
+  const payload = await post<{ added?: number }>('/budget/bank-feed/sync', { householdId });
+  return { added: payload.added ?? 0 };
+}
+
+export async function disconnectBankFeed(feedId: string): Promise<void> {
+  await post('/budget/bank-feed/disconnect', { feedId });
+}

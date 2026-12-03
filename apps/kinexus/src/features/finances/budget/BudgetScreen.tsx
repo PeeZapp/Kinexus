@@ -46,6 +46,8 @@ import { FinancesChrome, MoneyBar } from '@/src/features/finances/FinancesShared
 import { BudgetEntrySheet, BudgetLineSheet } from '@/src/features/finances/sheets';
 import { AddTransactionsSheet } from '@/src/features/finances/budget/AddTransactionsSheet';
 import { CarryDashboardSheet } from '@/src/features/finances/budget/CarryDashboardSheet';
+import { BankFeedSheet } from '@/src/features/finances/budget/BankFeedSheet';
+import { useBankFeed } from '@/src/features/finances/budget/use-bank-feed';
 import {
   clearStashedBudgetTxnShare,
   peekStashedBudgetTxnShare,
@@ -80,13 +82,36 @@ function writeSpreadPeriodical(value: boolean) {
   }
 }
 
+function bankFeedErrorMessage(reason: string | undefined): string {
+  switch (reason) {
+    case 'declined':
+      return 'Bank sharing wasn’t completed. Try again and pick the accounts to share.';
+    case 'expired':
+    case 'invalid_state':
+      return 'That bank connection link expired. Start again from Connect my bank.';
+    case 'not_configured':
+      return 'Bank feeds aren’t set up on this server yet.';
+    case 'credit_exhausted':
+      return 'Bank feeds are paused right now. Try again later.';
+    default:
+      return `Couldn’t connect your bank${reason ? ` (${reason})` : ''}. Please try again.`;
+  }
+}
+
 export function BudgetScreen() {
   const { mode } = useExperienceMode();
   const { user } = useAuth();
   const { role } = useHousehold();
   const router = useRouter();
-  const params = useLocalSearchParams<{ addTransactions?: string | string[] }>();
+  const params = useLocalSearchParams<{
+    addTransactions?: string | string[];
+    bankFeed?: string | string[];
+    reason?: string | string[];
+  }>();
   const finances = useFinancesSync();
+  const bankFeed = useBankFeed();
+  const [bankFeedOpen, setBankFeedOpen] = useState(false);
+  const [feedIntake, setFeedIntake] = useState<typeof bankFeed.inbox | null>(null);
   const canPlan = canManageBudgetPlan(role);
   const canEnter = canEnterBudgetAmounts(role);
   const canManage = canPlan;
@@ -121,6 +146,20 @@ export function BudgetScreen() {
       router.replace('/finances');
     }
   }, [params.addTransactions, router]);
+
+  // Return from the OpenFeed connect flow (/finances?bankFeed=connected|error&reason=…).
+  useEffect(() => {
+    const flag = Array.isArray(params.bankFeed) ? params.bankFeed[0] : params.bankFeed;
+    if (!flag) return;
+    const reason = Array.isArray(params.reason) ? params.reason[0] : params.reason;
+    if (flag === 'connected') {
+      setToast('Bank connected — transactions will appear shortly');
+    } else {
+      setActionError(bankFeedErrorMessage(reason));
+    }
+    setBankFeedOpen(true);
+    router.replace('/finances');
+  }, [params.bankFeed, params.reason, router]);
 
   const budgetReady = isBudgetSet(finances.lines, finances.txns, finances.budget?.setupCompletedAt);
   const appliedCarry = useMemo(
@@ -249,6 +288,20 @@ export function BudgetScreen() {
               currency={finances.currency}
               surplusSinkName={surplusSink?.name ?? null}
             />
+            {canEnter && bankFeed.inbox.length > 0 ? (
+              <Pressable
+                style={styles.carryBanner}
+                onPress={() => {
+                  setActionError(null);
+                  setFeedIntake(bankFeed.inbox);
+                  setAddTxnsOpen(true);
+                }}>
+                <Text style={styles.carryBannerTitle}>
+                  {bankFeed.inbox.length} bank transaction{bankFeed.inbox.length === 1 ? '' : 's'} to sort
+                </Text>
+                <Text style={styles.carryBannerMeta}>Tap to pick a category for each</Text>
+              </Pressable>
+            ) : null}
             {carryRows.length > 0 ? (
               <Pressable style={styles.carryBanner} onPress={() => setCarryOpen(true)}>
                 <Text style={styles.carryBannerTitle}>
@@ -297,6 +350,17 @@ export function BudgetScreen() {
                     onPress={() => {
                       setActionError(null);
                       setAddTxnsOpen(true);
+                    }}
+                    disabled={!finances.online}
+                  />
+                ) : null}
+                {canEnter ? (
+                  <Btn
+                    label={bankFeed.inbox.length > 0 ? `Bank feed (${bankFeed.inbox.length})` : 'Bank feed'}
+                    variant="secondary"
+                    onPress={() => {
+                      setActionError(null);
+                      setBankFeedOpen(true);
                     }}
                     disabled={!finances.online}
                   />
@@ -527,9 +591,12 @@ export function BudgetScreen() {
         error={actionError}
         sharedIntake={sharedIntake}
         onSharedIntakeConsumed={() => setSharedIntake(null)}
+        feedIntake={feedIntake}
+        onFeedReconciled={(result) => bankFeed.markReconciled(result)}
         onClose={() => {
           clearStashedBudgetTxnShare();
           setSharedIntake(null);
+          setFeedIntake(null);
           setAddTxnsOpen(false);
           setActionError(null);
         }}
@@ -537,6 +604,52 @@ export function BudgetScreen() {
         onSave={async (rows) => {
           const ok = await run(() => finances.createImportedTxns(rows));
           if (!ok) throw new Error('Could not add transactions');
+        }}
+      />
+      <BankFeedSheet
+        visible={bankFeedOpen}
+        feeds={bankFeed.feeds}
+        accounts={bankFeed.accounts}
+        inboxCount={bankFeed.inbox.length}
+        userId={bankFeed.userId}
+        canManage={canPlan}
+        busy={busy}
+        error={actionError}
+        onClose={() => {
+          setBankFeedOpen(false);
+          setActionError(null);
+        }}
+        onConnect={async () => {
+          const budgetId = finances.budget?.id;
+          if (!budgetId) {
+            setActionError('Set up your budget first');
+            return;
+          }
+          await run(() => bankFeed.connect(budgetId));
+        }}
+        onSync={async () => {
+          let added = 0;
+          const ok = await run(async () => {
+            added = await bankFeed.sync();
+          });
+          if (ok) setToast(added > 0 ? `${added} new bank transaction${added === 1 ? '' : 's'}` : 'No new transactions yet');
+        }}
+        onDisconnect={async (feed) => {
+          const confirmed = await confirmAction(
+            'Disconnect bank?',
+            'New transactions stop coming in and unsorted ones are removed. Transactions already in your budget stay. To fully stop sharing, also remove Kinexus in your OpenFeed account.',
+          );
+          if (!confirmed) return;
+          await run(() => bankFeed.disconnect(feed.id));
+        }}
+        onToggleAccount={async (account) => {
+          await run(() => bankFeed.setAccountEnabled(account.id, !account.enabled));
+        }}
+        onReview={() => {
+          setBankFeedOpen(false);
+          setActionError(null);
+          setFeedIntake(bankFeed.inbox);
+          setAddTxnsOpen(true);
         }}
       />
       <Toast visible={toast !== null} message={toast ?? ''} onDismiss={() => setToast(null)} />

@@ -14,7 +14,8 @@
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm --filter @kinexus/domain test && pnpm --filter @kinexus/api test",
     "db:push": "pnpm --filter @kinexus/db db:push",
-    "db:link": "pnpm --filter @kinexus/db db:link"
+    "db:link": "pnpm --filter @kinexus/db db:link",
+    "openfeed:keys": "node scripts/openfeed-keys.mjs"
   },
   "devDependencies": {
     "concurrently": "^10.0.5",

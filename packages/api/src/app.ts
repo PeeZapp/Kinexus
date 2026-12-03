@@ -96,6 +96,15 @@ import { handleDailyCatalogueRefresh } from './grocery/catalogue-refresh.js';
 import { handleWatchlistAvailabilityCheck } from './watchlist/availability-cron.js';
 import { handleInvestmentAlertsCheck } from './finances/investment-alerts-cron.js';
 import {
+  handleBankFeedCallback,
+  handleBankFeedConnect,
+  handleBankFeedConsentReturn,
+  handleBankFeedCron,
+  handleBankFeedDisconnect,
+  handleBankFeedSync,
+} from './finances/openfeed/bank-feed.js';
+import { appPublicJwks } from './finances/openfeed/client.js';
+import {
   handleBooksCollection,
   handleBooksCollections,
   handleBooksResolveUrl,
@@ -547,6 +556,61 @@ function registerMealsRoutes(router: Hono) {
       authed.user.id,
       body as { householdId?: unknown; localDate?: unknown; images?: unknown },
     );
+    return c.json(result.body, result.status as ContentfulStatusCode);
+  });
+
+  // OpenFeed bank feeds (CDR). Callbacks are browser redirects, so they're unauthenticated
+  // and validated by single-use state stored server-side.
+  router.post('/budget/bank-feed/connect', async (c) => {
+    const authed = await userFromRequest(c.req.raw);
+    if ('error' in authed) return c.json({ error: authed.error }, authed.status);
+    const body = await c.req.json().catch(() => ({}));
+    const result = await handleBankFeedConnect(
+      c.req.raw,
+      authed.user.id,
+      body as { householdId?: unknown; budgetId?: unknown },
+    );
+    return c.json(result.body, result.status as ContentfulStatusCode);
+  });
+
+  router.get('/budget/bank-feed/callback', async (c) => {
+    const result = await handleBankFeedCallback(c.req.raw);
+    return c.redirect(result.location, result.status as 302);
+  });
+
+  router.get('/budget/bank-feed/consent-return/:state', async (c) => {
+    const result = await handleBankFeedConsentReturn(c.req.raw, c.req.param('state'));
+    return c.redirect(result.location, result.status as 302);
+  });
+
+  router.post('/budget/bank-feed/sync', async (c) => {
+    const authed = await userFromRequest(c.req.raw);
+    if ('error' in authed) return c.json({ error: authed.error }, authed.status);
+    const body = await c.req.json().catch(() => ({}));
+    const result = await handleBankFeedSync(authed.user.id, body as { householdId?: unknown });
+    return c.json(result.body, result.status as ContentfulStatusCode);
+  });
+
+  router.post('/budget/bank-feed/disconnect', async (c) => {
+    const authed = await userFromRequest(c.req.raw);
+    if ('error' in authed) return c.json({ error: authed.error }, authed.status);
+    const body = await c.req.json().catch(() => ({}));
+    const result = await handleBankFeedDisconnect(authed.user.id, body as { feedId?: unknown });
+    return c.json(result.body, result.status as ContentfulStatusCode);
+  });
+
+  // Public signing key for OpenFeed's jwksUri (public half only; DPoP key is never published).
+  router.get('/budget/bank-feed/jwks.json', (c) => {
+    try {
+      c.header('Cache-Control', 'public, max-age=300');
+      return c.json(appPublicJwks());
+    } catch {
+      return c.json({ error: 'OpenFeed signing key is not configured' }, 503);
+    }
+  });
+
+  router.get('/budget/bank-feed/cron', async (c) => {
+    const result = await handleBankFeedCron(c.req.raw);
     return c.json(result.body, result.status as ContentfulStatusCode);
   });
 

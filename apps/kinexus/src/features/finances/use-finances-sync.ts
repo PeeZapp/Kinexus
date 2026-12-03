@@ -322,6 +322,7 @@ export function useFinancesSync() {
   const currency = activeHousehold?.currency || 'AUD';
   const ready = Boolean(householdId && supabase && online);
   const autoApplyBusy = useRef(false);
+  const carryAccrueInFlight = useRef(false);
 
   const accountsQuery = useQuery({
     queryKey: householdId ? accountsKey(householdId) : ['finances', 'accounts', 'none'],
@@ -914,6 +915,11 @@ export function useFinancesSync() {
   const syncCarryAccruals = useCallback(
     async (asOfMonth?: string) => {
       if (!householdId || !supabase || !budgetQuery.data) throw new Error('Not ready');
+      // Accruing before balances load treats every line as brand new and re-accrues old months.
+      if (!carryQuery.isSuccess || !linesQuery.isSuccess || !txnsQuery.isSuccess) return 0;
+      if (carryAccrueInFlight.current) return 0;
+      carryAccrueInFlight.current = true;
+      try {
       const lines = linesQuery.data ?? [];
       const txns = txnsQuery.data ?? [];
       const carries = carryQuery.data ?? [];
@@ -927,18 +933,11 @@ export function useFinancesSync() {
 
       const byLine = new Map(carries.map((row) => [row.lineId, row]));
       const latestByLine = new Map<string, { balance: number; lastAccruedMonth: string }>();
-      for (const action of actions) {
-        const prev = latestByLine.get(action.lineId);
-        latestByLine.set(action.lineId, {
-          balance: action.nextBalance,
-          lastAccruedMonth: action.monthStart,
-        });
-        if (!prev) {
-          // keep first previous for upsert seed
-        }
-      }
+      const blockedLines = new Set<string>();
+      let applied = 0;
 
       for (const action of actions) {
+        if (blockedLines.has(action.lineId)) continue;
         const { error: eventError } = await supabase.from('finance_budget_carry_events').insert({
           id: Crypto.randomUUID(),
           household_id: householdId,
@@ -950,7 +949,17 @@ export function useFinancesSync() {
           note: null,
           created_by: userId,
         });
+        if (eventError && (eventError as { code?: string }).code === '23505') {
+          // Month already accrued (another device/tab got there first) — our view is stale.
+          blockedLines.add(action.lineId);
+          continue;
+        }
         throwIfError(eventError);
+        applied += 1;
+        latestByLine.set(action.lineId, {
+          balance: action.nextBalance,
+          lastAccruedMonth: action.monthStart,
+        });
       }
 
       for (const [lineId, next] of latestByLine) {
@@ -978,9 +987,23 @@ export function useFinancesSync() {
       }
 
       await invalidateCarry();
-      return actions.length;
+      return applied;
+      } finally {
+        carryAccrueInFlight.current = false;
+      }
     },
-    [budgetQuery.data, carryQuery.data, householdId, invalidateCarry, linesQuery.data, txnsQuery.data, userId],
+    [
+      budgetQuery.data,
+      carryQuery.data,
+      carryQuery.isSuccess,
+      householdId,
+      invalidateCarry,
+      linesQuery.data,
+      linesQuery.isSuccess,
+      txnsQuery.data,
+      txnsQuery.isSuccess,
+      userId,
+    ],
   );
 
   const clearCarryBalance = useCallback(

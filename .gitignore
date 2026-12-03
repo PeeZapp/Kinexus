@@ -54,3 +54,6 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 *.log
+
+# OpenFeed secret keys (made by pnpm openfeed:keys) — never commit
+openfeed-keys/

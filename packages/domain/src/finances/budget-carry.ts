@@ -122,6 +122,7 @@ export function carryAccrueActions(input: {
   const asOf = input.asOfMonth ?? monthStartIso(input.now);
   const parents = parentLineIds(input.lines);
   const byLine = carryBalanceByLine(input.carries);
+  const active = activeBudgetMonths(input.txns);
   const actions: CarryAccrueAction[] = [];
 
   for (const line of input.lines) {
@@ -133,6 +134,12 @@ export function carryAccrueActions(input: {
     // Start from the month after last accrued, or the earliest txn/plan month, capped reasonably.
     let cursor = last ? shiftMonth(last, 1) : earliestCarryMonth(input.txns, asOf);
     for (let guard = 0; guard < 240 && cursor < asOf; cursor = shiftMonth(cursor, 1), guard += 1) {
+      // Months with no categorised spend anywhere in the budget weren't budgeted — skip them
+      // (still mark as processed so they're never accrued later).
+      if (!active.has(cursor)) {
+        last = cursor;
+        continue;
+      }
       const monthLines = linesForMonth(input.lines, input.txns, cursor);
       const monthLine = monthLines.find((item) => item.id === line.id);
       if (!monthLine) continue;
@@ -156,6 +163,18 @@ export function carryAccrueActions(input: {
   }
 
   return actions;
+}
+
+/** Months where the budget was actually used: at least one categorised, non-ignored txn. */
+export function activeBudgetMonths(
+  txns: readonly Pick<FinanceBudgetTxn, 'date' | 'lineId' | 'ignored'>[],
+): Set<string> {
+  const months = new Set<string>();
+  for (const txn of txns) {
+    if (txn.ignored || !txn.lineId || txn.date.length < 7) continue;
+    months.add(`${txn.date.slice(0, 7)}-01`);
+  }
+  return months;
 }
 
 function earliestCarryMonth(txns: readonly { date: string }[], asOf: string): string {

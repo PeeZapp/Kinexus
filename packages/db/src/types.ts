@@ -2819,6 +2819,113 @@ export type Database = {
         };
         Relationships: [];
       };
+      finance_bank_feeds: {
+        Row: {
+          id: string;
+          household_id: string;
+          budget_id: string;
+          connected_by: string;
+          provider: 'openfeed';
+          grant_id: string | null;
+          status: 'pending' | 'active' | 'needs_reauth' | 'suspended' | 'revoked';
+          status_detail: string | null;
+          last_synced_at: string | null;
+          last_sync_error: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          household_id: string;
+          budget_id: string;
+          connected_by: string;
+          provider?: 'openfeed';
+          grant_id?: string | null;
+          status?: 'pending' | 'active' | 'needs_reauth' | 'suspended' | 'revoked';
+          status_detail?: string | null;
+          last_synced_at?: string | null;
+          last_sync_error?: string | null;
+        };
+        Update: {
+          grant_id?: string | null;
+          status?: 'pending' | 'active' | 'needs_reauth' | 'suspended' | 'revoked';
+          status_detail?: string | null;
+          last_synced_at?: string | null;
+          last_sync_error?: string | null;
+        };
+        Relationships: [];
+      };
+      finance_bank_feed_accounts: {
+        Row: {
+          id: string;
+          household_id: string;
+          feed_id: string;
+          account_id: string;
+          display_name: string;
+          provider_name: string | null;
+          masked_number: string | null;
+          product_category: string | null;
+          enabled: boolean;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          household_id: string;
+          feed_id: string;
+          account_id: string;
+          display_name: string;
+          provider_name?: string | null;
+          masked_number?: string | null;
+          product_category?: string | null;
+          enabled?: boolean;
+        };
+        Update: {
+          enabled?: boolean;
+          display_name?: string;
+          provider_name?: string | null;
+          masked_number?: string | null;
+          product_category?: string | null;
+        };
+        Relationships: [];
+      };
+      finance_bank_feed_txns: {
+        Row: {
+          id: string;
+          household_id: string;
+          feed_id: string;
+          account_id: string;
+          external_id: string;
+          txn_date: string;
+          description: string;
+          merchant_key: string;
+          amount: number;
+          status: 'new' | 'imported' | 'dismissed';
+          budget_txn_id: string | null;
+          reconciled_by: string | null;
+          reconciled_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          household_id: string;
+          feed_id: string;
+          account_id: string;
+          external_id: string;
+          txn_date: string;
+          description: string;
+          merchant_key: string;
+          amount: number;
+          status?: 'new' | 'imported' | 'dismissed';
+        };
+        Update: {
+          status?: 'new' | 'imported' | 'dismissed';
+          budget_txn_id?: string | null;
+          reconciled_by?: string | null;
+          reconciled_at?: string | null;
+        };
+        Relationships: [];
+      };
       finance_investment_items: {
         Row: {
           id: string;

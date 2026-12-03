@@ -50,6 +50,13 @@
     { "source": "/collectibles/lookup", "destination": "/api?__path=/collectibles/lookup" },
     { "source": "/budget/classify", "destination": "/api?__path=/budget/classify" },
     { "source": "/budget/transactions/read", "destination": "/api?__path=/budget/transactions/read" },
+    { "source": "/budget/bank-feed/connect", "destination": "/api?__path=/budget/bank-feed/connect" },
+    { "source": "/budget/bank-feed/callback", "destination": "/api?__path=/budget/bank-feed/callback" },
+    { "source": "/budget/bank-feed/consent-return/:state", "destination": "/api?__path=/budget/bank-feed/consent-return/:state" },
+    { "source": "/budget/bank-feed/sync", "destination": "/api?__path=/budget/bank-feed/sync" },
+    { "source": "/budget/bank-feed/disconnect", "destination": "/api?__path=/budget/bank-feed/disconnect" },
+    { "source": "/budget/bank-feed/cron", "destination": "/api?__path=/budget/bank-feed/cron" },
+    { "source": "/budget/bank-feed/jwks.json", "destination": "/api?__path=/budget/bank-feed/jwks.json" },
     { "source": "/watchlist/search", "destination": "/api?__path=/watchlist/search" },
     { "source": "/watchlist/lookup", "destination": "/api?__path=/watchlist/lookup" },
     { "source": "/watchlist/resolve", "destination": "/api?__path=/watchlist/resolve" },
@@ -187,6 +194,30 @@
     {
       "path": "/api/investments/alerts-check",
       "schedule": "0 20 * * *"
+    },
+    {
+      "path": "/api/budget/bank-feed/cron",
+      "schedule": "15 0 * * *"
+    },
+    {
+      "path": "/api/budget/bank-feed/cron",
+      "schedule": "15 4 * * *"
+    },
+    {
+      "path": "/api/budget/bank-feed/cron",
+      "schedule": "15 8 * * *"
+    },
+    {
+      "path": "/api/budget/bank-feed/cron",
+      "schedule": "15 12 * * *"
+    },
+    {
+      "path": "/api/budget/bank-feed/cron",
+      "schedule": "15 16 * * *"
+    },
+    {
+      "path": "/api/budget/bank-feed/cron",
+      "schedule": "15 20 * * *"
     }
   ]
 }

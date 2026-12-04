@@ -87,6 +87,7 @@ export function AddTransactionsSheet({
     description: string;
     amount: number;
     merchantKey: string;
+    pending?: boolean;
   }> | null;
   /** Called after save with bank feed rows that were imported or already in the budget. */
   onFeedReconciled?: (result: { imported: string[]; dismissed: string[] }) => Promise<void>;
@@ -250,6 +251,7 @@ export function AddTransactionsSheet({
         description: row.description,
         amount: row.amount,
         merchantKey: row.merchantKey,
+        pending: row.pending,
         sourceId: row.id,
       })),
     )

@@ -10,8 +10,13 @@ import {
   bankFeedStartDateError,
   bankFeedSyncFrom,
   defaultBankFeedStartDate,
+  reconcilePendingFeedTxns,
+  type MappedFeedTxn,
+  isCardAccount,
   mapOpenFeedTxn,
   openFeedTxnDate,
+  ownTransferIds,
+  type TransferCandidate,
 } from './bank-feed';
 
 describe('bank feed mapping', () => {
@@ -43,9 +48,20 @@ describe('bank feed mapping', () => {
     });
   });
 
-  it('skips pending, undated and zero transactions', () => {
+  it('keeps pending charges, flagged, with their execution time', () => {
+    const mapped = mapOpenFeedTxn({
+      transactionId: 'p1',
+      accountId: 'a',
+      amount: '-340.00',
+      executionDateTime: '2026-12-03T01:34:32Z',
+      description: 'ANTHROPIC* CLAUDE SUB',
+      status: 'PENDING',
+    });
+    expect(mapped).toMatchObject({ date: '2026-12-03', amount: -340, pending: true, executedAt: '2026-12-03T01:34:32Z' });
+  });
+
+  it('skips undated and zero transactions', () => {
     const base = { transactionId: 't', accountId: 'a', postedDateTime: '2026-11-05T00:00:00Z' };
-    expect(mapOpenFeedTxn({ ...base, amount: '-5', status: 'PENDING' })).toBeNull();
     expect(mapOpenFeedTxn({ transactionId: 't', accountId: 'a', amount: '-5' })).toBeNull();
     expect(mapOpenFeedTxn({ ...base, amount: '0.00' })).toBeNull();
     expect(mapOpenFeedTxn({ ...base, amount: 'abc' })).toBeNull();
@@ -104,5 +120,125 @@ describe('setup learning history', () => {
     expect(bankFeedTrackingFloor(null, now)).toBe('2026-11-01');
     expect(bankFeedLearnStatus('2026-11-30', '2026-12-01')).toBe('history');
     expect(bankFeedLearnStatus('2026-12-01', '2026-12-01')).toBe('new');
+  });
+});
+
+describe('own transfers', () => {
+  const row = (id: string, accountId: string, date: string, amount: number, description = 'Transfer'): TransferCandidate => ({
+    id,
+    accountId,
+    date,
+    amount,
+    description,
+  });
+
+  it('pairs money out of one account with the same amount into another', () => {
+    const rows = [
+      row('out', 'offset', '2026-12-02', -3600, 'Transfer to xx1266'),
+      row('in', 'savings', '2026-12-02', 3600, 'Transfer from xx9003'),
+      row('shop', 'offset', '2026-12-02', -40, 'Craigie Leisure'),
+    ];
+    expect(ownTransferIds(rows).sort()).toEqual(['in', 'out']);
+  });
+
+  it('pairs a card repayment a day apart', () => {
+    const rows = [row('pay', 'offset', '2026-12-02', -2852), row('card', 'card', '2026-12-01', 2852, 'PAYMENT RECEIVED, THANK YOU')];
+    expect(ownTransferIds(rows).sort()).toEqual(['card', 'pay']);
+  });
+
+  it('ignores same-account, different amounts and far-apart dates', () => {
+    const rows = [
+      row('a', 'offset', '2026-12-02', -100),
+      row('b', 'offset', '2026-12-02', 100),
+      row('c', 'offset', '2026-12-02', -50),
+      row('d', 'savings', '2026-12-02', 50.01),
+      row('e', 'offset', '2026-12-01', -75),
+      row('f', 'savings', '2026-12-09', 75),
+    ];
+    expect(ownTransferIds(rows)).toEqual([]);
+  });
+
+  it('uses each row once, closest dates first', () => {
+    const rows = [
+      row('out1', 'offset', '2026-12-01', -500),
+      row('out2', 'offset', '2026-12-03', -500),
+      row('in', 'savings', '2026-12-03', 500),
+    ];
+    expect(ownTransferIds(rows).sort()).toEqual(['in', 'out2']);
+  });
+
+  it('clears a card repayment even when the paying account is not connected', () => {
+    const rows = [
+      row('card', 'card', '2026-12-01', 300, 'PAYMENT RECEIVED, THANK YOU'),
+      row('refund', 'card', '2026-12-01', 25, 'UNIQLO REFUND'),
+    ];
+    expect(ownTransferIds(rows, new Set(['card']))).toEqual(['card']);
+  });
+
+  it('spots card accounts', () => {
+    expect(isCardAccount('CRED_AND_CHRG_CARDS')).toBe(true);
+    expect(isCardAccount('TRANS_AND_SAVINGS_ACCOUNTS')).toBe(false);
+  });
+});
+
+describe('reconcilePendingFeedTxns', () => {
+  const txn = (externalId: string, amount: number, executedAt: string | null, pending: boolean, date = '2026-12-02'): MappedFeedTxn => ({
+    externalId,
+    accountId: 'card',
+    date,
+    description: externalId,
+    merchantKey: externalId,
+    amount,
+    pending,
+    executedAt,
+  });
+
+  it('drops a stale pending copy sitting next to its posted version', () => {
+    const result = reconcilePendingFeedTxns(
+      [txn('mecca-pending', -128, '2026-12-02T05:24:45Z', true), txn('mecca', -128, '2026-12-02T05:24:45Z', false)],
+      [],
+    );
+    expect(result.rows.map((r) => r.externalId)).toEqual(['mecca']);
+  });
+
+  it('keeps pending charges that have not posted', () => {
+    const result = reconcilePendingFeedTxns([txn('claude', -340, '2026-12-03T01:34:32Z', true)], []);
+    expect(result.rows).toHaveLength(1);
+    expect(result.rows[0]!.pending).toBe(true);
+  });
+
+  it('swaps a stored pending row for its posted version, even when a tip changed the amount', () => {
+    const result = reconcilePendingFeedTxns(
+      [txn('lucy', -243.65, '2026-12-03T11:53:31Z', false, '2026-12-04')],
+      [{ id: 'row1', externalId: 'lucy-pending', accountId: 'card', date: '2026-12-03', amount: -221.5, executedAt: '2026-12-03T11:53:31Z' }],
+    );
+    expect(result.posted).toEqual([{ pendingId: 'row1', externalId: 'lucy' }]);
+    expect(result.vanished).toEqual([]);
+  });
+
+  it('prefers the equal amount when two charges share a moment', () => {
+    const result = reconcilePendingFeedTxns(
+      [txn('a', -20, '2026-12-02T05:00:00Z', false), txn('b', -15, '2026-12-02T05:00:30Z', false)],
+      [{ id: 'row1', externalId: 'p', accountId: 'card', date: '2026-12-02', amount: -15, executedAt: '2026-12-02T05:00:00Z' }],
+    );
+    expect(result.posted[0]!.externalId).toBe('b');
+  });
+
+  it('removes stored pending rows the bank no longer lists', () => {
+    const result = reconcilePendingFeedTxns(
+      [txn('other', -5, '2026-12-02T09:00:00Z', false)],
+      [{ id: 'row1', externalId: 'hold', accountId: 'card', date: '2026-12-02', amount: -50, executedAt: '2026-12-02T01:00:00Z' }],
+    );
+    expect(result.vanished).toEqual(['row1']);
+    expect(result.posted).toEqual([]);
+  });
+
+  it('leaves stored pending rows that are still pending', () => {
+    const result = reconcilePendingFeedTxns(
+      [txn('hold', -50, '2026-12-02T01:00:00Z', true)],
+      [{ id: 'row1', externalId: 'hold', accountId: 'card', date: '2026-12-02', amount: -50, executedAt: '2026-12-02T01:00:00Z' }],
+    );
+    expect(result.vanished).toEqual([]);
+    expect(result.posted).toEqual([]);
   });
 });

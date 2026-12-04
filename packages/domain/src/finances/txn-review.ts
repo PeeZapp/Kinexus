@@ -223,7 +223,8 @@ export function buildTxnReview(input: BuildTxnReviewInput): {
       lines: input.lines,
       aiGuess: guessByMerchant.get(txn.merchantKey) ?? null,
     });
-    const pending = Boolean(txn.pending);
+    // Bank feed pending charges are swapped for the posted version later, so they can be filed now.
+    const pending = Boolean(txn.pending) && !txn.sourceId;
     rows.push({
       ...txn,
       id: `review-${index++}`,

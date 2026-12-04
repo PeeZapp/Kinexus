@@ -318,6 +318,9 @@ async function tokenRequest(params: Record<string, string>): Promise<OpenFeedTok
   if (!res.ok || !json.access_token) {
     const detail = json.error_description || json.error || `Token request failed (${res.status})`;
     if (res.status === 400 || res.status === 401) {
+      // invalid_client = this server's signing key isn't the registered one (e.g. localhost):
+      // a setup problem here, not the household's bank login, so never flag the feed for reauth.
+      if (json.error === 'invalid_client') throw new OpenFeedError('oauth_error', detail, res.status);
       if (json.error === 'invalid_grant' || res.status === 401) throw new OpenFeedError('token_expired', detail, res.status);
     }
     throw new OpenFeedError('oauth_error', detail, res.status);

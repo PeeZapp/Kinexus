@@ -2965,6 +2965,8 @@ export type Database = {
           merchant_key: string;
           amount: number;
           status: 'new' | 'imported' | 'dismissed' | 'history';
+          pending: boolean;
+          executed_at: string | null;
           budget_txn_id: string | null;
           reconciled_by: string | null;
           reconciled_at: string | null;
@@ -2981,6 +2983,10 @@ export type Database = {
           merchant_key: string;
           amount: number;
           status?: 'new' | 'imported' | 'dismissed' | 'history';
+          pending?: boolean;
+          executed_at?: string | null;
+          budget_txn_id?: string | null;
+          reconciled_at?: string | null;
         };
         Update: {
           status?: 'new' | 'imported' | 'dismissed' | 'history';

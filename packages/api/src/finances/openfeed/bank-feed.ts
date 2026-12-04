@@ -9,7 +9,10 @@ import {
   canEnterBudgetAmounts,
   canManageBudgetPlan,
   defaultBankFeedStartDate,
+  isCardAccount,
   mapOpenFeedTxn,
+  ownTransferIds,
+  reconcilePendingFeedTxns,
   type HouseholdRole,
   type OpenFeedTransaction,
 } from '@kinexus/domain';
@@ -242,10 +245,32 @@ export async function syncFeed(
     let added = 0;
     for (const accountId of enabled) {
       const raw = await listTransactions<OpenFeedTransaction>(accessToken, accountId, oldest, range?.to);
-      const rows = raw
+      const fetched = raw
         .map((txn) => mapOpenFeedTxn(txn))
-        .filter((txn): txn is NonNullable<typeof txn> => txn !== null)
-        .map((txn) => ({
+        .filter((txn): txn is NonNullable<typeof txn> => txn !== null);
+      let storedQuery = admin
+        .from('finance_bank_feed_txns')
+        .select('id, external_id, account_id, txn_date, amount, executed_at, status, budget_txn_id, reconciled_by, reconciled_at')
+        .eq('feed_id', feed.id)
+        .eq('account_id', accountId)
+        .eq('pending', true)
+        .gte('txn_date', oldest);
+      if (range?.to) storedQuery = storedQuery.lte('txn_date', range.to);
+      const { data: storedPending, error: storedError } = await storedQuery;
+      if (storedError) throw storedError;
+      const pendingRows = storedPending ?? [];
+      const plan = reconcilePendingFeedTxns(
+        fetched,
+        pendingRows.map((row) => ({
+          id: row.id as string,
+          externalId: row.external_id as string,
+          accountId: row.account_id as string,
+          date: row.txn_date as string,
+          amount: Number(row.amount),
+          executedAt: (row.executed_at as string | null) ?? null,
+        })),
+      );
+      const rows = plan.rows.map((txn) => ({
           household_id: feed.household_id,
           feed_id: feed.id,
           account_id: txn.accountId,
@@ -255,6 +280,8 @@ export async function syncFeed(
           merchant_key: txn.merchantKey,
           amount: txn.amount,
           status: learn ? bankFeedLearnStatus(txn.date, trackingFloor) : 'new',
+          pending: txn.pending,
+          executed_at: txn.executedAt,
         }));
       for (let i = 0; i < rows.length; i += UPSERT_CHUNK) {
         const { data, error } = await admin
@@ -264,6 +291,7 @@ export async function syncFeed(
         if (error) throw error;
         added += data?.length ?? 0;
       }
+      await settlePending(admin, feed.id, plan, pendingRows, fetched);
     }
 
     // A history row on or after the start date (start date moved earlier, or learned before
@@ -275,6 +303,8 @@ export async function syncFeed(
       .eq('status', 'history')
       .gte('txn_date', trackingFloor);
     if (promoteError) throw promoteError;
+
+    await clearOwnTransfers(admin, feed.household_id);
 
     await updateFeed(
       admin,
@@ -304,6 +334,101 @@ export async function syncFeed(
     await updateFeed(admin, feed.id, { last_sync_error: message.slice(0, 300) }).catch(() => undefined);
     return { feedId: feed.id, added: 0, error: message };
   }
+}
+
+type StoredPendingRow = {
+  id: unknown;
+  status: unknown;
+  budget_txn_id: unknown;
+  reconciled_by: unknown;
+  reconciled_at: unknown;
+};
+
+/**
+ * Pending charges that have posted hand their inbox decision (filed / cleared) to the posted
+ * row, then go; ones the bank dropped without posting go too (unless already filed).
+ */
+async function settlePending(
+  admin: SupabaseClient,
+  feedId: string,
+  plan: ReturnType<typeof reconcilePendingFeedTxns>,
+  stored: StoredPendingRow[],
+  fetched: { externalId: string; date: string; amount: number }[],
+): Promise<void> {
+  const byId = new Map(stored.map((row) => [row.id as string, row]));
+  const postedByExt = new Map(fetched.map((txn) => [txn.externalId, txn]));
+  const remove: string[] = [];
+  for (const { pendingId, externalId } of plan.posted) {
+    const pending = byId.get(pendingId);
+    if (!pending) continue;
+    const status = pending.status as string;
+    if (status === 'imported' || status === 'dismissed') {
+      const { error } = await admin
+        .from('finance_bank_feed_txns')
+        .update({
+          status,
+          budget_txn_id: (pending.budget_txn_id as string | null) ?? null,
+          reconciled_by: (pending.reconciled_by as string | null) ?? null,
+          reconciled_at: (pending.reconciled_at as string | null) ?? new Date().toISOString(),
+        })
+        .eq('feed_id', feedId)
+        .eq('external_id', externalId)
+        .in('status', ['new', 'history']);
+      if (error) throw error;
+      const posted = postedByExt.get(externalId);
+      if (status === 'imported' && pending.budget_txn_id && posted) {
+        // The posted charge is the real one (tips, final amount, posting date).
+        const { error: budgetError } = await admin
+          .from('finance_budget_txns')
+          .update({ amount: posted.amount, txn_date: posted.date })
+          .eq('id', pending.budget_txn_id as string);
+        if (budgetError) throw budgetError;
+      }
+    }
+    remove.push(pendingId);
+  }
+  for (const id of plan.vanished) {
+    if (byId.get(id)?.status !== 'imported') remove.push(id);
+  }
+  if (remove.length === 0) return;
+  const { error } = await admin.from('finance_bank_feed_txns').delete().in('id', remove).eq('pending', true);
+  if (error) throw error;
+}
+
+/**
+ * Money moving between the household's own connected accounts (both sides of a transfer,
+ * credit card repayments) isn't spending or income: take it out of the inbox.
+ */
+async function clearOwnTransfers(admin: SupabaseClient, householdId: string): Promise<void> {
+  const [{ data: rows, error }, { data: accounts, error: accountsError }] = await Promise.all([
+    admin
+      .from('finance_bank_feed_txns')
+      .select('id, account_id, txn_date, description, amount')
+      .eq('household_id', householdId)
+      .eq('status', 'new')
+      .eq('pending', false),
+    admin.from('finance_bank_feed_accounts').select('account_id, product_category').eq('household_id', householdId),
+  ]);
+  if (error) throw error;
+  if (accountsError) throw accountsError;
+  const cards = new Set((accounts ?? []).filter((a) => isCardAccount(a.product_category)).map((a) => a.account_id as string));
+  const ids = ownTransferIds(
+    (rows ?? []).map((row) => ({
+      id: row.id as string,
+      accountId: row.account_id as string,
+      date: row.txn_date as string,
+      description: (row.description as string) ?? '',
+      amount: Number(row.amount),
+    })),
+    cards,
+  );
+  if (ids.length === 0) return;
+  const { error: updateError } = await admin
+    .from('finance_bank_feed_txns')
+    .update({ status: 'dismissed', reconciled_at: new Date().toISOString() })
+    .in('id', ids)
+    .eq('status', 'new');
+  if (updateError) throw updateError;
 }
 
 /** Grant established: mark active and pull the first batch. */
@@ -513,6 +638,8 @@ export async function handleBankFeedSync(userId: string, body: { householdId?: u
   const results: FeedSyncResult[] = [];
   for (const feed of (data as FeedRow[] | null) ?? []) {
     if (feed.last_synced_at && Date.now() - Date.parse(feed.last_synced_at) < MANUAL_SYNC_MIN_MS) {
+      // Too soon to ask the bank again, but tidying transfers already in the inbox is free.
+      await clearOwnTransfers(admin, householdId);
       results.push({ feedId: feed.id, added: 0 });
       continue;
     }

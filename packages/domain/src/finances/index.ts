@@ -189,6 +189,10 @@ export {
   bankFeedRangeError,
   bankFeedStartDateError,
   bankFeedSyncFrom,
+  isCardAccount,
+  ownTransferIds,
+  reconcilePendingFeedTxns,
+  TRANSFER_MATCH_DAYS,
   defaultBankFeedStartDate,
   formatBankFeedDate,
   bankFeedFreshness,
@@ -203,6 +207,8 @@ export type {
   BankFeedTxn,
   BankFeedTxnStatus,
   MappedFeedTxn,
+  PendingReconcile,
+  StoredPendingTxn,
   OpenFeedTransaction,
 } from './bank-feed';
 export {

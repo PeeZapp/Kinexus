@@ -199,6 +199,7 @@ export async function loadBankFeedHistory(input: {
       .select('id, account_id, txn_date, description, merchant_key, amount')
       .eq('household_id', input.householdId)
       .in('status', ['history', 'new'])
+      .eq('pending', false)
       .gte('txn_date', input.from)
       .lte('txn_date', input.to)
       .order('txn_date', { ascending: true })

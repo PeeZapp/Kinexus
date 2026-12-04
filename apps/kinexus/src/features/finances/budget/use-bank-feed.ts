@@ -65,6 +65,7 @@ function txnFromRow(row: TxnRow): BankFeedTxn {
     merchantKey: row.merchant_key,
     amount: Number(row.amount),
     status: row.status,
+    pending: row.pending ?? false,
   };
 }
 

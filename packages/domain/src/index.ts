@@ -872,6 +872,8 @@ export {
   budgetTxnDisplayAmount,
   lineSpendTotals,
   linesForMonth,
+  variableBillCharged,
+  variableBillExpected,
   linesOfKind,
   merchantsForBudgetLine,
   merchantsForIgnoredTxns,

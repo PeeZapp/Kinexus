@@ -764,11 +764,30 @@ export function linesForMonth(
   appliedCarry?: ReadonlyMap<string, number>,
 ): FinanceBudgetLine[] {
   const spent = monthLineSpend(txns, monthStart, lines);
-  return lines.map((line) => ({
-    ...line,
-    planned: roundMoney(plannedForMonth(line, monthStart, view) + (appliedCarry?.get(line.id) ?? 0)),
-    spent: spent.get(line.id) ?? 0,
-  }));
+  return lines.map((line) => {
+    const lineSpent = spent.get(line.id) ?? 0;
+    const carry = appliedCarry?.get(line.id) ?? 0;
+    // A varying bill (power, water) budgets its real charge once it lands, so the month
+    // never shows it over or under; until then the planned amount stands as the estimate.
+    const planned = variableBillCharged(line, lineSpent, view) ? lineSpent : plannedForMonth(line, monthStart, view);
+    return { ...line, planned: roundMoney(planned + carry), spent: lineSpent };
+  });
+}
+
+/** A varying bill whose real charge has landed this month (month view, not the spread view). */
+export function variableBillCharged(
+  line: Pick<FinanceBudgetLine, 'kind' | 'amountVaries' | 'captureSurplus'>,
+  spent: number,
+  view?: BudgetMonthView,
+): boolean {
+  return line.kind === 'expense' && Boolean(line.amountVaries) && !line.captureSurplus && !view?.spreadPeriodical && spent > 0;
+}
+
+/** A varying bill still waiting for its charge: its budget is only an estimate. */
+export function variableBillExpected(
+  line: Pick<FinanceBudgetLine, 'kind' | 'amountVaries' | 'captureSurplus' | 'planned' | 'spent'>,
+): boolean {
+  return line.kind === 'expense' && Boolean(line.amountVaries) && !line.captureSurplus && line.spent <= 0 && line.planned > 0;
 }
 
 export type BudgetMonthSummary = {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { dueDirectDebits, lineMonthlyAverage, missingAutoApplyTxns, plannedForMonth } from './budget';
+import { dueDirectDebits, lineMonthlyAverage, linesForMonth, missingAutoApplyTxns, plannedForMonth, variableBillExpected } from './budget';
+import { carryAccrueActions } from './budget-carry';
 import {
   nextRepeatDate,
   normalizeRepeatCycle,
@@ -140,5 +141,54 @@ describe('direct debits', () => {
     };
     const withFeed = dueDirectDebits([power], [charged], '2026-12-01', { bankFeedActive: true });
     expect(withFeed).toEqual([{ lineId: 'power', expected: 600, paid: true, needsAmount: false }]);
+  });
+});
+
+describe('varying bills', () => {
+  const power = line({ id: 'power', autoApply: true, amountVaries: true, planned: 600, cadence: 'bimonthly', anchorMonth: 2 });
+  const fixed = line({ id: 'rates', autoApply: true, planned: 488, cadence: 'bimonthly', anchorMonth: 2 });
+  const charge = (lineId: string, date: string, amount: number): FinanceBudgetTxn => ({
+    id: `${lineId}-${date}`,
+    householdId: 'h',
+    budgetId: 'b',
+    lineId,
+    date,
+    description: 'Charge',
+    merchantKey: 'CHARGE',
+    amount,
+    ignored: false,
+  });
+
+  it('budgets the planned amount as an estimate until the charge lands', () => {
+    const [month] = linesForMonth([power], [], '2026-12-01');
+    expect(month?.planned).toBe(600);
+    expect(variableBillExpected(month!)).toBe(true);
+  });
+
+  it('budgets the real charge once it lands, so it is never over or under', () => {
+    const [month] = linesForMonth([power], [charge('power', '2026-12-03', -571.4)], '2026-12-01');
+    expect(month).toMatchObject({ planned: 571.4, spent: 571.4 });
+    expect(variableBillExpected(month!)).toBe(false);
+  });
+
+  it('still uses the charge when it lands outside the due month', () => {
+    const [month] = linesForMonth([power], [charge('power', '2027-01-02', -612)], '2027-01-01');
+    expect(month?.planned).toBe(612);
+  });
+
+  it('keeps fixed bills on their planned amount', () => {
+    const [month] = linesForMonth([fixed], [charge('rates', '2026-12-03', -500)], '2026-12-01');
+    expect(month).toMatchObject({ planned: 488, spent: 500 });
+  });
+
+  it('keeps the monthly average in the spread view', () => {
+    const [month] = linesForMonth([power], [charge('power', '2026-12-03', -571.4)], '2026-12-01', { spreadPeriodical: true });
+    expect(month?.planned).toBe(300);
+  });
+
+  it('never carries an over or under for a varying bill', () => {
+    const txns = [charge('power', '2026-10-03', -650), charge('rates', '2026-10-03', -500)];
+    const actions = carryAccrueActions({ lines: [power, fixed], txns, carries: [], asOfMonth: '2026-12-01' });
+    expect(actions.map((action) => action.lineId)).toEqual(['rates']);
   });
 });

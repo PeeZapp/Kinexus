@@ -33,6 +33,7 @@ import {
   txnsForBudgetLine,
   txnsInMonth,
   visibleLinesForMonth,
+  variableBillExpected,
   type BudgetLineGroup,
   type FinanceBudgetLine,
   type FinanceBudgetLineKind,
@@ -1035,6 +1036,7 @@ function BudgetLineCard({
   const rolled = useMemo(() => rollupLine(line, monthLines), [line, monthLines]);
   const status = spendStatus(rolled.planned, rolled.spent);
   const capture = Boolean(line.captureSurplus);
+  const expected = !grouped && variableBillExpected({ ...line, ...rolled });
   const meta = grouped
     ? `${childCount} ${childCount === 1 ? 'subcategory' : 'subcategories'} · ${open ? 'hide' : 'show'}`
     : `${entries.length > 0 ? `${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}` : 'No entries'}${open ? ' · hide' : ' · show'}`;
@@ -1049,7 +1051,10 @@ function BudgetLineCard({
           <View style={styles.previewCopy}>
             <Text style={[styles.lineName, nested && styles.subName]}>{line.name}</Text>
             <View style={styles.lineFigures}>
-              <Figure label={capture ? 'Target' : 'Budget'} value={formatMoney(status.budget, currency)} />
+              <Figure
+                label={capture ? 'Target' : expected ? 'Expected' : 'Budget'}
+                value={`${expected ? '≈ ' : ''}${formatMoney(status.budget, currency)}`}
+              />
               <Figure label={capture ? 'Allocated' : 'Spent'} value={formatMoney(status.spent, currency)} good={capture && status.spent > 0} />
               <Figure
                 label={

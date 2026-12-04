@@ -70,10 +70,12 @@ export function monthCarryVariance(planned: number, spent: number): number {
 }
 
 export function isAccruableCarryLine(
-  line: Pick<FinanceBudgetLine, 'id' | 'kind' | 'parentId' | 'captureSurplus'>,
+  line: Pick<FinanceBudgetLine, 'id' | 'kind' | 'parentId' | 'captureSurplus'> & Pick<Partial<FinanceBudgetLine>, 'amountVaries'>,
   parents: ReadonlySet<string>,
 ): boolean {
   if (line.kind !== 'expense') return false;
+  // Varying bills budget their actual charge, so there's never a difference to carry.
+  if (line.amountVaries) return false;
   if (isSurplusCaptureLine(line)) return false;
   if (parents.has(line.id)) return false;
   return true;

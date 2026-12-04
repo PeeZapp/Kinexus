@@ -8,6 +8,7 @@ import {
 } from './ai/extract.js';
 import { estimateRecipeNutritionWithAi } from './ai/nutrition.js';
 import { classifyBudgetMerchantsWithAi, type BudgetClassifyMerchant } from './ai/classify-budget.js';
+import { suggestBillCyclesWithAi, type BillCycleQuestion } from './ai/bill-cycles.js';
 import { readBankScreenshotsWithAi } from './ai/read-bank-screenshots.js';
 import { readShoppingListWithAi } from './ai/read-shopping-list.js';
 import type { AiImageInput } from './ai/provider.js';
@@ -375,6 +376,40 @@ export async function handleBudgetClassify(
         ...(result.resultsMayVary ? { resultsMayVary: true } : {}),
       },
     };
+  } catch (err) {
+    if (err instanceof AiBlockedError) return aiBlockedHttp(err);
+    const message = scrubErrorMessage(err);
+    if (message.includes('is not set')) return { status: 503 as const, body: { error: 'AI provider is not configured' } };
+    if (message.includes('Not a member')) return { status: 403 as const, body: { error: message } };
+    return { status: 500 as const, body: { error: message.slice(0, 300) } };
+  }
+}
+
+/** Usual billing cycle per bill, for bills whose history was too short and the app's table can't place. */
+export async function handleBudgetBillCycles(
+  userId: string,
+  body: { householdId?: unknown; location?: unknown; bills?: unknown },
+) {
+  const householdId = typeof body.householdId === 'string' ? body.householdId.trim() : '';
+  if (!householdId) return { status: 400 as const, body: { error: 'householdId is required' } };
+  const location = typeof body.location === 'string' ? body.location.trim().slice(0, 80) : '';
+  if (!location) return { status: 400 as const, body: { error: 'location is required' } };
+  const bills: BillCycleQuestion[] = [];
+  if (Array.isArray(body.bills)) {
+    for (const row of body.bills) {
+      if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
+      const rec = row as Record<string, unknown>;
+      const key = String(rec.key ?? '').trim().slice(0, 80);
+      const name = String(rec.name ?? '').trim().slice(0, 120);
+      if (key && name) bills.push({ key, name });
+    }
+  }
+  if (bills.length === 0) return { status: 400 as const, body: { error: 'No bills to check' } };
+  if (bills.length > 30) return { status: 400 as const, body: { error: 'Too many bills in one request' } };
+  try {
+    const resolved = await resolveAiClient({ userId, householdId, feature: 'classify_budget' });
+    const result = await suggestBillCyclesWithAi(resolved, bills, location);
+    return { status: 200 as const, body: { bills: result.value, provider: result.provider } };
   } catch (err) {
     if (err instanceof AiBlockedError) return aiBlockedHttp(err);
     const message = scrubErrorMessage(err);

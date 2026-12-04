@@ -96,6 +96,20 @@ export async function classifyBudgetMerchants(input: {
   return payload.assignments ?? [];
 }
 
+/** Usual billing cycle for bills the app's own table can't place (outside Australia, unknown type). */
+export async function suggestBillCycles(input: {
+  householdId: string;
+  location: string;
+  bills: Array<{ key: string; name: string }>;
+}): Promise<Array<{ key: string; cadence: 'monthly' | 'bimonthly' | 'quarterly' | 'half_yearly' | 'yearly' }>> {
+  if (input.bills.length === 0) return [];
+  const payload = await post<{ bills?: Array<{ key: string; cadence: 'monthly' | 'bimonthly' | 'quarterly' | 'half_yearly' | 'yearly' }> }>(
+    '/budget/bill-cycles',
+    input,
+  );
+  return payload.bills ?? [];
+}
+
 export type BankScreenshotTxn = {
   date: string;
   description: string;

@@ -28,6 +28,9 @@ export function SortScreen({
   currency,
   onAssign,
   onPick,
+  onAddStatement,
+  statementBusy,
+  statementNote,
 }: {
   view: SortView;
   lines: readonly WizardLine[];
@@ -36,6 +39,11 @@ export function SortScreen({
   currency: string;
   onAssign: (shopId: string, target: string) => void;
   onPick: (request: PickRequest) => void;
+  /** Bank setup: add an old (closed or replaced) account's statement to learn from. */
+  onAddStatement?: () => void;
+  statementBusy?: boolean;
+  /** Added statement summary or error. */
+  statementNote?: string | null;
 }) {
   const [autoOpen, setAutoOpen] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -65,6 +73,7 @@ export function SortScreen({
     const { shop } = sort;
     const open = expanded === shop.id;
     const suggestion = sort.lineId ? linePath(lines, sort.lineId) : '';
+    const refund = shop.direction === 'in' && lines.find((line) => line.id === sort.lineId)?.kind === 'expense';
     const bill = sort.recurring && (sort.recurring.repeatCycle || sort.recurring.cadence);
     const cadence = sort.recurring ? sort.recurring.repeatCycle ?? sort.recurring.cadence : null;
     return (
@@ -122,7 +131,7 @@ export function SortScreen({
             </>
           ) : sort.lineId && suggestion ? (
             <>
-              <ActionBtn primary label={`✓ ${bill ? 'Bill · ' : ''}${suggestion}`} onPress={() => onAssign(shop.id, sort.lineId!)} />
+              <ActionBtn primary label={`✓ ${bill ? 'Bill · ' : refund ? 'Refund · ' : ''}${suggestion}`} onPress={() => onAssign(shop.id, sort.lineId!)} />
               <ActionBtn label="Change" onPress={() => onPick({ shopId: shop.id })} />
             </>
           ) : (
@@ -147,6 +156,12 @@ export function SortScreen({
       <View style={st.meter}>
         <View style={[st.meterFill, { width: `${percent}%` }]} />
       </View>
+      {onAddStatement ? (
+        <Pressable style={st.more} onPress={onAddStatement} disabled={statementBusy}>
+          <Text style={st.moreLabel}>{statementBusy ? 'Reading…' : '＋ Old account statement'}</Text>
+          {statementNote ? <Text style={st.of}>{statementNote}</Text> : null}
+        </Pressable>
+      ) : null}
       {auto.length > 0 ? (
         <Pressable style={st.auto} onPress={() => setAutoOpen(!autoOpen)}>
           <Text style={st.autoIcon}>✓</Text>

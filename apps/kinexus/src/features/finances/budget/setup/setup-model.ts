@@ -20,6 +20,8 @@ import {
   suggestedLineAmounts,
   lineMonthlyAverage,
   parseMoney,
+  type BillCycleSource,
+  type BillLocation,
   type BudgetSetupAnswers,
   type FinanceBudgetLine,
   type FinanceBudgetLineCadence,
@@ -105,7 +107,37 @@ export type SetupBill = {
   lineId: string | null;
   shopId?: string;
   merchantKey?: string;
+  /**
+   * History couldn't show how often it comes: the cycle is the usual one for this bill
+   * (region e.g. "WA") and waits for the user to confirm. Cleared once they pick.
+   */
+  cycleGuess?: { source: BillCycleSource | 'none' | 'ai'; region: string | null } | null;
+  /** Latest charge seen in history, so a changed cycle can move the next due date. */
+  lastDate?: string;
 };
+
+const CYCLE_DAYS: Partial<Record<BillCadence, number>> = { weekly: 7, fortnightly: 14, four_weekly: 28 };
+const CYCLE_MONTHS: Partial<Record<BillCadence, number>> = { monthly: 1, bimonthly: 2, quarterly: 3, half_yearly: 6, yearly: 12 };
+
+/** First due date after `lastDate` on this cycle that isn't in the past. */
+export function nextDueAfter(lastDate: string, cadence: BillCadence, today = todayIso()): string {
+  const [y, m, d] = lastDate.split('-').map(Number) as [number, number, number];
+  for (let step = 1; step < 400; step += 1) {
+    const days = CYCLE_DAYS[cadence];
+    const date = days
+      ? new Date(Date.UTC(y, m - 1, d + days * step))
+      : new Date(Date.UTC(y, m - 1 + (CYCLE_MONTHS[cadence] ?? 1) * step, 1));
+    if (!days) date.setUTCDate(Math.min(d, new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate()));
+    const iso = date.toISOString().slice(0, 10);
+    if (iso >= today) return iso;
+  }
+  return today;
+}
+
+/** Bills whose cycle is a guess the user hasn't confirmed yet. */
+export function unconfirmedBills(bills: readonly SetupBill[]): number {
+  return bills.filter((bill) => bill.cycleGuess).length;
+}
 
 export type SetupState = {
   v: 1;
@@ -118,6 +150,8 @@ export type SetupState = {
   historyMonths: number;
   history: { from: string; to: string } | null;
   csvTxns: HistoryTxn[] | null;
+  /** Bank setup: statements from old (closed/replaced) accounts, learned from alongside the feed. */
+  extraTxns: HistoryTxn[] | null;
   /** Shop id -> line id, or 'ignore'. Only what the user chose; auto sorts are derived. */
   assign: Record<string, string>;
   /** Transaction id -> line id or 'ignore', overriding its shop. */
@@ -154,6 +188,7 @@ export function initialSetupState(now = new Date()): SetupState {
     historyMonths: 3,
     history: null,
     csvTxns: null,
+    extraTxns: null,
     assign: {},
     txnAssign: {},
     billsBuilt: false,
@@ -292,6 +327,23 @@ export function progressFill(screen: SetupScreen, source: SetupSource | null, so
   });
 }
 
+/**
+ * Bank history plus any old-account statements, clipped to the history window so monthly
+ * averages stay right. Statement rows already in the feed (same day and amount) are skipped.
+ */
+export function mergeHistory(
+  bank: readonly HistoryTxn[],
+  extra: readonly HistoryTxn[] | null,
+  window: { from: string; to: string } | null,
+): HistoryTxn[] {
+  if (!extra || extra.length === 0) return [...bank];
+  const seen = new Set(bank.map((txn) => `${txn.date}|${txn.amount}`));
+  const added = extra.filter(
+    (txn) => (!window || (txn.date >= window.from && txn.date <= window.to)) && !seen.has(`${txn.date}|${txn.amount}`),
+  );
+  return [...bank, ...added];
+}
+
 // ---------------------------------------------------------------------------------
 // Sorting history
 // ---------------------------------------------------------------------------------
@@ -309,9 +361,10 @@ export function buildSortView(
   lines: readonly WizardLine[],
   rules: readonly Pick<FinanceBudgetMerchantRule, 'merchantKey' | 'action' | 'lineId'>[],
   assign: Record<string, string>,
+  location?: BillLocation,
 ): SortView {
   const shops = groupByShop(txns);
-  const sorts = sortShops({ shops, lines, rules, transferIds: findTransferPairs(txns) });
+  const sorts = sortShops({ shops, lines, rules, transferIds: findTransferPairs(txns), location });
   const lineIds = new Set(lines.map((line) => line.id));
   const target = new Map<string, string | null>();
   const shopOfTxn = new Map<string, string>();
@@ -395,12 +448,14 @@ export function billsFromHistory(view: SortView, lines: readonly WizardLine[]): 
       name: shopName(sort.shop),
       amount: String(sort.recurring.amount),
       cadence,
-      nextDue: sort.recurring.nextDate,
+      nextDue: sort.recurring.guess ? nextDueAfter(sort.recurring.lastDate, cadence) : sort.recurring.nextDate,
       varies: sort.recurring.varies,
       directDebit: true,
       lineId: target ?? null,
       shopId: sort.shop.id,
       merchantKey: sort.shop.merchantKey,
+      cycleGuess: sort.recurring.guess ?? null,
+      lastDate: sort.recurring.lastDate,
     });
   }
   const rank = (bill: SetupBill) => order.get(rootOf(bill.lineId) ?? '') ?? 999;

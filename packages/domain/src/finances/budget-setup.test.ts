@@ -5,6 +5,7 @@ import {
   findTransferPairs,
   groupByShop,
   historyMonths,
+  isKnownBiller,
   looksLikeTransferText,
   merchantRuleDraft,
   merchantRuleFor,
@@ -16,6 +17,7 @@ import {
   suggestedLineAmounts,
   type HistoryTxn,
 } from './budget-setup';
+import { billLocation, billTypeOf, typicalBillCycle } from './bill-cycles';
 import type { FinanceBudgetLine } from './types';
 
 let seq = 0;
@@ -100,6 +102,19 @@ describe('groupByShop', () => {
     expect(woolies.firstDate).toBe('2026-11-02');
     expect(woolies.lastDate).toBe('2026-11-10');
   });
+
+  it('nets a credit against the same shop’s spending even without refund wording', () => {
+    const shops = groupByShop([
+      txn('2026-11-02', 'KMART', -150, { merchantKey: 'KMART' }),
+      txn('2026-11-04', 'KMART', 40, { merchantKey: 'KMART' }),
+      // Money in from a shop never paid in this history stays money in.
+      txn('2026-11-05', 'BUNNINGS', 25, { merchantKey: 'BUNNINGS' }),
+    ]);
+    expect(shops.map((shop) => [shop.merchantKey, shop.direction, shop.total])).toEqual([
+      ['KMART', 'out', 110],
+      ['BUNNINGS', 'in', 25],
+    ]);
+  });
 });
 
 describe('merchant rules', () => {
@@ -144,6 +159,11 @@ describe('suggestCategory', () => {
   it('suggests income for pay and nothing for unknown shops', () => {
     expect(suggestCategory(shop('Salary ACME', 'in'), LINES)).toEqual({ lineId: 'pay', confidence: 0.8 });
     expect(suggestCategory(shop('SQ *JUNGLE GYM PLAY'), LINES)).toBeNull();
+  });
+
+  it('suggests the spending category for money in from a shop, never auto-sorting it', () => {
+    expect(suggestCategory(shop('Kmart', 'in'), LINES)).toEqual({ lineId: 'homewares', confidence: 0.7 });
+    expect(suggestCategory(shop('Woolworths Metro', 'in'), LINES)).toEqual({ lineId: 'groceries', confidence: 0.7 });
   });
 });
 
@@ -213,6 +233,98 @@ describe('detectRecurring', () => {
     expect(detectRecurring([txn('2026-09-02', 'BUNNINGS', -60), txn('2026-10-02', 'BUNNINGS', -95)])).toBeNull();
     // One charge alone can't be called a bill.
     expect(detectRecurring([txn('2026-09-02', 'DISNEY PLUS', -179.99)])).toBeNull();
+  });
+});
+
+describe('known billers', () => {
+  it('recognises rates, water, insurance, phone and rego payees', () => {
+    for (const text of ['CITY OF STIRLING', 'WATER CORPORATION BALCATTA', 'MEDIBANK PHI PAYMENT', 'RAC INSURANCE QB', 'BUDGET DIRECT TOOWONG', 'TPG INTERNET', 'TELSTRA', 'TRANSPORT WA']) {
+      expect(isKnownBiller(text)).toBe(true);
+    }
+    expect(isKnownBiller('WOOLWORTHS ONLINE AU')).toBe(false);
+    expect(isKnownBiller('AMPOL CARINE')).toBe(false);
+  });
+
+  it('treats rates paid in uneven instalments of different amounts as quarterly', () => {
+    const bill = detectRecurring(
+      [
+        txn('2026-01-30', 'CITY OF STIRLING', -620),
+        txn('2026-03-31', 'CITY OF STIRLING', -488),
+        txn('2026-06-02', 'CITY OF STIRLING', -488),
+        txn('2026-09-30', 'CITY OF STIRLING', -456),
+      ],
+      { biller: true, historyDays: 365 },
+    );
+    expect(bill).toMatchObject({ cadence: 'quarterly', varies: true, amount: 513, count: 4 });
+    // The same charges from an unknown shop aren't steady enough to call a bill.
+    expect(
+      detectRecurring([
+        txn('2026-01-30', 'X', -620),
+        txn('2026-03-31', 'X', -488),
+        txn('2026-06-02', 'X', -488),
+        txn('2026-09-30', 'X', -456),
+      ]),
+    ).toBeNull();
+  });
+
+  it('keeps a water bill whose amount swings widely', () => {
+    const bill = detectRecurring(
+      [
+        txn('2026-01-18', 'WATER CORPORATION', -150.2),
+        txn('2026-03-20', 'WATER CORPORATION', -319.05),
+        txn('2026-05-19', 'WATER CORPORATION', -98.4),
+        txn('2026-07-18', 'WATER CORPORATION', -260),
+      ],
+      { biller: true, historyDays: 365 },
+    );
+    expect(bill).toMatchObject({ cadence: 'bimonthly', varies: true });
+  });
+
+  it('makes a single biller charge a bill to confirm, never spread over the history', () => {
+    const once = [txn('2026-03-12', 'RAC INSURANCE', -1240)];
+    // No usual cycle known: a year of history says yearly, less says ask (quarterly default).
+    expect(detectRecurring(once, { biller: true, historyDays: 360 })).toMatchObject({
+      cadence: 'yearly',
+      amount: 1240,
+      nextDate: '2027-03-12',
+      guess: { source: 'none' },
+    });
+    expect(detectRecurring(once, { biller: true, historyDays: 30 })).toMatchObject({ cadence: 'quarterly', guess: { source: 'none' } });
+  });
+
+  it('uses the usual cycle where the household lives for a single bill', () => {
+    const perth = billLocation({ country: 'AU', timezone: 'Australia/Perth' });
+    const sydney = billLocation({ country: 'AU', timezone: 'Australia/Sydney' });
+    const rates = [txn('2026-08-20', 'CITY OF STIRLING RATES', -2100)];
+    // A year of history, one rates notice: WA councils send one notice a year.
+    expect(
+      detectRecurring(rates, { biller: true, historyDays: 360, typical: typicalBillCycle('CITY OF STIRLING RATES', perth) }),
+    ).toMatchObject({ cadence: 'yearly', guess: { source: 'region', region: 'WA' } });
+    const water = [txn('2026-06-02', 'BPAY WATER BILL', -310)];
+    // Account changed mid-year, so only one water bill shows up: quarterly in NSW.
+    expect(
+      detectRecurring(water, { biller: true, historyDays: 360, typical: typicalBillCycle('BPAY WATER BILL', sydney) }),
+    ).toMatchObject({ cadence: 'quarterly', amount: 310, nextDate: '2026-09-02', guess: { source: 'region', region: 'NSW' } });
+  });
+
+  it('falls back to the usual cycle when an account change breaks the pattern', () => {
+    // Two water bills 7 months apart (the account between them was closed): no band fits.
+    const water = [txn('2026-01-10', 'WATER CORPORATION', -180), txn('2026-08-12', 'WATER CORPORATION', -210)];
+    expect(
+      detectRecurring(water, { biller: true, historyDays: 360, typical: typicalBillCycle('WATER CORPORATION', { country: null, region: null }) }),
+    ).toMatchObject({ cadence: 'bimonthly', guess: { source: 'biller', region: 'WA' } });
+  });
+
+  it('judges history per account, so a new card does not turn a monthly bill yearly', () => {
+    const history = [
+      txn('2025-12-01', 'SALARY', 4000, { accountId: 'offset' }),
+      txn('2026-11-30', 'SALARY', 4000, { accountId: 'offset' }),
+      txn('2026-11-12', 'MEDIBANK PHI PAYMENT', -310.43, { accountId: 'card', merchantKey: 'MEDIBANK PHI PAYMENT' }),
+      txn('2026-03-12', 'RAC INSURANCE', -1240, { accountId: 'offset', merchantKey: 'RAC INSURANCE' }),
+    ];
+    const byKey = Object.fromEntries(sortShops({ shops: groupByShop(history), lines: LINES }).map((row) => [row.shop.merchantKey, row]));
+    expect(byKey['MEDIBANK PHI PAYMENT']!.recurring).toMatchObject({ cadence: 'monthly', guess: { source: 'biller' } });
+    expect(byKey['RAC INSURANCE']!.recurring).toMatchObject({ cadence: 'yearly' });
   });
 });
 
@@ -298,5 +410,50 @@ describe('progress and amounts', () => {
     expect(groceries.average).toBeCloseTo(600, -1);
     expect(groceries.suggested).toBe(600);
     expect(rows.find((row) => row.lineId === 'pay')?.average).toBeCloseTo(2006, -1);
+  });
+
+  it('counts money in sorted to a spending category as a refund, not income', () => {
+    const rows = suggestedLineAmounts({
+      txns: [txn('2026-11-02', 'KMART', -300), txn('2026-11-20', 'KMART CREDIT', 100)],
+      lineIdFor: () => 'homewares',
+      lines: LINES,
+      from: '2026-11-01',
+      to: '2026-11-30',
+    });
+    expect(rows).toEqual([{ lineId: 'homewares', average: 200, suggested: 200 }]);
+  });
+});
+
+describe('usual bill cycles', () => {
+  const at = (timezone: string, country: string | null = 'AU') => billLocation({ country, timezone });
+
+  it('reads the state from the household timezone', () => {
+    expect(at('Australia/Perth')).toEqual({ country: 'AU', region: 'WA' });
+    expect(at('Australia/Brisbane')).toEqual({ country: 'AU', region: 'QLD' });
+    expect(at('Australia/Perth', null)).toEqual({ country: 'AU', region: 'WA' });
+    expect(at('Europe/London', 'GB')).toEqual({ country: 'GB', region: null });
+  });
+
+  it('knows bill types from payee names', () => {
+    expect(billTypeOf('SYDNEY WATER')).toBe('water');
+    expect(billTypeOf('ORIGIN GAS')).toBe('gas');
+    expect(billTypeOf('SYNERGY')).toBe('power');
+    expect(billTypeOf('SHIRE OF KALAMUNDA')).toBe('rates');
+    expect(billTypeOf('WOOLWORTHS')).toBeNull();
+  });
+
+  it('gives state defaults, with named billers first', () => {
+    expect(typicalBillCycle('WATER BILL', at('Australia/Perth'))).toEqual({ cadence: 'bimonthly', source: 'region', region: 'WA' });
+    expect(typicalBillCycle('WATER BILL', at('Australia/Melbourne'))).toEqual({ cadence: 'quarterly', source: 'region', region: 'VIC' });
+    expect(typicalBillCycle('GAS BILL', at('Australia/Melbourne'))).toEqual({ cadence: 'bimonthly', source: 'region', region: 'VIC' });
+    expect(typicalBillCycle('COUNCIL RATES', at('Australia/Sydney'))).toEqual({ cadence: 'quarterly', source: 'region', region: 'NSW' });
+    // Sydney Water bills quarterly wherever the household says it is.
+    expect(typicalBillCycle('SYDNEY WATER', at('Australia/Perth'))).toEqual({ cadence: 'quarterly', source: 'biller', region: 'NSW' });
+    expect(typicalBillCycle('NBN INTERNET', at('Australia/Perth'))).toEqual({ cadence: 'monthly', source: 'default', region: null });
+  });
+
+  it('leaves location-dependent bills outside Australia to AI', () => {
+    expect(typicalBillCycle('WATER BILL', at('Europe/London', 'GB'))).toBeNull();
+    expect(typicalBillCycle('CAR INSURANCE', at('Europe/London', 'GB'))).toEqual({ cadence: 'yearly', source: 'default', region: null });
   });
 });

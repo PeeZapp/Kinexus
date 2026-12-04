@@ -5,7 +5,15 @@ import { colors, radius, space } from '@/src/features/shell/theme';
 
 import { IGNORE, linePath, type WizardLine } from './setup-model';
 
-export type PickerTarget = { title: string; amount?: string; suggestedId?: string | null; kind: 'income' | 'expense'; allowIgnore?: boolean };
+export type PickerTarget = {
+  title: string;
+  amount?: string;
+  suggestedId?: string | null;
+  kind: 'income' | 'expense';
+  allowIgnore?: boolean;
+  /** Money in: spending categories are offered too, as a refund against them. */
+  allowRefund?: boolean;
+};
 
 /**
  * Pick where a shop (or one transaction) goes. Search filters the tree; a name that
@@ -29,8 +37,14 @@ export function CategoryPicker({
   const [query, setQuery] = useState('');
   const [subFor, setSubFor] = useState<string | null>(null);
   const [subName, setSubName] = useState('');
-  const pool = useMemo(() => lines.filter((line) => line.kind === target.kind), [lines, target.kind]);
+  const refund = Boolean(target.allowRefund);
+  const pool = useMemo(
+    () => lines.filter((line) => line.kind === target.kind || (refund && line.kind === 'expense')),
+    [lines, refund, target.kind],
+  );
   const parents = pool.filter((line) => !line.parentId);
+  const expenseParents = parents.filter((line) => line.kind === 'expense' && !line.capture);
+  const firstRefundParent = refund ? parents.find((line) => line.kind === 'expense')?.id : undefined;
   const q = query.trim().toLowerCase();
   const matches = q
     ? pool.filter((line) => line.name.toLowerCase().includes(q) || linePath(pool, line.id).toLowerCase().includes(q))
@@ -53,7 +67,7 @@ export function CategoryPicker({
           {line.name}
         </Text>
       </Pressable>
-      {!child && !line.capture ? (
+      {!child && !line.capture && line.kind === 'expense' ? (
         <Pressable
           hitSlop={6}
           accessibilityLabel={`Add subcategory to ${line.name}`}
@@ -104,10 +118,10 @@ export function CategoryPicker({
                   <Pressable style={({ pressed }) => [p.createBtn, pressed && p.pressed]} onPress={() => create(query, null)}>
                     <Text style={p.createLabel}>＋ Create “{query.trim()}”</Text>
                   </Pressable>
-                  {target.kind === 'expense' ? (
+                  {target.kind === 'expense' || refund ? (
                     <View style={p.under}>
                       <Text style={p.underLabel}>under</Text>
-                      {parents.filter((parent) => !parent.capture).map((parent) => (
+                      {expenseParents.map((parent) => (
                         <Pressable key={parent.id} style={p.underChip} onPress={() => create(query, parent.id)}>
                           <Text style={p.underChipLabel}>{parent.name}</Text>
                         </Pressable>
@@ -136,6 +150,7 @@ export function CategoryPicker({
               ) : null}
               {parents.map((parent) => (
                 <View key={parent.id}>
+                  {parent.id === firstRefundParent ? <Text style={p.section}>Refund against</Text> : null}
                   {row(parent)}
                   {pool.filter((line) => line.parentId === parent.id).map((child) => row(child, true))}
                   {subFor === parent.id ? (
@@ -230,6 +245,7 @@ const p = StyleSheet.create({
   underLabel: { color: colors.textDim, fontSize: 13, marginRight: 2 },
   underChip: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, borderWidth: 1, borderColor: colors.border },
   underChipLabel: { color: colors.textMuted, fontSize: 13, fontWeight: '600' },
+  section: { color: colors.textDim, fontSize: 12, fontWeight: '700', textTransform: 'uppercase', marginTop: space.md, marginBottom: 2 },
   ignore: { marginTop: space.md, paddingVertical: 12, alignItems: 'center' },
   ignoreLabel: { color: colors.textMuted, fontSize: 15, fontWeight: '600' },
 });

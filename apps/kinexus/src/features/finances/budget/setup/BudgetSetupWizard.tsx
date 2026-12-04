@@ -3,9 +3,9 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Json } from '@kinexus/db';
-import { parseBankStatement, type FinanceBudgetMerchantRule, type HistoryTxn } from '@kinexus/domain';
+import { billLocation, parseBankStatement, type FinanceBudgetMerchantRule, type HistoryTxn } from '@kinexus/domain';
 
-import { loadBankFeedHistory, pullBankFeedHistory } from '@/src/features/finances/finance-api';
+import { loadBankFeedHistory, pullBankFeedHistory, suggestBillCycles } from '@/src/features/finances/finance-api';
 import { pickStatementText } from '@/src/features/finances/budget/statement-file';
 import type { useBankFeed } from '@/src/features/finances/budget/use-bank-feed';
 import { actionErrorMessage, type useFinancesSync } from '@/src/features/finances/use-finances-sync';
@@ -18,6 +18,8 @@ import { supabase } from '@/src/lib/supabase';
 import { CategoryPicker, type PickerTarget } from './CategoryPicker';
 import {
   activeCats,
+  nextDueAfter,
+  unconfirmedBills,
   answersKey,
   billsFromCategories,
   billsFromHistory,
@@ -38,6 +40,7 @@ import {
   screenOrder,
   SETUP_GROUPS,
   setupDrafts,
+  mergeHistory,
   shopName,
   sortPercent,
   suggestAmounts,
@@ -108,14 +111,16 @@ const buildCatsStandardNames = new Set(
     .map((cat) => cat.name.toLowerCase()),
 );
 
-function statementTxns(text: string): { txns: HistoryTxn[]; from: string; to: string } {
+/** `prefix` keeps ids (and the account) apart when several statements are added. */
+function statementTxns(text: string, prefix = 'csv'): { txns: HistoryTxn[]; from: string; to: string } {
   const parsed = parseBankStatement(text);
   const txns = parsed.transactions.map((txn, index) => ({
-    id: `csv-${index}`,
+    id: `${prefix}-${index}`,
     date: txn.date,
     description: txn.description,
     merchantKey: txn.merchantKey,
     amount: txn.amount,
+    accountId: prefix,
   }));
   const dates = txns.map((txn) => txn.date).sort();
   return { txns, from: parsed.dateFrom ?? dates[0] ?? todayIso(), to: parsed.dateTo ?? dates[dates.length - 1] ?? todayIso() };
@@ -140,6 +145,15 @@ export function BudgetSetupWizard({
   const insets = useSafeAreaInsets();
   const { activeHousehold } = useHousehold();
   const householdId = activeHousehold?.id ?? null;
+  // Usual billing cycles depend on where the household is (Australia/Perth → WA).
+  const location = useMemo(
+    () =>
+      billLocation({
+        country: activeHousehold?.country,
+        timezone: activeHousehold?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone,
+      }),
+    [activeHousehold?.country, activeHousehold?.timezone],
+  );
   const currency = finances.currency;
   const budget = finances.budget;
 
@@ -232,10 +246,51 @@ export function BudgetSetupWizard({
     };
   }, [householdId, opened, screen, state.history, state.source, txns]);
 
+  // Bills the cycle table couldn't place (outside Australia, unknown type): ask AI once.
+  const askedCycles = useRef(new Set<string>());
+  useEffect(() => {
+    if (screen !== 'bills' || !householdId) return;
+    const pending = state.bills.filter((bill) => bill.cycleGuess?.source === 'none' && !askedCycles.current.has(bill.id));
+    if (pending.length === 0) return;
+    for (const bill of pending) askedCycles.current.add(bill.id);
+    const place = [location.region, location.country ?? activeHousehold?.country].filter(Boolean).join(', ');
+    if (!place) return;
+    void suggestBillCycles({ householdId, location: place, bills: pending.map((bill) => ({ key: bill.id, name: bill.name })) })
+      .then((answers) => {
+        if (answers.length === 0) return;
+        const byId = new Map(answers.map((answer) => [answer.key, answer.cadence]));
+        update((current) => ({
+          ...current,
+          bills: current.bills.map((bill) => {
+            const cadence = byId.get(bill.id);
+            // Only fill bills still waiting on a guess; never override what the user picked.
+            if (!cadence || bill.cycleGuess?.source !== 'none') return bill;
+            return {
+              ...bill,
+              cadence,
+              cycleGuess: { source: 'ai', region: null },
+              ...(bill.lastDate ? { nextDue: nextDueAfter(bill.lastDate, cadence) } : {}),
+            };
+          }),
+        }));
+      })
+      .catch(() => undefined);
+  }, [activeHousehold?.country, householdId, location, screen, state.bills, update]);
+
   const lines = useMemo(() => wizardLines(state), [state]);
-  const view = useMemo(() => (txns ? buildSortView(txns, lines, rules, state.assign) : null), [lines, rules, state.assign, txns]);
+  // Bank setup learns from the feed plus any old-account statements.
+  const history = useMemo(
+    () => (txns && state.source === 'bank' ? mergeHistory(txns, state.extraTxns, state.history) : txns),
+    [state.extraTxns, state.history, state.source, txns],
+  );
+  const view = useMemo(
+    () => (history ? buildSortView(history, lines, rules, state.assign, location) : null),
+    [history, lines, location, rules, state.assign],
+  );
   const percent = view ? sortPercent(view) : 0;
-  const averages = useMemo(() => suggestAmounts(state, txns, view).averages, [state, txns, view]);
+  const averages = useMemo(() => suggestAmounts(state, history, view).averages, [history, state, view]);
+  const [statementBusy, setStatementBusy] = useState(false);
+  const [statementNote, setStatementNote] = useState<string | null>(null);
   const feedActive = bankFeed.feeds.some((feed) => feed.status === 'active');
 
   const go = useCallback((next: SetupScreen | null) => {
@@ -322,12 +377,36 @@ export function BudgetSetupWizard({
     }
   }
 
+  async function addStatement() {
+    setStatementNote(null);
+    setStatementBusy(true);
+    try {
+      const text = await pickStatementText();
+      if (!text) return;
+      const prefix = `old-${Date.now().toString(36)}`;
+      const parsed = statementTxns(text, prefix);
+      const added = mergeHistory([], parsed.txns, state.history).length;
+      if (added === 0) {
+        setStatementNote(parsed.txns.length === 0 ? 'No transactions found in that file' : 'No transactions in your history window');
+        return;
+      }
+      update((current) => ({ ...current, extraTxns: [...(current.extraTxns ?? []), ...parsed.txns], billsBuilt: false }));
+      setStatementNote(`+${added} transactions`);
+    } catch (err) {
+      setStatementNote(actionErrorMessage(err, 'Could not read that file'));
+    } finally {
+      setStatementBusy(false);
+    }
+  }
+
   function pickSource(source: SetupSource) {
     const switching = state.source !== source;
     update((current) => ({
       ...current,
       source,
-      ...(switching ? { history: null, csvTxns: null, assign: {}, txnAssign: {}, billsBuilt: false, bills: [] } : {}),
+      ...(switching
+        ? { history: null, csvTxns: null, extraTxns: null, assign: {}, txnAssign: {}, billsBuilt: false, bills: [] }
+        : {}),
     }));
     if (switching) {
       setTxns(null);
@@ -402,7 +481,11 @@ export function BudgetSetupWizard({
       case 'bills':
         update((current) => {
           const resolved = resolveBills(current);
-          return { ...resolved, ...suggestAmounts(resolved, txns, txns ? buildSortView(txns, wizardLines(resolved), rules, resolved.assign) : null), amountsBuilt: true };
+          return {
+            ...resolved,
+            ...suggestAmounts(resolved, history, history ? buildSortView(history, wizardLines(resolved), rules, resolved.assign, location) : null),
+            amountsBuilt: true,
+          };
         });
         setScreen('amounts');
         return;
@@ -435,7 +518,8 @@ export function BudgetSetupWizard({
     }
     const sort = view?.sorts.find((item) => item.shop.id === picker.shopId);
     if (!sort) return null;
-    const kind = sort.shop.direction === 'in' ? 'income' : 'expense';
+    const moneyIn = sort.shop.direction === 'in';
+    const kind = moneyIn ? 'income' : 'expense';
     if (picker.kind === 'txn') {
       const txn = sort.shop.txns.find((item) => item.id === picker.txnId);
       return {
@@ -444,6 +528,7 @@ export function BudgetSetupWizard({
         suggestedId: view?.target.get(sort.shop.id) ?? sort.lineId,
         kind,
         allowIgnore: true,
+        allowRefund: moneyIn,
       };
     }
     return {
@@ -452,6 +537,7 @@ export function BudgetSetupWizard({
       suggestedId: sort.lineId,
       kind,
       allowIgnore: true,
+      allowRefund: moneyIn,
     };
   }
 
@@ -477,7 +563,8 @@ export function BudgetSetupWizard({
   function onCreate(name: string, parentId: string | null): string {
     const target = pickerTarget();
     const id = newId();
-    if (target?.kind === 'income') {
+    // A new subcategory is always spending (a refund target when the money came in).
+    if (target?.kind === 'income' && !parentId) {
       update((s) => ({ ...s, payers: [...s.payers, { id, name, cycle: 'monthly', nextPay: todayIso(), amount: '' }] }));
     } else {
       update((s) => ({ ...s, cats: [...s.cats, { id, name, parentId, on: true }] }));
@@ -506,6 +593,10 @@ export function BudgetSetupWizard({
         return { label: feedActive ? 'Pull transactions' : 'Connect securely' };
       case 'sort':
         return { label: queueLeft > 0 ? `Continue · ${queueLeft} left` : 'Continue', disabled: !view };
+      case 'bills': {
+        const ask = unconfirmedBills(state.bills);
+        return ask > 0 ? { label: `Confirm how often · ${ask} left`, disabled: true } : { label: 'Next' };
+      }
       case 'summary':
         return { label: 'Finish' };
       case 'finished':
@@ -553,6 +644,9 @@ export function BudgetSetupWizard({
             txnAssign={state.txnAssign}
             currency={currency}
             onAssign={assignShop}
+            onAddStatement={state.source === 'bank' ? () => void addStatement() : undefined}
+            statementBusy={statementBusy}
+            statementNote={statementNote}
             onPick={(request: PickRequest) =>
               setPicker('txnId' in request ? { kind: 'txn', shopId: request.shopId, txnId: request.txnId } : { kind: 'shop', shopId: request.shopId })
             }
@@ -669,10 +763,10 @@ const w = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', alignItems: 'center', justifyContent: 'center', padding: space.lg },
   panel: { flex: 1, backgroundColor: colors.bg, overflow: 'hidden' },
   panelDesktop: {
-    flex: 0,
+    // Grow to fill the backdrop (a % height doesn't resolve in a flex parent on web).
+    flex: 1,
     width: '100%',
     maxWidth: 480,
-    height: '100%',
     maxHeight: 880,
     borderRadius: radius.xl,
     borderWidth: 1,

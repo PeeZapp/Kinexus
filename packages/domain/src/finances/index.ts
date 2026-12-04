@@ -54,6 +54,7 @@ export {
   SETUP_HOUSING,
   SETUP_SPEND_TAGS,
   detectRecurring,
+  isKnownBiller,
   findTransferPairs,
   groupByShop,
   historyMonths,
@@ -72,6 +73,7 @@ export {
 export type {
   BudgetSetupAnswers,
   CategorySuggestion,
+  DetectRecurringOptions,
   HistoryTxn,
   LineAmountSuggestion,
   MerchantRuleDraft,
@@ -84,6 +86,8 @@ export type {
   ShopSortStatus,
   StandardCategory,
 } from './budget-setup';
+export { AU_REGIONS, billLocation, billTypeOf, typicalBillCycle } from './bill-cycles';
+export type { AuRegion, BillCycleGuess, BillCycleSource, BillLocation, BillType } from './bill-cycles';
 
 export {
   accountClass,

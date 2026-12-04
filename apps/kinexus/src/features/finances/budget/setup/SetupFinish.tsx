@@ -14,6 +14,7 @@ import {
   lineMonthly,
   linePath,
   money,
+  nextDueAfter,
   nextTwelveMonths,
   PAY_CYCLE_LABELS,
   payerLineName,
@@ -197,25 +198,36 @@ export function BillsScreen({
               </View>
               <View style={f.billMeta}>
                 <MoneyInput value={bill.amount} approx={bill.varies} onChangeText={(amount) => patch(bill.id, { amount })} />
-                <Pressable style={f.select} onPress={() => setCadenceFor(cadenceFor === bill.id ? null : bill.id)}>
-                  <Text style={f.selectLabel}>{BILL_CADENCE_LABELS[bill.cadence]}</Text>
+                <Pressable
+                  style={[f.select, bill.cycleGuess && f.selectAsk]}
+                  onPress={() => setCadenceFor(cadenceFor === bill.id ? null : bill.id)}>
+                  <Text style={[f.selectLabel, bill.cycleGuess && f.selectAskLabel]}>
+                    {bill.cycleGuess ? 'How often?' : BILL_CADENCE_LABELS[bill.cadence]}
+                  </Text>
                   <Text style={f.selectChev}>▾</Text>
                 </Pressable>
               </View>
-              {cadenceFor === bill.id ? (
+              {cadenceFor === bill.id || bill.cycleGuess ? (
                 <View style={f.chips}>
-                  {BILL_CADENCES.map((cadence) => (
-                    <Chip
-                      key={cadence}
-                      small
-                      label={BILL_CADENCE_LABELS[cadence]}
-                      on={bill.cadence === cadence}
-                      onPress={() => {
-                        patch(bill.id, { cadence });
-                        setCadenceFor(null);
-                      }}
-                    />
-                  ))}
+                  {BILL_CADENCES.map((cadence) => {
+                    const usual = bill.cycleGuess && bill.cycleGuess.source !== 'none' && bill.cadence === cadence;
+                    return (
+                      <Chip
+                        key={cadence}
+                        small
+                        label={usual ? `✓ ${BILL_CADENCE_LABELS[cadence]} · usual${bill.cycleGuess?.region ? ` in ${bill.cycleGuess.region}` : ''}` : BILL_CADENCE_LABELS[cadence]}
+                        on={bill.cadence === cadence && (!bill.cycleGuess || Boolean(usual))}
+                        onPress={() => {
+                          patch(bill.id, {
+                            cadence,
+                            cycleGuess: null,
+                            ...(bill.lastDate ? { nextDue: nextDueAfter(bill.lastDate, cadence) } : {}),
+                          });
+                          setCadenceFor(null);
+                        }}
+                      />
+                    );
+                  })}
                 </View>
               ) : null}
               {bill.cadence !== 'monthly' ? (
@@ -537,6 +549,8 @@ const f = StyleSheet.create({
   selectLabel: { color: colors.text, fontSize: 14, fontWeight: '600' },
   selectChev: { color: colors.textMuted, fontSize: 12 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
+  selectAsk: { borderColor: colors.warning },
+  selectAskLabel: { color: colors.warning },
   dueRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   dueLabel: { color: colors.textMuted, fontSize: 14 },
   segs: { flexDirection: 'row', gap: space.sm },

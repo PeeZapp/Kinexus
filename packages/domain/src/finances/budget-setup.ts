@@ -5,6 +5,7 @@
  * History pulled during setup is only learned from; nothing here posts to the budget.
  */
 import { roundMoney } from '../stash/money';
+import { typicalBillCycle, type BillCycleGuess, type BillCycleSource, type BillLocation } from './bill-cycles';
 import { SURPLUS_CAPTURE_NAME } from './budget';
 import { looksLikeExpenseReturn } from './statement-budget';
 import { merchantKey as merchantKeyOf } from './statement-import';
@@ -120,10 +121,14 @@ export function txnMerchantKey(txn: Pick<HistoryTxn, 'merchantKey' | 'descriptio
   return (txn.merchantKey ?? '').trim() || merchantKeyOf(txn.description);
 }
 
-/** Money in only counts as income when it isn't a refund from a shop. */
-function txnDirection(txn: HistoryTxn): 'out' | 'in' {
+/**
+ * Money in only counts as income when it isn't a refund from a shop: it says so, or the
+ * same shop also took money out (a return nets against the spending).
+ */
+function txnDirection(txn: HistoryTxn, spentAt: ReadonlySet<string>): 'out' | 'in' {
   if (txn.amount < 0) return 'out';
-  return looksLikeExpenseReturn(txn.description, txn.amount) ? 'out' : 'in';
+  if (looksLikeExpenseReturn(txn.description, txn.amount)) return 'out';
+  return spentAt.has(txnMerchantKey(txn)) ? 'out' : 'in';
 }
 
 export function shopGroupId(merchantKey: string, direction: 'out' | 'in'): string {
@@ -133,10 +138,11 @@ export function shopGroupId(merchantKey: string, direction: 'out' | 'in'): strin
 /** Groups history by shop, biggest dollar total first. */
 export function groupByShop(txns: readonly HistoryTxn[]): ShopGroup[] {
   const groups = new Map<string, ShopGroup>();
+  const spentAt = new Set(txns.filter((txn) => txn.amount < 0).map(txnMerchantKey));
   for (const txn of txns) {
     if (!txn.amount) continue;
     const key = txnMerchantKey(txn);
-    const direction = txnDirection(txn);
+    const direction = txnDirection(txn, spentAt);
     const id = shopGroupId(key, direction);
     const group = groups.get(id) ?? {
       id,
@@ -297,14 +303,22 @@ export function suggestCategory(
   const haystack = ` ${norm(`${shop.merchantKey} ${shop.sample}`)} `;
   for (const rule of SHOP_RULES) {
     const ruleKind = rule.kind ?? 'expense';
-    if ((ruleKind === 'income') !== (shop.direction === 'in')) continue;
+    if (ruleKind === 'income' && shop.direction === 'out') continue;
     if (!rule.pattern.test(haystack)) continue;
     // First matching rule decides: if its category doesn't exist, ask rather than fall
     // through to a weaker match (a kids' "jungle gym" is not the adults' Gym).
-    return findLine(lines, rule);
+    const found = findLine(lines, rule);
+    // Money in from a shop is a refund against its spending: suggest, never auto-sort.
+    if (found && ruleKind === 'expense' && shop.direction === 'in') {
+      return { ...found, confidence: Math.min(found.confidence, REFUND_CONFIDENCE) };
+    }
+    return found;
   }
   return null;
 }
+
+/** Below AUTO_SORT_CONFIDENCE so a credit from a shop is always confirmed. */
+const REFUND_CONFIDENCE = 0.7;
 
 // ---------------------------------------------------------------------------------
 // 5. Transfers between own accounts and card repayments
@@ -364,6 +378,11 @@ export type RecurringCharge = {
   lastDate: string;
   nextDate: string;
   count: number;
+  /**
+   * History was too short to see the bill repeat, so the cycle is the usual one for this
+   * kind of bill (see typicalBillCycle) and the user should confirm it.
+   */
+  guess?: { source: BillCycleSource | 'none'; region: string | null };
 };
 
 type Band = { min: number; max: number; minCount: number } & (
@@ -410,19 +429,132 @@ function median(values: readonly number[]): number {
   return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
 }
 
+/** Categories whose payees are bills by nature: amounts and timing vary, they still repeat. */
+const BILLER_RULES = SHOP_RULES.filter(
+  (rule) =>
+    rule.parent === 'Utilities' ||
+    rule.parent === 'Insurance' ||
+    rule.child === 'Internet' ||
+    rule.child === 'Mobile' ||
+    rule.child === 'Rego',
+);
+
+/** Power, water, gas, rates, insurance, phone, internet, rego. */
+export function isKnownBiller(text: string): boolean {
+  const haystack = ` ${norm(text)} `;
+  return BILLER_RULES.some((rule) => rule.pattern.test(haystack));
+}
+
+export type DetectRecurringOptions = {
+  /**
+   * A known biller (see isKnownBiller): uneven gaps and changing amounts are still a bill,
+   * and a single charge across a year or more of history is a yearly bill.
+   */
+  biller?: boolean;
+  /** Days of history the charges were drawn from (for the single-charge yearly rule). */
+  historyDays?: number;
+  /** Usual cycle for this biller where the household lives, for when history can't tell. */
+  typical?: BillCycleGuess | null;
+};
+
+const DEFAULT_LOCATION: BillLocation = { country: null, region: null };
+
+/** With no usual cycle known, a single charge across a year of history is taken as yearly. */
+const YEARLY_SINGLE_MIN_DAYS = 300;
+
+/** Nearest band to an average gap, within 1.5× either way. */
+function nearestBand(gap: number, count: number): Band | null {
+  let best: Band | null = null;
+  let bestScore = Infinity;
+  for (const band of BANDS) {
+    if (count < band.minCount) continue;
+    const score = Math.abs(Math.log(gap / ((band.min + band.max) / 2)));
+    if (score < bestScore) {
+      best = band;
+      bestScore = score;
+    }
+  }
+  return best && bestScore <= Math.log(1.5) ? best : null;
+}
+
 /**
  * Looks for a regular charge: same shop at a steady interval with similar amounts.
  * Needs at least two charges (three for weekly/fortnightly); a one-off yearly charge
- * can't be told apart from a single purchase.
+ * can't be told apart from a single purchase — except from a known biller.
  */
-export function detectRecurring(txns: readonly Pick<HistoryTxn, 'date' | 'amount'>[]): RecurringCharge | null {
-  // One charge per day; refunds aren't charges.
+export function detectRecurring(
+  txns: readonly Pick<HistoryTxn, 'date' | 'amount'>[],
+  options: DetectRecurringOptions = {},
+): RecurringCharge | null {
+  return options.biller ? detectBill(txns, options.historyDays ?? 0, options.typical ?? null) : detectSteady(txns);
+}
+
+/** Charges per day, oldest first; refunds aren't charges. */
+function chargesByDay(txns: readonly Pick<HistoryTxn, 'date' | 'amount'>[]): [string, number][] {
   const byDay = new Map<string, number>();
   for (const txn of txns) {
     if (txn.amount >= 0) continue;
     byDay.set(txn.date, roundMoney((byDay.get(txn.date) ?? 0) - txn.amount));
   }
-  const charges = [...byDay.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  return [...byDay.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+}
+
+/** Known billers: timing by average gap, any amounts (rates, water and premiums move). */
+function detectBill(
+  txns: readonly Pick<HistoryTxn, 'date' | 'amount'>[],
+  historyDays: number,
+  typical: BillCycleGuess | null,
+): RecurringCharge | null {
+  const charges = chargesByDay(txns);
+  if (charges.length === 0) return null;
+  const amounts = charges.map(([, amount]) => amount);
+  const [lastDate, lastAmount] = charges[charges.length - 1]!;
+  const lastDay = Date.parse(`${lastDate}T00:00:00Z`) / DAY_MS;
+  const base = { anchorMonth: Number(lastDate.slice(5, 7)), lastDate, count: charges.length };
+
+  const mean = amounts.reduce((sum, value) => sum + value, 0) / amounts.length;
+  const spread = (Math.max(...amounts) - Math.min(...amounts)) / Math.max(mean, 0.01);
+  const varies = spread > VARIES_SPREAD;
+  // Can't see it repeat (one notice, or an account change broke the pattern): a bill on
+  // its usual cycle for the user to confirm — never one charge spread over the history.
+  const guessed = (): RecurringCharge => {
+    const fallback: FinanceBudgetLineCadence = historyDays >= YEARLY_SINGLE_MIN_DAYS ? 'yearly' : 'quarterly';
+    const cadence = typical?.cadence ?? fallback;
+    return {
+      ...base,
+      cadence,
+      repeatCycle: null,
+      amount: roundMoney(charges.length > 1 && varies ? mean : lastAmount),
+      varies: charges.length > 1 && varies,
+      nextDate: addMonths(lastDate, CADENCE_MONTHS[cadence]),
+      guess: typical ? { source: typical.source, region: typical.region } : { source: 'none', region: null },
+    };
+  };
+
+  if (charges.length === 1) return guessed();
+
+  const firstDay = Date.parse(`${charges[0]![0]}T00:00:00Z`) / DAY_MS;
+  const gap = (lastDay - firstDay) / (charges.length - 1);
+  const band = nearestBand(gap, charges.length);
+  if (!band) return guessed();
+  // Two bills can't tell a long cycle from missing bills (an account changed between them):
+  // when they disagree with the usual cycle, ask with the usual one.
+  if (charges.length < 3 && typical && band.cadence !== typical.cadence) return guessed();
+  const cadence = band.cadence ?? null;
+  return {
+    ...base,
+    cadence,
+    repeatCycle: band.cycle ?? null,
+    amount: roundMoney(varies ? mean : lastAmount),
+    varies,
+    nextDate: cadence
+      ? addMonths(lastDate, CADENCE_MONTHS[cadence])
+      : new Date((lastDay + Math.round(gap)) * DAY_MS).toISOString().slice(0, 10),
+  };
+}
+
+function detectSteady(txns: readonly Pick<HistoryTxn, 'date' | 'amount'>[]): RecurringCharge | null {
+  const charges = chargesByDay(txns);
   if (charges.length < 2) return null;
   const days = charges.map(([date]) => Date.parse(`${date}T00:00:00Z`) / DAY_MS);
   const gaps = days.slice(1).map((day, index) => day - days[index]!);
@@ -483,16 +615,55 @@ export type ShopSort = {
   recurring: RecurringCharge | null;
 };
 
+/**
+ * Days of history behind each account (oldest to newest transaction). A shop's span is the
+ * longest of the accounts it was paid from — a card with one month of history can't show
+ * that a bill is yearly, even when another account goes back a year.
+ */
+function accountSpans(shops: readonly Pick<ShopGroup, 'txns'>[]): Map<string, number> {
+  const range = new Map<string, { first: string; last: string }>();
+  for (const shop of shops) {
+    for (const txn of shop.txns) {
+      const key = txn.accountId ?? '';
+      const current = range.get(key);
+      if (!current) range.set(key, { first: txn.date, last: txn.date });
+      else {
+        if (txn.date < current.first) current.first = txn.date;
+        if (txn.date > current.last) current.last = txn.date;
+      }
+    }
+  }
+  const out = new Map<string, number>();
+  for (const [key, { first, last }] of range) {
+    out.set(key, (Date.parse(`${last}T00:00:00Z`) - Date.parse(`${first}T00:00:00Z`)) / DAY_MS);
+  }
+  return out;
+}
+
+function shopSpanDays(shop: Pick<ShopGroup, 'txns'>, spans: ReadonlyMap<string, number>): number {
+  return shop.txns.reduce((max, txn) => Math.max(max, spans.get(txn.accountId ?? '') ?? 0), 0);
+}
+
 export function sortShops(input: {
   shops: readonly ShopGroup[];
   lines: readonly SuggestLine[];
   rules?: readonly Pick<FinanceBudgetMerchantRule, 'merchantKey' | 'action' | 'lineId'>[];
   /** Transaction ids that are transfers between the household's own accounts. */
   transferIds?: ReadonlySet<string>;
+  /** Where the household is, for usual billing cycles. */
+  location?: BillLocation;
 }): ShopSort[] {
   const lineIds = new Set(input.lines.map((line) => line.id));
+  const spans = accountSpans(input.shops);
   return input.shops.map((shop) => {
-    const recurring = shop.direction === 'out' ? detectRecurring(shop.txns) : null;
+    const recurring =
+      shop.direction === 'out'
+        ? detectRecurring(shop.txns, {
+            biller: isKnownBiller(`${shop.merchantKey} ${shop.sample}`),
+            historyDays: shopSpanDays(shop, spans),
+            typical: typicalBillCycle(`${shop.merchantKey} ${shop.sample}`, input.location ?? DEFAULT_LOCATION),
+          })
+        : null;
     const rule = merchantRuleFor(input.rules ?? [], shop.merchantKey);
     if (rule?.action === 'ignore') return { shop, status: 'auto', lineId: null, ignored: true, recurring };
     if (rule?.action === 'assign' && lineIds.has(rule.lineId)) {

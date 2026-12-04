@@ -7,6 +7,7 @@ import { corsOrigins } from './env.js';
 import {
   handleAi,
   handleBudgetClassify,
+  handleBudgetBillCycles,
   handleBudgetTransactionsRead,
   handleShoppingListRead,
   handleCollectibleLookup,
@@ -548,6 +549,17 @@ function registerMealsRoutes(router: Hono) {
     const result = await handleBudgetClassify(
       authed.user.id,
       body as { merchants?: unknown; categories?: unknown; householdId?: unknown },
+    );
+    return c.json(result.body, result.status as ContentfulStatusCode);
+  });
+
+  router.post('/budget/bill-cycles', async (c) => {
+    const authed = await userFromRequest(c.req.raw);
+    if ('error' in authed) return c.json({ error: authed.error }, authed.status);
+    const body = await c.req.json().catch(() => ({}));
+    const result = await handleBudgetBillCycles(
+      authed.user.id,
+      body as { householdId?: unknown; location?: unknown; bills?: unknown },
     );
     return c.json(result.body, result.status as ContentfulStatusCode);
   });

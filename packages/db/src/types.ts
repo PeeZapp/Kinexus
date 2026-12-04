@@ -1756,7 +1756,6 @@ export type Database = {
           priority: number;
           tags: string[];
           notes: string | null;
-          visibility: 'household' | 'private' | 'people';
           created_at: string;
           updated_at: string;
         };
@@ -1776,7 +1775,6 @@ export type Database = {
           priority?: number;
           tags?: string[];
           notes?: string | null;
-          visibility?: 'household' | 'private' | 'people';
           created_at?: string;
           updated_at?: string;
         };
@@ -1793,25 +1791,6 @@ export type Database = {
           priority?: number;
           tags?: string[];
           notes?: string | null;
-          visibility?: 'household' | 'private' | 'people';
-        };
-        Relationships: [];
-      };
-      stash_link_people: {
-        Row: {
-          household_id: string;
-          link_id: string;
-          person_id: string;
-          added_at: string;
-        };
-        Insert: {
-          household_id: string;
-          link_id: string;
-          person_id: string;
-          added_at?: string;
-        };
-        Update: {
-          added_at?: string;
         };
         Relationships: [];
       };
@@ -2678,6 +2657,9 @@ export type Database = {
           household_id: string;
           notes: string | null;
           setup_completed_at: string | null;
+          tracking_start_date: string | null;
+          setup_step: string | null;
+          setup_state: Json;
           created_at: string;
           updated_at: string;
         };
@@ -2686,12 +2668,18 @@ export type Database = {
           household_id: string;
           notes?: string | null;
           setup_completed_at?: string | null;
+          tracking_start_date?: string | null;
+          setup_step?: string | null;
+          setup_state?: Json;
           created_at?: string;
           updated_at?: string;
         };
         Update: {
           notes?: string | null;
           setup_completed_at?: string | null;
+          tracking_start_date?: string | null;
+          setup_step?: string | null;
+          setup_state?: Json;
         };
         Relationships: [];
       };
@@ -2711,6 +2699,10 @@ export type Database = {
           auto_apply: boolean;
           auto_applied_month: string | null;
           capture_surplus: boolean;
+          repeat_cycle: 'weekly' | 'fortnightly' | 'four_weekly' | 'semi_monthly' | 'monthly' | null;
+          repeat_anchor_date: string | null;
+          amount_varies: boolean;
+          is_bill: boolean;
           created_at: string;
           updated_at: string;
         };
@@ -2729,6 +2721,10 @@ export type Database = {
           auto_apply?: boolean;
           auto_applied_month?: string | null;
           capture_surplus?: boolean;
+          repeat_cycle?: 'weekly' | 'fortnightly' | 'four_weekly' | 'semi_monthly' | 'monthly' | null;
+          repeat_anchor_date?: string | null;
+          amount_varies?: boolean;
+          is_bill?: boolean;
           created_at?: string;
           updated_at?: string;
         };
@@ -2744,6 +2740,40 @@ export type Database = {
           auto_apply?: boolean;
           auto_applied_month?: string | null;
           capture_surplus?: boolean;
+          repeat_cycle?: 'weekly' | 'fortnightly' | 'four_weekly' | 'semi_monthly' | 'monthly' | null;
+          repeat_anchor_date?: string | null;
+          amount_varies?: boolean;
+          is_bill?: boolean;
+        };
+        Relationships: [];
+      };
+      finance_budget_merchant_rules: {
+        Row: {
+          id: string;
+          household_id: string;
+          budget_id: string;
+          merchant_key: string;
+          action: 'assign' | 'ignore';
+          line_id: string | null;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          household_id: string;
+          budget_id: string;
+          merchant_key: string;
+          action: 'assign' | 'ignore';
+          line_id?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          merchant_key?: string;
+          action?: 'assign' | 'ignore';
+          line_id?: string | null;
         };
         Relationships: [];
       };
@@ -2934,7 +2964,7 @@ export type Database = {
           description: string;
           merchant_key: string;
           amount: number;
-          status: 'new' | 'imported' | 'dismissed';
+          status: 'new' | 'imported' | 'dismissed' | 'history';
           budget_txn_id: string | null;
           reconciled_by: string | null;
           reconciled_at: string | null;
@@ -2950,10 +2980,10 @@ export type Database = {
           description: string;
           merchant_key: string;
           amount: number;
-          status?: 'new' | 'imported' | 'dismissed';
+          status?: 'new' | 'imported' | 'dismissed' | 'history';
         };
         Update: {
-          status?: 'new' | 'imported' | 'dismissed';
+          status?: 'new' | 'imported' | 'dismissed' | 'history';
           budget_txn_id?: string | null;
           reconciled_by?: string | null;
           reconciled_at?: string | null;

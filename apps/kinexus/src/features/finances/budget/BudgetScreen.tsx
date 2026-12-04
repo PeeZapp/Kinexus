@@ -54,7 +54,10 @@ import {
   takeStashedBudgetTxnShare,
   type StashedBudgetTxnShare,
 } from '@/src/features/finances/budget/budget-txn-share-stash';
-import { BudgetSetupSheet } from '@/src/features/finances/budget/BudgetSetupSheet';
+import { BudgetEditScreen } from '@/src/features/finances/budget/edit/BudgetEditScreen';
+import { setupStateFromLines } from '@/src/features/finances/budget/edit/edit-model';
+import { BudgetSetupWizard } from '@/src/features/finances/budget/setup/BudgetSetupWizard';
+import type { SetupState } from '@/src/features/finances/budget/setup/setup-model';
 import { Toast } from '@/src/features/meals/Toast';
 import { actionErrorMessage, useFinancesSync, type BudgetLineDraft } from '@/src/features/finances/use-finances-sync';
 import { EmptyState, LoadingState } from '@/src/features/shell/states';
@@ -117,6 +120,9 @@ export function BudgetScreen() {
   const canManage = canPlan;
   const desktop = mode === 'desktop';
   const [setupOpen, setSetupOpen] = useState(false);
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [wizardSeed, setWizardSeed] = useState<SetupState | null>(null);
+  const [bankReturn, setBankReturn] = useState(false);
   const [lineOpen, setLineOpen] = useState(false);
   const [editing, setEditing] = useState<FinanceBudgetLine | null>(null);
   const [entryOpen, setEntryOpen] = useState(false);
@@ -157,9 +163,17 @@ export function BudgetScreen() {
     } else {
       setActionError(bankFeedErrorMessage(reason));
     }
-    setBankFeedOpen(true);
+    setBankReturn(true);
     router.replace('/finances');
   }, [params.bankFeed, params.reason, router]);
+
+  // Back from the bank: mid-setup goes straight back into the wizard, otherwise the bank feed sheet.
+  useEffect(() => {
+    if (!bankReturn || !finances.budget) return;
+    setBankReturn(false);
+    if (finances.budget.setupStep && !finances.budget.setupCompletedAt) setWizardOpen(true);
+    else setBankFeedOpen(true);
+  }, [bankReturn, finances.budget]);
 
   const budgetReady = isBudgetSet(finances.lines, finances.txns, finances.budget?.setupCompletedAt);
   const appliedCarry = useMemo(
@@ -261,11 +275,13 @@ export function BudgetScreen() {
         title="Budget">
         <ErrorText message={finances.error ? actionErrorMessage(finances.error) : actionError} />
         {!budgetReady ? (
-          <EmptyState
-            title="No budget yet"
-            body="Set income and spending for a typical month, and mark utilities, insurance, or rates as every second month, quarterly, or yearly so they land in the month they are due.">
+          <EmptyState title="No budget yet" body="">
             {canManage ? (
-              <Btn label="Set budget" onPress={() => setSetupOpen(true)} disabled={!finances.online} />
+              <Btn
+                label={finances.budget?.setupStep ? 'Continue setup' : 'Set up budget'}
+                onPress={() => setWizardOpen(true)}
+                disabled={!finances.online || !finances.budget}
+              />
             ) : (
               <Text style={styles.meta}>Ask a household admin to set the budget.</Text>
             )}
@@ -471,33 +487,24 @@ export function BudgetScreen() {
           </>
         )}
       </FinancesChrome>
-      <BudgetSetupSheet
-        visible={setupOpen}
-        lines={finances.lines}
-        txns={finances.txns}
-        currency={finances.currency}
-        busy={busy}
-        error={actionError}
+      <BudgetSetupWizard
+        visible={wizardOpen}
+        finances={finances}
+        bankFeed={bankFeed}
+        seed={wizardSeed}
         onClose={() => {
+          setWizardOpen(false);
+          setWizardSeed(null);
+        }}
+      />
+      <BudgetEditScreen
+        visible={setupOpen}
+        finances={finances}
+        onClose={() => setSetupOpen(false)}
+        onRedoSetup={() => {
           setSetupOpen(false);
-          setActionError(null);
-        }}
-        onSave={async (drafts) => {
-          const ok = await run(() => finances.saveBudgetPlan(drafts));
-          if (ok) setSetupOpen(false);
-        }}
-        onApplyStatement={async (draft, setPlanned) => {
-          await run(() =>
-            finances.applyStatementBudget({
-              lines: draft.lines,
-              transactions: draft.transactions,
-              setPlanned,
-            }),
-          );
-        }}
-        onReclassify={async (assignment, txnIds) => {
-          if (txnIds.length === 0) return;
-          await run(() => finances.reclassifyTxns({ assignment, txnIds }));
+          setWizardSeed(setupStateFromLines(finances.lines));
+          setWizardOpen(true);
         }}
       />
       <BudgetLineSheet

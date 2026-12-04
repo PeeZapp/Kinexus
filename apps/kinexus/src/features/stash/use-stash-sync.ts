@@ -101,13 +101,6 @@ async function fetchLists(householdId: string): Promise<StashList[]> {
 
 type ListPerson = { listId: string; personId: string };
 
-async function fetchLinkPeople(householdId: string): Promise<{ linkId: string; personId: string }[]> {
-  if (!supabase) return [];
-  const { data, error } = await supabase.from('stash_link_people').select('*').eq('household_id', householdId);
-  if (error) throw error;
-  return (data ?? []).map((row) => ({ linkId: row.link_id, personId: row.person_id }));
-}
-
 async function fetchCollectionPeople(householdId: string): Promise<{ collectionId: string; personId: string }[]> {
   if (!supabase) return [];
   const { data, error } = await supabase.from('stash_link_collection_people').select('*').eq('household_id', householdId);
@@ -216,7 +209,6 @@ export type LinkDraft = {
   linkType?: SavedLinkType;
   collectionId?: string | null;
   notes?: string;
-  share?: ListShareDraft;
 };
 
 export function useStashSync() {
@@ -264,11 +256,6 @@ export function useStashSync() {
     enabled: ready,
     queryFn: () => fetchCollectionItems(householdId!),
   });
-  const linkPeopleQuery = useQuery({
-    queryKey: householdId ? ['stash', 'link-people', householdId] : ['stash', 'link-people', 'none'],
-    enabled: ready,
-    queryFn: () => fetchLinkPeople(householdId!),
-  });
   const collectionPeopleQuery = useQuery({
     queryKey: householdId ? ['stash', 'collection-people', householdId] : ['stash', 'collection-people', 'none'],
     enabled: ready,
@@ -292,7 +279,6 @@ export function useStashSync() {
       void queryClient.invalidateQueries({ queryKey: linksKey(householdId) });
       void queryClient.invalidateQueries({ queryKey: collectionsKey(householdId) });
       void queryClient.invalidateQueries({ queryKey: collectionItemsKey(householdId) });
-      void queryClient.invalidateQueries({ queryKey: ['stash', 'link-people', householdId] });
       void queryClient.invalidateQueries({ queryKey: ['stash', 'collection-people', householdId] });
     };
     return retainPostgresChannel(client, `stash-sync:${householdId}`, (channel) =>
@@ -305,7 +291,6 @@ export function useStashSync() {
         .on('postgres_changes', { event: '*', schema: 'public', table: 'stash_links', filter: `household_id=eq.${householdId}` }, invalidate)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'stash_link_collections', filter: `household_id=eq.${householdId}` }, invalidate)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'stash_link_collection_items', filter: `household_id=eq.${householdId}` }, invalidate)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'stash_link_people', filter: `household_id=eq.${householdId}` }, invalidate)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'stash_link_collection_people', filter: `household_id=eq.${householdId}` }, invalidate),
     );
   }, [householdId, online, queryClient]);
@@ -324,7 +309,6 @@ export function useStashSync() {
   const visibleListIds = new Set(lists.map((list) => list.id));
   const memberships = (membershipsQuery.data ?? []).filter((row) => visibleListIds.has(row.listId));
   const items = (itemsQuery.data ?? []).filter((row) => visibleListIds.has(row.listId));
-  const linkPeople = linkPeopleQuery.data ?? [];
   const collectionPeople = collectionPeopleQuery.data ?? [];
   const collections = (collectionsQuery.data ?? [])
     .map((collection) => ({
@@ -341,19 +325,17 @@ export function useStashSync() {
     );
   const visibleCollectionIds = new Set(collections.map((collection) => collection.id));
   const collectionItems = (collectionItemsQuery.data ?? []).filter((item) => visibleCollectionIds.has(item.collectionId));
+  // Collections are the only privacy source: a link shows through any visible
+  // collection; a link in none is private to its creator.
   const links = (linksQuery.data ?? [])
     .map((row) => {
       const collectionIds = collectionItems.filter((item) => item.linkId === row.id).map((item) => item.collectionId);
-      const personIds = linkPeople.filter((item) => item.linkId === row.id).map((item) => item.personId);
-      return linkFromRow(row, collectionIds, personIds);
+      return linkFromRow(row, collectionIds);
     })
-    .filter((link) =>
-      canSeeShared({
-        ...access,
-        createdBy: link.createdBy,
-        visibility: link.visibility,
-        personIds: link.personIds,
-      }),
+    .filter(
+      (link) =>
+        link.collectionIds.length > 0 ||
+        canSeeShared({ ...access, createdBy: link.createdBy, visibility: 'private', personIds: [] }),
     );
 
   const refreshAll = useCallback(async () => {
@@ -817,20 +799,6 @@ export function useStashSync() {
     [products, scrapeProduct, updateProduct],
   );
 
-  const replaceLinkPeople = useCallback(
-    async (linkId: string, personIds: string[]) => {
-      if (!householdId || !supabase) throw new Error('Not ready');
-      const { error: delError } = await supabase.from('stash_link_people').delete().eq('link_id', linkId);
-      throwIfError(delError);
-      if (personIds.length === 0) return;
-      const { error } = await supabase.from('stash_link_people').insert(
-        personIds.map((personId) => ({ household_id: householdId, link_id: linkId, person_id: personId })),
-      );
-      throwIfError(error);
-    },
-    [householdId],
-  );
-
   const replaceCollectionPeople = useCallback(
     async (collectionId: string, personIds: string[]) => {
       if (!householdId || !supabase) throw new Error('Not ready');
@@ -911,11 +879,27 @@ export function useStashSync() {
   const setLinkCollections = useCallback(
     async (linkId: string, collectionIds: string[]) => {
       if (!householdId || !supabase) throw new Error('Not ready');
-      const { error: delError } = await supabase.from('stash_link_collection_items').delete().eq('link_id', linkId);
-      if (delError) throw delError;
-      if (collectionIds.length > 0) {
+      // Diff against the rows this user can see; rows in collections hidden
+      // from them are left alone.
+      const { data: current, error: readError } = await supabase
+        .from('stash_link_collection_items')
+        .select('collection_id')
+        .eq('link_id', linkId);
+      if (readError) throw readError;
+      const have = new Set((current ?? []).map((row) => row.collection_id));
+      const removed = [...have].filter((id) => !collectionIds.includes(id));
+      const added = collectionIds.filter((id) => !have.has(id));
+      if (removed.length > 0) {
+        const { error: delError } = await supabase
+          .from('stash_link_collection_items')
+          .delete()
+          .eq('link_id', linkId)
+          .in('collection_id', removed);
+        if (delError) throw delError;
+      }
+      if (added.length > 0) {
         const { error } = await supabase.from('stash_link_collection_items').insert(
-          collectionIds.map((collectionId) => ({
+          added.map((collectionId) => ({
             household_id: householdId,
             collection_id: collectionId,
             link_id: linkId,
@@ -936,16 +920,11 @@ export function useStashSync() {
       if (!url) throw new Error('Paste a URL');
       const canonical = canonicalizeUrl(url);
       const title = (draft.title?.trim() || canonical.replace(/^https?:\/\//, '')).slice(0, 200);
-      const share = normalizeListShare((draft.share?.visibility === 'global' ? 'household' : draft.share?.visibility) ?? 'household', draft.share?.personIds ?? []);
-      if (share.visibility === 'people' && share.personIds.length === 0) {
-        throw new Error('Pick at least one person to share with');
-      }
       const { data, error } = await supabase
         .from('stash_links')
         .insert({
           household_id: householdId,
           created_by: userId,
-          visibility: share.visibility,
           url,
           canonical_url: canonical,
           title,
@@ -962,13 +941,11 @@ export function useStashSync() {
         if (error.code === '23505') throw new Error('That link is already saved');
         throw error;
       }
-      if (share.personIds.length > 0) await replaceLinkPeople(data.id, share.personIds);
       if (draft.collectionId) await setLinkCollections(data.id, [draft.collectionId]);
       await queryClient.invalidateQueries({ queryKey: linksKey(householdId) });
-      await queryClient.invalidateQueries({ queryKey: ['stash', 'link-people', householdId] });
       return linkFromRow(data, draft.collectionId ? [draft.collectionId] : []);
     },
-    [householdId, queryClient, replaceLinkPeople, setLinkCollections, userId],
+    [householdId, queryClient, setLinkCollections, userId],
   );
 
   const updateLink = useCallback(
@@ -980,7 +957,6 @@ export function useStashSync() {
         status?: SavedLinkStatus;
         linkType?: SavedLinkType;
         collectionIds?: string[];
-        share?: ListShareDraft;
       },
     ) => {
       if (!householdId || !supabase) throw new Error('Not ready');
@@ -993,14 +969,6 @@ export function useStashSync() {
       if (patch.notes !== undefined) row.notes = patch.notes?.trim() || null;
       if (patch.status !== undefined) row.status = patch.status;
       if (patch.linkType !== undefined) row.link_type = patch.linkType;
-      if (patch.share) {
-        const next = normalizeListShare(patch.share.visibility === 'global' ? 'household' : patch.share.visibility, patch.share.personIds);
-        if (next.visibility === 'people' && next.personIds.length === 0) {
-          throw new Error('Pick at least one person to share with');
-        }
-        row.visibility = next.visibility;
-        await replaceLinkPeople(id, next.personIds);
-      }
       if (Object.keys(row).length > 0) {
         const { error } = await supabase.from('stash_links').update(row).eq('id', id);
         if (error) throw error;
@@ -1008,7 +976,7 @@ export function useStashSync() {
       if (patch.collectionIds) await setLinkCollections(id, patch.collectionIds);
       await queryClient.invalidateQueries({ queryKey: linksKey(householdId) });
     },
-    [householdId, queryClient, replaceLinkPeople, setLinkCollections],
+    [householdId, queryClient, setLinkCollections],
   );
 
   const deleteLink = useCallback(
@@ -1035,8 +1003,10 @@ export function useStashSync() {
     itemsQuery.isLoading ||
     collectionsQuery.isLoading ||
     collectionPeopleQuery.isLoading ||
-    linkPeopleQuery.isLoading ||
     linksQuery.isLoading;
+  /** True once lists, products, memberships and items have actually been fetched (not just "not loading" while disabled). */
+  const settled =
+    productsQuery.isFetched && listsQuery.isFetched && membershipsQuery.isFetched && itemsQuery.isFetched;
   const error =
     productsQuery.error?.message ??
     listsQuery.error?.message ??
@@ -1051,6 +1021,7 @@ export function useStashSync() {
     currency,
     online,
     loading,
+    settled,
     error,
     products,
     lists,

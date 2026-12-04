@@ -1,6 +1,15 @@
 import { Platform } from 'react-native';
 
-import type { AiMerchantGuess, CollectibleKind, CollectibleSearchHit, FinanceCryptoQuote, FinanceMetalQuote, FinanceShareQuote, MetalKind } from '@kinexus/domain';
+import type {
+  AiMerchantGuess,
+  CollectibleKind,
+  CollectibleSearchHit,
+  FinanceCryptoQuote,
+  FinanceMetalQuote,
+  FinanceShareQuote,
+  HistoryTxn,
+  MetalKind,
+} from '@kinexus/domain';
 
 import { supabase } from '@/src/lib/supabase';
 
@@ -140,4 +149,59 @@ export async function pullBankFeedRange(input: {
 
 export async function disconnectBankFeed(feedId: string): Promise<void> {
   await post('/budget/bank-feed/disconnect', { feedId });
+}
+
+/** Setup's learning pull: the last `months` of bank history, kept out of the budget. */
+export async function pullBankFeedHistory(input: {
+  householdId: string;
+  months: number;
+}): Promise<{ added: number; from: string; to: string }> {
+  const payload = await post<{ added?: number; from?: string; to?: string }>('/budget/bank-feed/history', input);
+  return { added: payload.added ?? 0, from: payload.from ?? '', to: payload.to ?? '' };
+}
+
+/** Forget setup's learning history (shop rules it taught are kept). */
+export async function clearBankFeedHistory(householdId: string): Promise<{ removed: number }> {
+  const payload = await post<{ removed?: number }>('/budget/bank-feed/history/clear', { householdId });
+  return { removed: payload.removed ?? 0 };
+}
+
+const HISTORY_PAGE = 1000;
+
+/**
+ * Bank transactions setup learns from: history rows plus unsorted inbox rows from the
+ * window (already-imported or dismissed rows are left out).
+ */
+export async function loadBankFeedHistory(input: {
+  householdId: string;
+  from: string;
+  to: string;
+}): Promise<HistoryTxn[]> {
+  if (!supabase) throw new Error('Sign in required');
+  const out: HistoryTxn[] = [];
+  for (let page = 0; page < 50; page += 1) {
+    const { data, error } = await supabase
+      .from('finance_bank_feed_txns')
+      .select('id, account_id, txn_date, description, merchant_key, amount')
+      .eq('household_id', input.householdId)
+      .in('status', ['history', 'new'])
+      .gte('txn_date', input.from)
+      .lte('txn_date', input.to)
+      .order('txn_date', { ascending: true })
+      .order('id', { ascending: true })
+      .range(page * HISTORY_PAGE, (page + 1) * HISTORY_PAGE - 1);
+    if (error) throw new Error(error.message);
+    for (const row of data ?? []) {
+      out.push({
+        id: row.id,
+        accountId: row.account_id,
+        date: String(row.txn_date).slice(0, 10),
+        description: row.description,
+        merchantKey: row.merchant_key,
+        amount: Number(row.amount),
+      });
+    }
+    if (!data || data.length < HISTORY_PAGE) break;
+  }
+  return out;
 }

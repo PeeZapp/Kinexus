@@ -14,6 +14,7 @@ import {
   UNCATEGORIZED_COLLECTION_ID,
   type SavesLayoutProps,
 } from '@/src/features/stash/saves/SavesDesktop';
+import { PrivateSplit } from '@/src/features/shell/PrivateSection';
 import { EmptyState } from '@/src/features/shell/states';
 import { colors, space } from '@/src/features/shell/theme';
 
@@ -31,21 +32,26 @@ export function SavesMobile(props: SavesLayoutProps) {
         {props.collectionCards.length === 0 ? (
           <EmptyState title="No collections yet" body={props.emptyCollections} />
         ) : (
-          <View style={styles.listStack}>
-            {props.collectionCards.map((collection) => (
-              <WishlistListCard
-                key={collection.id}
-                list={collection}
-                currency="USD"
-                onPress={() => props.onOpenCollection(collection.id)}
-                onSettings={
-                  props.onRenameCollection && collection.id !== UNCATEGORIZED_COLLECTION_ID
-                    ? () => props.onRenameCollection?.(collection.id)
-                    : undefined
-                }
-              />
-            ))}
-          </View>
+          <PrivateSplit
+            items={props.collectionCards}
+            render={(cards) => (
+              <View style={styles.listStack}>
+                {cards.map((collection) => (
+                  <WishlistListCard
+                    key={collection.id}
+                    list={collection}
+                    currency="USD"
+                    onPress={() => props.onOpenCollection(collection.id)}
+                    onSettings={
+                      props.onRenameCollection && collection.id !== UNCATEGORIZED_COLLECTION_ID
+                        ? () => props.onRenameCollection?.(collection.id)
+                        : undefined
+                    }
+                  />
+                ))}
+              </View>
+            )}
+          />
         )}
       </StashChrome>
     );

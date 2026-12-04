@@ -108,8 +108,6 @@ export type SavedLink = {
   id: string;
   householdId: string;
   createdBy: string | null;
-  visibility: StashListVisibility;
-  personIds: string[];
   collectionIds: string[];
   url: string;
   canonicalUrl: string;

@@ -10,28 +10,13 @@ import {
   markAlertRead,
   markAllAlertsRead,
 } from '@/src/features/alerts/alerts-api';
+import { resolveAlertHref } from '@/src/features/alerts/alert-href';
 import { alertSegmentLabel } from '@/src/features/alerts/segments';
 import { useAlertsInbox, useAlertsUnreadCount } from '@/src/features/alerts/use-alerts';
 import { Btn, Card, ErrorText } from '@/src/features/household/ui';
 import { LoadingState } from '@/src/features/shell/states';
 import { colors, radius, space } from '@/src/features/shell/theme';
 import { confirmAction } from '@/src/lib/confirm';
-
-function titleIdFromPayload(payload: unknown): string | null {
-  if (!payload || typeof payload !== 'object') return null;
-  const value = (payload as { titleId?: unknown }).titleId;
-  return typeof value === 'string' && value.length > 0 ? value : null;
-}
-
-/** Ensure watchlist availability alerts deep-link to the title card (incl. older alerts). */
-function resolveAlertHref(item: { segment: string; href: string | null; payload: unknown }): string | null {
-  if (item.segment !== 'watchlist_available') return item.href;
-  const titleId = titleIdFromPayload(item.payload);
-  if (!titleId) return item.href ?? '/lists/watchlist';
-  if (item.href && /[?&]titleId=/.test(item.href)) return item.href;
-  const base = (item.href ?? '/lists/watchlist').split('?')[0] || '/lists/watchlist';
-  return `${base}?titleId=${encodeURIComponent(titleId)}`;
-}
 
 export function AlertsInboxScreen() {
   const inbox = useAlertsInbox(80, 'household');

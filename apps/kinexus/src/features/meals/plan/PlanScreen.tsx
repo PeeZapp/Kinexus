@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import type { Href } from 'expo-router';
 
 import {
@@ -19,6 +19,7 @@ import {
   type Recipe,
 } from '@kinexus/domain';
 
+import { paramString } from '@/src/features/alerts/alert-href';
 import { Sheet } from '@/src/features/meals/meals-kit';
 import { PlanDesktop } from '@/src/features/meals/plan/PlanDesktop';
 import { PlanMobile } from '@/src/features/meals/plan/PlanMobile';
@@ -48,6 +49,8 @@ import { useExperienceMode } from '@/src/lib/experience-mode';
 import { useAuth } from '@/src/lib/auth';
 import { confirmAction } from '@/src/lib/confirm';
 import { useHousehold } from '@/src/lib/household';
+
+const MEAL_DAYS: readonly Day[] = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
 
 const FALLBACK_GOALS: NutritionGoals = { calories: 2000, protein: 120, carbs: 250, fat: 65 };
 
@@ -131,6 +134,15 @@ export function PlanScreen() {
   useEffect(() => {
     setSelectedDay(defaultSelectedDay(meals.weekStart));
   }, [meals.weekStart]);
+
+  // Deep link (e.g. from an alert): /meals?day=tuesday selects that day.
+  const deepDay = paramString(useLocalSearchParams<{ day?: string | string[] }>().day);
+  useEffect(() => {
+    if (!deepDay) return;
+    if ((MEAL_DAYS as readonly string[]).includes(deepDay)) setSelectedDay(deepDay as Day);
+    // setParams keeps this screen mounted; replace() would remount it and drop the selected day.
+    router.setParams({ day: undefined });
+  }, [deepDay, router]);
 
   useEffect(() => {
     if (linked?.id) setPersonFilter(linked.id);

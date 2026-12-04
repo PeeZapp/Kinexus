@@ -29,6 +29,7 @@ export type WatchlistListCardModel = {
   coverUrl: string | null;
   itemCount: number;
   shareLabel: string;
+  isPrivate?: boolean;
 };
 
 function statusChipLabel(status: WatchlistItemStatus): string {

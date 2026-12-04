@@ -111,6 +111,7 @@ export type WishlistListCardModel = {
   hasSale: boolean;
   subListCount: number;
   shareLabel: string;
+  isPrivate?: boolean;
 };
 
 export function WishlistListCard({

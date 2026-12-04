@@ -35,6 +35,7 @@ export type ReadlistListCardModel = {
   coverUrl: string | null;
   itemCount: number;
   shareLabel: string;
+  isPrivate?: boolean;
 };
 
 export type ReadlistOtherListOption = {

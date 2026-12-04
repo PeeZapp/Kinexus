@@ -10,6 +10,7 @@ import {
   isMetalUnit,
   normalizeAnchorMonth,
   normalizeBudgetCadence,
+  normalizeRepeatCycle,
   normalizeAsxSymbol,
   normalizeCryptoSymbol,
   type FinanceAccount,
@@ -17,6 +18,7 @@ import {
   type FinanceBudgetCarry,
   type FinanceBudgetCarryEvent,
   type FinanceBudgetLine,
+  type FinanceBudgetMerchantRule,
   type FinanceBudgetTxn,
   type FinanceCollectible,
   type FinanceCryptoHolding,
@@ -29,6 +31,7 @@ type AccountRow = Database['public']['Tables']['finance_accounts']['Row'];
 type BudgetRow = Database['public']['Tables']['finance_budgets']['Row'];
 type LineRow = Database['public']['Tables']['finance_budget_lines']['Row'];
 type TxnRow = Database['public']['Tables']['finance_budget_txns']['Row'];
+type MerchantRuleRow = Database['public']['Tables']['finance_budget_merchant_rules']['Row'];
 type CarryRow = Database['public']['Tables']['finance_budget_carry']['Row'];
 type CarryEventRow = Database['public']['Tables']['finance_budget_carry_events']['Row'];
 type PortfolioRow = Database['public']['Tables']['finance_share_portfolios']['Row'];
@@ -64,6 +67,12 @@ export function budgetFromRow(row: BudgetRow): FinanceBudget {
     householdId: row.household_id,
     notes: row.notes,
     setupCompletedAt: row.setup_completed_at,
+    trackingStartDate: row.tracking_start_date ?? null,
+    setupStep: row.setup_step ?? null,
+    setupState:
+      row.setup_state && typeof row.setup_state === 'object' && !Array.isArray(row.setup_state)
+        ? (row.setup_state as Record<string, unknown>)
+        : {},
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -85,6 +94,21 @@ export function lineFromRow(row: LineRow): FinanceBudgetLine {
     autoApply: Boolean(row.auto_apply),
     autoAppliedMonth: row.auto_applied_month,
     captureSurplus: Boolean(row.capture_surplus),
+    repeatCycle: normalizeRepeatCycle(row.repeat_cycle),
+    repeatAnchorDate: row.repeat_anchor_date ?? null,
+    amountVaries: Boolean(row.amount_varies),
+    isBill: Boolean(row.is_bill),
+  };
+}
+
+export function merchantRuleFromRow(row: MerchantRuleRow): FinanceBudgetMerchantRule {
+  return {
+    id: row.id,
+    householdId: row.household_id,
+    budgetId: row.budget_id,
+    merchantKey: row.merchant_key,
+    action: row.action === 'ignore' ? 'ignore' : 'assign',
+    lineId: row.line_id,
   };
 }
 

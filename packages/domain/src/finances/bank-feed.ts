@@ -80,6 +80,39 @@ export function bankFeedSyncFrom(input: {
   return from < floor ? floor : from;
 }
 
+/** Most months of history setup may learn from. */
+export const BANK_FEED_HISTORY_MAX_MONTHS = 12;
+
+/** Validate setup's "how far back" choice. Returns an error message or null. */
+export function bankFeedHistoryMonthsError(months: unknown): string | null {
+  const n = typeof months === 'number' ? months : Number(months);
+  if (!Number.isInteger(n) || n < 1 || n > BANK_FEED_HISTORY_MAX_MONTHS) {
+    return `Pick between 1 and ${BANK_FEED_HISTORY_MAX_MONTHS} months`;
+  }
+  return null;
+}
+
+/** Setup's learning window: from the 1st of the month `months` back, up to today. */
+export function bankFeedHistoryRange(months: number, now: Date = new Date()): { from: string; to: string } {
+  return {
+    from: isoDayUtc(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - months, 1))),
+    to: isoDayUtc(now),
+  };
+}
+
+/**
+ * Where real budget tracking starts for a feed: its chosen start date (or the legacy
+ * default). Transactions before it are history: learned from, never in the inbox.
+ */
+export function bankFeedTrackingFloor(syncStartDate: string | null, now: Date = new Date()): string {
+  return syncStartDate ?? defaultBankFeedStartDate(now);
+}
+
+/** Status for a row pulled while learning: inbox from the tracking start, history before it. */
+export function bankFeedLearnStatus(txnDate: string, trackingFloor: string): 'new' | 'history' {
+  return txnDate < trackingFloor ? 'history' : 'new';
+}
+
 export function formatBankFeedDate(iso: string): string {
   const date = new Date(`${iso}T00:00:00Z`);
   return date.toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
@@ -96,7 +129,8 @@ export type BankFeedAccount = {
   enabled: boolean;
 };
 
-export type BankFeedTxnStatus = 'new' | 'imported' | 'dismissed';
+/** 'history' = pulled only to learn from during setup; never in the inbox or the budget. */
+export type BankFeedTxnStatus = 'new' | 'imported' | 'dismissed' | 'history';
 
 export type BankFeedTxn = {
   id: string;

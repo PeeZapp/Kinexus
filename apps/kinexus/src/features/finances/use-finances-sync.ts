@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Crypto from 'expo-crypto';
 import { useCallback, useEffect, useRef } from 'react';
 
-import type { Database } from '@kinexus/db';
+import type { Database, Json } from '@kinexus/db';
 import {
   formatHolderId,
   holderIdKind,
@@ -50,6 +50,8 @@ import {
   type CollectibleSource,
   type MetalKind,
   type MetalUnit,
+  type MerchantRuleDraft,
+  type RepeatCycle,
   type ShareImportResult,
 } from '@kinexus/domain';
 
@@ -150,6 +152,18 @@ export type BudgetLineDraft = {
   parentId?: string | null;
   autoApply?: boolean;
   captureSurplus?: boolean;
+  /** Pay/bill cycle (weekly, fortnightly…). Undefined = leave as is; null = clear. */
+  repeatCycle?: RepeatCycle | null;
+  repeatAnchorDate?: string | null;
+  /** Bill amount changes each time (power, water): never post the planned amount. */
+  amountVaries?: boolean;
+  isBill?: boolean;
+};
+
+export type GuidedSetupResult = {
+  drafts: BudgetLineDraft[];
+  rules: readonly MerchantRuleDraft[];
+  trackingStartDate: string;
 };
 
 function cadenceColumns(draft: Pick<BudgetLineDraft, 'cadence' | 'anchorMonth'>): {
@@ -398,6 +412,24 @@ export function useFinancesSync() {
       return (data ?? []).map(carryEventFromRow);
     },
   });
+
+  // A live bank feed brings in real charges, so direct debits never post the planned amount.
+  const bankFeedActiveQuery = useQuery({
+    queryKey: householdId ? ['finances', 'bank-feed-active', householdId] : ['finances', 'bank-feed-active', 'none'],
+    enabled: ready,
+    queryFn: async () => {
+      if (!supabase || !householdId) return false;
+      const { data, error } = await supabase
+        .from('finance_bank_feeds')
+        .select('id')
+        .eq('household_id', householdId)
+        .eq('status', 'active')
+        .limit(1);
+      throwIfError(error);
+      return (data ?? []).length > 0;
+    },
+  });
+  const bankFeedActive = bankFeedActiveQuery.data ?? false;
 
   const portfoliosQuery = useQuery({
     queryKey: householdId ? portfoliosKey(householdId) : ['finances', 'portfolios', 'none'],
@@ -727,6 +759,15 @@ export function useFinancesSync() {
             parentId: draft.parentId ?? null,
             autoApply: Boolean(draft.autoApply),
             captureSurplus: Boolean(draft.captureSurplus) && draft.kind === 'expense' && !draft.parentId,
+            repeat:
+              draft.repeatCycle === undefined
+                ? undefined
+                : {
+                    repeat_cycle: draft.repeatCycle && draft.repeatAnchorDate ? draft.repeatCycle : null,
+                    repeat_anchor_date: draft.repeatCycle && draft.repeatAnchorDate ? draft.repeatAnchorDate : null,
+                  },
+            amountVaries: draft.amountVaries,
+            isBill: draft.isBill,
           };
         })
         .filter((draft) => draft.name);
@@ -765,7 +806,15 @@ export function useFinancesSync() {
         currentCapture.captureSurplus = false;
       }
       const used = new Set<string>();
-      for (const draft of prepared) {
+      // Draft id -> saved line id (a draft can match an existing line by name).
+      const resolved = new Map<string, string>();
+      for (const raw of prepared) {
+        const draft = { ...raw, parentId: raw.parentId ? resolved.get(raw.parentId) ?? raw.parentId : null };
+        const extra = {
+          ...(draft.repeat ?? {}),
+          ...(draft.amountVaries === undefined ? {} : { amount_varies: draft.amountVaries }),
+          ...(draft.isBill === undefined ? {} : { is_bill: draft.isBill }),
+        };
         const match =
           (draft.id ? existing.find((line) => line.id === draft.id && !used.has(line.id)) : undefined) ??
           existing.find(
@@ -777,7 +826,9 @@ export function useFinancesSync() {
           );
         if (match) {
           used.add(match.id);
+          if (draft.id) resolved.set(draft.id, match.id);
           if (
+            Object.keys(extra).length > 0 ||
             match.kind !== draft.kind ||
             match.name !== draft.name ||
             match.planned !== draft.planned ||
@@ -800,6 +851,7 @@ export function useFinancesSync() {
                 auto_apply: draft.autoApply,
                 capture_surplus: draft.captureSurplus,
                 position: draft.position,
+                ...extra,
               })
               .eq('id', match.id);
             throwIfError(error);
@@ -830,8 +882,10 @@ export function useFinancesSync() {
           parent_id: draft.parentId,
           auto_apply: draft.autoApply,
           capture_surplus: draft.captureSurplus,
+          ...extra,
         });
         throwIfError(error);
+        if (draft.id) resolved.set(draft.id, id);
         existing.push(
           asLine({
             id,
@@ -863,6 +917,120 @@ export function useFinancesSync() {
       await queryClient.invalidateQueries({ queryKey: txnsKey(householdId) });
     },
     [budgetQuery.data, householdId, linesQuery.data, markBudgetSet, queryClient],
+  );
+
+  /**
+   * Edit budget saves: every changed or new line in one upsert (parents first), then
+   * removals one by one so their spending moves to "Other".
+   */
+  const saveLineEdits = useCallback(
+    async (input: { upserts: readonly FinanceBudgetLine[]; deletes: readonly string[] }) => {
+      if (!householdId || !supabase || !budgetQuery.data) throw new Error('Not ready');
+      const budgetId = budgetQuery.data.id;
+      const rows = [...input.upserts]
+        .sort((a, b) => Number(Boolean(a.parentId)) - Number(Boolean(b.parentId)))
+        .map((line) => ({
+          id: line.id,
+          household_id: householdId,
+          budget_id: budgetId,
+          kind: line.kind,
+          name: line.name.trim() || 'Untitled',
+          planned: Math.max(0, money2(line.planned)),
+          spent: line.spent ?? 0,
+          position: line.position,
+          cadence: line.cadence,
+          anchor_month: line.cadence === 'monthly' ? 1 : normalizeAnchorMonth(line.anchorMonth),
+          parent_id: line.parentId,
+          auto_apply: line.captureSurplus ? false : line.autoApply,
+          auto_applied_month: line.autoAppliedMonth,
+          capture_surplus: line.captureSurplus,
+          repeat_cycle: line.repeatCycle && line.repeatAnchorDate ? line.repeatCycle : null,
+          repeat_anchor_date: line.repeatCycle && line.repeatAnchorDate ? line.repeatAnchorDate : null,
+          amount_varies: Boolean(line.amountVaries),
+          is_bill: Boolean(line.isBill),
+        }));
+      if (rows.length > 0) {
+        const { error } = await supabase.from('finance_budget_lines').upsert(rows, { onConflict: 'id' });
+        throwIfError(error);
+      }
+      await queryClient.invalidateQueries({ queryKey: linesKey(householdId) });
+      for (const id of input.deletes) await deleteLine(id);
+    },
+    [budgetQuery.data, deleteLine, householdId, queryClient],
+  );
+
+  /** Shop rules: change where a shop goes, ignore it, or forget it. */
+  const saveMerchantRules = useCallback(
+    async (input: { upserts: readonly MerchantRuleDraft[]; deletes: readonly string[] }) => {
+      if (!householdId || !supabase || !budgetQuery.data) throw new Error('Not ready');
+      const budgetId = budgetQuery.data.id;
+      if (input.upserts.length > 0) {
+        const { error } = await supabase.from('finance_budget_merchant_rules').upsert(
+          input.upserts.map((rule) => ({
+            household_id: householdId,
+            budget_id: budgetId,
+            merchant_key: rule.merchantKey,
+            action: rule.action,
+            line_id: rule.action === 'assign' ? rule.lineId : null,
+          })),
+          { onConflict: 'budget_id,merchant_key' },
+        );
+        throwIfError(error);
+      }
+      if (input.deletes.length > 0) {
+        const { error } = await supabase
+          .from('finance_budget_merchant_rules')
+          .delete()
+          .eq('budget_id', budgetId)
+          .in('merchant_key', input.deletes as string[]);
+        throwIfError(error);
+      }
+    },
+    [budgetQuery.data, householdId],
+  );
+
+  /** Remember where the setup wizard is, so it survives the bank redirect or closing. */
+  const saveSetupProgress = useCallback(
+    async (step: string | null, state: Json) => {
+      if (!supabase || !budgetQuery.data) return;
+      const { error } = await supabase
+        .from('finance_budgets')
+        .update({ setup_step: step, setup_state: state })
+        .eq('id', budgetQuery.data.id);
+      throwIfError(error);
+    },
+    [budgetQuery.data],
+  );
+
+  /** Saves the wizard's categories, amounts and bills, then its shop rules. */
+  const completeGuidedSetup = useCallback(
+    async (result: GuidedSetupResult) => {
+      if (!householdId || !supabase || !budgetQuery.data) throw new Error('Not ready');
+      const budgetId = budgetQuery.data.id;
+      await saveBudgetPlan(result.drafts);
+      const rules = new Map<string, MerchantRuleDraft>();
+      for (const rule of result.rules) if (!rules.has(rule.merchantKey)) rules.set(rule.merchantKey, rule);
+      const rows = [...rules.values()].map((rule) => ({
+        household_id: householdId,
+        budget_id: budgetId,
+        merchant_key: rule.merchantKey,
+        action: rule.action,
+        line_id: rule.action === 'assign' ? rule.lineId : null,
+      }));
+      for (let i = 0; i < rows.length; i += TXN_CHUNK) {
+        const { error } = await supabase
+          .from('finance_budget_merchant_rules')
+          .upsert(rows.slice(i, i + TXN_CHUNK), { onConflict: 'budget_id,merchant_key' });
+        throwIfError(error);
+      }
+      const { error } = await supabase
+        .from('finance_budgets')
+        .update({ tracking_start_date: result.trackingStartDate, setup_step: null, setup_state: {} })
+        .eq('id', budgetId);
+      throwIfError(error);
+      await queryClient.invalidateQueries({ queryKey: budgetKey(householdId) });
+    },
+    [budgetQuery.data, householdId, queryClient, saveBudgetPlan],
   );
 
   const createTxn = useCallback(
@@ -1791,7 +1959,7 @@ export function useFinancesSync() {
       if (!canManageFinances(role)) return;
       const lines = linesQuery.data ?? [];
       const txns = txnsQuery.data ?? [];
-      const drafts = missingAutoApplyTxns(lines, txns, monthStart);
+      const drafts = missingAutoApplyTxns(lines, txns, monthStart, new Date(), { bankFeedActive });
       if (drafts.length === 0) return;
       for (const draft of drafts) {
         const line = lines.find((item) => item.id === draft.lineId);
@@ -1820,7 +1988,7 @@ export function useFinancesSync() {
       await queryClient.invalidateQueries({ queryKey: linesKey(householdId) });
       await queryClient.invalidateQueries({ queryKey: txnsKey(householdId) });
     },
-    [budgetQuery.data, householdId, linesQuery.data, queryClient, role, txnsQuery.data],
+    [bankFeedActive, budgetQuery.data, householdId, linesQuery.data, queryClient, role, txnsQuery.data],
   );
 
   const applySurplusCapture = useCallback(
@@ -1925,7 +2093,7 @@ export function useFinancesSync() {
     const lines = linesQuery.data;
     const txns = txnsQuery.data;
     if (!isBudgetSet(lines, txns, budgetQuery.data.setupCompletedAt)) return;
-    const needsDebit = missingAutoApplyTxns(lines, txns, monthStartIso()).length > 0;
+    const needsDebit = missingAutoApplyTxns(lines, txns, monthStartIso(), new Date(), { bankFeedActive }).length > 0;
     const needsSurplus = !surplusCaptureLine(lines) || surplusAllocateActions(lines, txns).length > 0;
     if (!needsDebit && !needsSurplus) return;
     autoApplyBusy.current = true;
@@ -1937,7 +2105,7 @@ export function useFinancesSync() {
       .finally(() => {
         autoApplyBusy.current = false;
       });
-  }, [applyAutoDebits, applySurplusCapture, budgetQuery.data, linesQuery.data, ready, role, txnsQuery.data]);
+  }, [applyAutoDebits, applySurplusCapture, bankFeedActive, budgetQuery.data, linesQuery.data, ready, role, txnsQuery.data]);
 
   return {
     currency,
@@ -1985,6 +2153,11 @@ export function useFinancesSync() {
     deleteLine,
     moveLine,
     saveBudgetPlan,
+    saveSetupProgress,
+    completeGuidedSetup,
+    saveLineEdits,
+    saveMerchantRules,
+    bankFeedActive,
     createTxn,
     createImportedTxns,
     deleteTxn,

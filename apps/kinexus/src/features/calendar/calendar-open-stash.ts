@@ -1,8 +1,8 @@
 export type CalendarOpenRequest = {
   day?: string;
-  /** When set with mode 'edit', calendar opens the edit sheet for this event. */
+  /** With mode 'edit' opens the edit sheet; with 'detail' opens the read-only detail sheet. */
   eventId?: string;
-  mode?: 'day' | 'edit';
+  mode?: 'day' | 'edit' | 'detail';
 };
 
 let pending: CalendarOpenRequest | null = null;

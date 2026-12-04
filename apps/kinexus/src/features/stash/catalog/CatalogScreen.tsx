@@ -24,6 +24,7 @@ import {
 
 import { ErrorText } from '@/src/features/household/ui';
 import { AddListSheet, AddProductSheet, ListSettingsSheet, ProductSheet } from '@/src/features/stash/sheets';
+import { paramString } from '@/src/features/alerts/alert-href';
 import { CatalogDesktop } from '@/src/features/stash/catalog/CatalogDesktop';
 import { CatalogMobile } from '@/src/features/stash/catalog/CatalogMobile';
 import type { WishlistListCardModel } from '@/src/features/stash/StashShared';
@@ -72,6 +73,7 @@ function toListCard(
     hasSale: aggregated.some((product) => product.isOnSale),
     subListCount: childLists(lists, list.id).length,
     shareLabel,
+    isPrivate: list.visibility === 'private',
   };
 }
 
@@ -85,9 +87,14 @@ export function CatalogScreen() {
   const canCreate = canCreateLists(role);
   const canManage = canCreate;
   const router = useRouter();
-  const params = useLocalSearchParams<{ shareUrl?: string | string[]; listId?: string | string[] }>();
+  const params = useLocalSearchParams<{
+    shareUrl?: string | string[];
+    listId?: string | string[];
+    productId?: string | string[];
+  }>();
   const shareUrl = typeof params.shareUrl === 'string' ? params.shareUrl : params.shareUrl?.[0] ?? null;
   const shareListId = typeof params.listId === 'string' ? params.listId : params.listId?.[0] ?? null;
+  const deepProductId = paramString(params.productId);
   const shareHandled = useRef(false);
   const [query, setQuery] = useState('');
   const [selectedListId, setSelectedListId] = useState<string | null>(null);
@@ -128,6 +135,23 @@ export function CatalogScreen() {
     setAddProduct(true);
     router.replace('/lists/wishlists' as Href);
   }, [lists, router, shareListId, shareUrl]);
+
+  // Deep link (e.g. from an alert): ?listId=…&productId=… opens that list and product.
+  const deepHandled = useRef<string | null>(null);
+  useEffect(() => {
+    if (shareUrl || (!shareListId && !deepProductId)) return;
+    const key = `${shareListId}|${deepProductId}`;
+    if (deepHandled.current === key) return;
+    const listHit = shareListId ? lists.some((list) => list.id === shareListId) : true;
+    const productHit = deepProductId ? stash.products.some((item) => item.id === deepProductId) : true;
+    // Wait for real data: queries are disabled (not "loading") until the household is ready.
+    if (!(listHit && productHit) && !stash.settled) return;
+    deepHandled.current = key;
+    if (shareListId && listHit) setSelectedListId(shareListId);
+    if (deepProductId && productHit) setProductId(deepProductId);
+    // setParams keeps this screen mounted; replace() would remount it and drop the state set above.
+    router.setParams({ listId: undefined, productId: undefined });
+  }, [deepProductId, lists, router, shareListId, shareUrl, stash.settled, stash.products]);
 
   const selectedList = lists.find((list) => list.id === selectedListId) ?? null;
   const parentList = selectedList?.parentListId

@@ -7,6 +7,7 @@ export type {
   FinanceBudgetLine,
   FinanceBudgetLineCadence,
   FinanceBudgetLineKind,
+  FinanceBudgetMerchantRule,
   FinanceBudgetTotals,
   FinanceBudgetTxn,
   FinanceBudgetTxnSource,
@@ -31,9 +32,58 @@ export type {
   FinanceShareHolding,
   FinanceSharePortfolio,
   FinanceShareQuote,
+  RepeatCycle,
 } from './types';
 
-export { ASSET_KINDS, LIABILITY_KINDS, BUDGET_CADENCES, BUDGET_TXN_SOURCES, METAL_KINDS, METAL_UNITS } from './types';
+export { ASSET_KINDS, LIABILITY_KINDS, BUDGET_CADENCES, BUDGET_TXN_SOURCES, METAL_KINDS, METAL_UNITS, REPEAT_CYCLES } from './types';
+
+export {
+  REPEAT_CYCLE_LABELS,
+  isRepeatCycle,
+  nextRepeatDate,
+  normalizeRepeatCycle,
+  repeatCountInMonth,
+  repeatCycleLabel,
+  repeatDatesInMonth,
+  repeatMonthlyAverage,
+  repeatsPerYear,
+} from './repeat-cycle';
+
+export {
+  AUTO_SORT_CONFIDENCE,
+  SETUP_HOUSING,
+  SETUP_SPEND_TAGS,
+  detectRecurring,
+  findTransferPairs,
+  groupByShop,
+  historyMonths,
+  looksLikeTransferText,
+  merchantRuleDraft,
+  merchantRuleFor,
+  roundBudgetAmount,
+  shopGroupId,
+  sortShops,
+  sortedPercent,
+  standardCategories,
+  suggestCategory,
+  suggestedLineAmounts,
+  txnMerchantKey,
+} from './budget-setup';
+export type {
+  BudgetSetupAnswers,
+  CategorySuggestion,
+  HistoryTxn,
+  LineAmountSuggestion,
+  MerchantRuleDraft,
+  MerchantRuleOutcome,
+  RecurringCharge,
+  SetupHousing,
+  SetupSpendTag,
+  ShopGroup,
+  ShopSort,
+  ShopSortStatus,
+  StandardCategory,
+} from './budget-setup';
 
 export {
   accountClass,
@@ -127,6 +177,11 @@ export {
   BANK_FEED_STATUSES,
   BANK_FEED_MAX_RANGE_DAYS,
   BANK_FEED_MAX_YEARS_BACK,
+  BANK_FEED_HISTORY_MAX_MONTHS,
+  bankFeedHistoryMonthsError,
+  bankFeedHistoryRange,
+  bankFeedLearnStatus,
+  bankFeedTrackingFloor,
   bankFeedRangeError,
   bankFeedStartDateError,
   bankFeedSyncFrom,
@@ -190,6 +245,9 @@ export {
   budgetTxnSource,
   isAutoApplyTxn,
   missingAutoApplyTxns,
+  dueDirectDebits,
+  lineMonthlyAverage,
+  lineRepeat,
   defaultTxnDateForMonth,
   isBudgetCadence,
   normalizeAnchorMonth,
@@ -220,7 +278,7 @@ export {
   txnsForMerchant,
   txnsInMonth,
 } from './budget';
-export type { BudgetLineMerchant, BudgetMonthSummary, BudgetMonthView, BudgetLineGroup, BudgetLinePosition, AutoApplyDraft, SurplusAllocateAction, DefaultBudgetSeed, SpendStatus } from './budget';
+export type { BudgetLineMerchant, BudgetMonthSummary, BudgetMonthView, BudgetLineGroup, BudgetLinePosition, AutoApplyDraft, AutoApplyOptions, DueBillStatus, SurplusAllocateAction, DefaultBudgetSeed, SpendStatus } from './budget';
 export {
   applyQuotes,
   formatHolderId,

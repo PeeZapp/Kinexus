@@ -12,6 +12,7 @@ import {
   WishlistListCard,
   type WishlistListCardModel,
 } from '@/src/features/stash/StashShared';
+import { PrivateSplit } from '@/src/features/shell/PrivateSection';
 import { EmptyState } from '@/src/features/shell/states';
 import { colors, radius, space } from '@/src/features/shell/theme';
 
@@ -111,18 +112,23 @@ export function CatalogDesktop(props: CatalogLayoutProps) {
         {props.listCards.length === 0 ? (
           <EmptyState title="No wishlists yet" body={props.emptyLists} />
         ) : (
-          <View style={styles.listGrid}>
-            {props.listCards.map((list) => (
-              <WishlistListCard
-                key={list.id}
-                list={list}
-                currency={props.currency}
-                wide
-                onPress={() => props.onOpenList(list.id)}
-                onSettings={props.onRenameList ? () => props.onRenameList?.(list.id) : undefined}
-              />
-            ))}
-          </View>
+          <PrivateSplit
+            items={props.listCards}
+            render={(cards) => (
+              <View style={styles.listGrid}>
+                {cards.map((list) => (
+                  <WishlistListCard
+                    key={list.id}
+                    list={list}
+                    currency={props.currency}
+                    wide
+                    onPress={() => props.onOpenList(list.id)}
+                    onSettings={props.onRenameList ? () => props.onRenameList?.(list.id) : undefined}
+                  />
+                ))}
+              </View>
+            )}
+          />
         )}
       </StashChrome>
     );

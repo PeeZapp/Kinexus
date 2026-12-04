@@ -34,11 +34,24 @@ export type FinanceBudgetLineKind = 'income' | 'expense';
 export const BUDGET_CADENCES = ['monthly', 'bimonthly', 'quarterly', 'half_yearly', 'yearly'] as const;
 export type FinanceBudgetLineCadence = (typeof BUDGET_CADENCES)[number];
 
+/**
+ * How often a line repeats by date rather than by calendar month: pay cycles for income,
+ * and weekly/fortnightly bills. When set, `planned` is the amount each time.
+ */
+export const REPEAT_CYCLES = ['weekly', 'fortnightly', 'four_weekly', 'semi_monthly', 'monthly'] as const;
+export type RepeatCycle = (typeof REPEAT_CYCLES)[number];
+
 export type FinanceBudget = {
   id: string;
   householdId: string;
   notes: string | null;
   setupCompletedAt: string | null;
+  /** First day real budget tracking counts from. History before it is only for learning. */
+  trackingStartDate?: string | null;
+  /** Guided-setup screen to resume on; null when setup isn't in progress. */
+  setupStep?: string | null;
+  /** Guided-setup answers saved between sessions. */
+  setupState?: Record<string, unknown>;
   createdAt: string;
   updatedAt: string;
 };
@@ -58,6 +71,23 @@ export type FinanceBudgetLine = {
   autoApply: boolean;
   autoAppliedMonth: string | null;
   captureSurplus: boolean;
+  /** Date-based repeat (pay cycle / weekly bill). Null = the calendar `cadence` applies. */
+  repeatCycle?: RepeatCycle | null;
+  /** A known date it happens on (e.g. next payday); other dates step from it. */
+  repeatAnchorDate?: string | null;
+  /** Direct debit whose amount changes each time (power, water): never auto-posted at the planned amount. */
+  amountVaries?: boolean;
+  /** A regular bill (listed under Edit budget › Bills), paid by direct debit or by hand. */
+  isBill?: boolean;
+};
+
+export type FinanceBudgetMerchantRule = {
+  id: string;
+  householdId: string;
+  budgetId: string;
+  merchantKey: string;
+  action: 'assign' | 'ignore';
+  lineId: string | null;
 };
 
 export const BUDGET_TXN_SOURCES = ['manual', 'import', 'auto'] as const;

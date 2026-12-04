@@ -699,7 +699,6 @@ function readyToScrape(raw: string): boolean {
 export function AddLinkSheet({
   visible,
   collections,
-  people = [],
   defaultCollectionId,
   initialUrl,
   onClose,
@@ -710,7 +709,6 @@ export function AddLinkSheet({
 }: {
   visible: boolean;
   collections: SavedLinkCollection[];
-  people?: HouseholdPerson[];
   defaultCollectionId: string | null;
   initialUrl?: string | null;
   onClose: () => void;
@@ -723,7 +721,6 @@ export function AddLinkSheet({
   const [title, setTitle] = useState('');
   const [notes, setNotes] = useState('');
   const [collectionId, setCollectionId] = useState<string | null>(defaultCollectionId);
-  const [share, setShare] = useState<ListShareDraft>({ visibility: 'household', personIds: [] });
   const [draft, setDraft] = useState<Partial<LinkDraft>>({});
   const [scrapedForUrl, setScrapedForUrl] = useState<string | null>(null);
   const [scrapeBusy, setScrapeBusy] = useState(false);
@@ -743,7 +740,6 @@ export function AddLinkSheet({
     setTitle('');
     setNotes('');
     setCollectionId(defaultCollectionId);
-    setShare({ visibility: 'household', personIds: [] });
     setDraft({});
     setScrapedForUrl(null);
     setLocalError(null);
@@ -807,7 +803,6 @@ export function AddLinkSheet({
       linkType: next.linkType,
       notes,
       collectionId,
-      share,
     });
   }
 
@@ -864,9 +859,8 @@ export function AddLinkSheet({
             ))}
           </View>
         ) : null}
-        <SharePicker share={share} onChange={setShare} people={people} />
         {localError || error ? <Text style={styles.error}>{localError ?? error}</Text> : null}
-        <Btn label="Save link" onPress={() => void submit()} busy={busy || scrapeBusy} disabled={!url.trim() || (share.visibility === 'people' && share.personIds.length === 0)} />
+        <Btn label="Save link" onPress={() => void submit()} busy={busy || scrapeBusy} disabled={!url.trim()} />
       </View>
     </Sheet>
   );
@@ -875,7 +869,6 @@ export function AddLinkSheet({
 export function LinkSheet({
   link,
   collections,
-  people = [],
   canEdit = true,
   onClose,
   onSave,
@@ -885,10 +878,9 @@ export function LinkSheet({
 }: {
   link: SavedLink | null;
   collections: SavedLinkCollection[];
-  people?: HouseholdPerson[];
   canEdit?: boolean;
   onClose: () => void;
-  onSave: (patch: { title?: string; notes?: string | null; status?: SavedLink['status']; linkType?: SavedLink['linkType']; collectionIds?: string[]; share?: ListShareDraft }) => Promise<void>;
+  onSave: (patch: { title?: string; notes?: string | null; status?: SavedLink['status']; linkType?: SavedLink['linkType']; collectionIds?: string[] }) => Promise<void>;
   onDelete: () => Promise<void>;
   busy?: boolean;
   error?: string | null;
@@ -896,14 +888,12 @@ export function LinkSheet({
   const [title, setTitle] = useState('');
   const [notes, setNotes] = useState('');
   const [collectionIds, setCollectionIds] = useState<string[]>([]);
-  const [share, setShare] = useState<ListShareDraft>({ visibility: 'household', personIds: [] });
 
   useEffect(() => {
     if (!link) return;
     setTitle(link.title);
     setNotes(link.notes ?? '');
     setCollectionIds(link.collectionIds);
-    setShare({ visibility: link.visibility, personIds: link.personIds });
   }, [link]);
 
   return (
@@ -950,9 +940,8 @@ export function LinkSheet({
               </View>
             </>
           ) : null}
-          {canEdit ? <SharePicker share={share} onChange={setShare} people={people} /> : null}
           {error ? <Text style={styles.error}>{error}</Text> : null}
-          {canEdit ? <Btn label="Save" onPress={() => void onSave({ title, notes, share })} busy={busy} /> : null}
+          {canEdit ? <Btn label="Save" onPress={() => void onSave({ title, notes })} busy={busy} /> : null}
           <Btn label="Open link" variant="secondary" onPress={() => openUrl(link.url)} />
           <Btn
             label="Read archived"

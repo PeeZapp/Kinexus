@@ -14,6 +14,7 @@ import type {
 
 import type { WatchlistPersonHit, WatchlistSearchHitWithRole } from '@/src/features/stash/watchlist-api';
 
+import { PrivateSplit } from '@/src/features/shell/PrivateSection';
 import { EmptyState } from '@/src/features/shell/states';
 import { colors, space } from '@/src/features/shell/theme';
 import { ListBackLink, PrimaryActions, StashChrome } from '@/src/features/stash/StashShared';
@@ -179,21 +180,26 @@ export function WatchlistDesktop(props: WatchlistLayoutProps) {
         {props.listCards.length === 0 ? (
           <EmptyState title="No watchlists yet" body={props.emptyLists} />
         ) : (
-          <View style={styles.listGrid}>
-            {props.listCards.map((list) => (
-              <WatchlistListCard
-                key={list.id}
-                list={list}
-                wide
-                onPress={() => props.onOpenList(list.id)}
-                onSettings={
-                  props.onSettings && props.canManageList(list.id)
-                    ? () => props.onSettings?.(list.id)
-                    : undefined
-                }
-              />
-            ))}
-          </View>
+          <PrivateSplit
+            items={props.listCards}
+            render={(cards) => (
+              <View style={styles.listGrid}>
+                {cards.map((list) => (
+                  <WatchlistListCard
+                    key={list.id}
+                    list={list}
+                    wide
+                    onPress={() => props.onOpenList(list.id)}
+                    onSettings={
+                      props.onSettings && props.canManageList(list.id)
+                        ? () => props.onSettings?.(list.id)
+                        : undefined
+                    }
+                  />
+                ))}
+              </View>
+            )}
+          />
         )}
         <CuratedListSection
           query={props.curatedQuery}

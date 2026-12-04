@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
@@ -28,6 +28,7 @@ import {
   takeCalendarOpen,
   type CalendarOpenRequest,
 } from '@/src/features/calendar/calendar-open-stash';
+import { paramString } from '@/src/features/alerts/alert-href';
 import { EVENT_COLOR, EVENT_COLOR_SOFT, MARKER_COLOR, MARKER_COLOR_SOFT } from '@/src/features/calendar/colors';
 import { EventDetailSheet } from '@/src/features/calendar/EventDetailSheet';
 import { EventSheet } from '@/src/features/calendar/EventSheet';
@@ -56,6 +57,10 @@ export function CalendarScreen() {
   const { mode } = useExperienceMode();
   const desktop = mode === 'desktop';
   const queryClient = useQueryClient();
+  const router = useRouter();
+  const params = useLocalSearchParams<{ eventId?: string | string[]; day?: string | string[] }>();
+  const deepEventId = paramString(params.eventId);
+  const deepDay = paramString(params.day);
 
   const today = todayIso();
   const [selected, setSelected] = useState(today);
@@ -145,18 +150,42 @@ export function CalendarScreen() {
     }, []),
   );
 
+  // Deep link (e.g. from an alert): /calendar?eventId=…&day=YYYY-MM-DD opens that event's detail.
+  useEffect(() => {
+    if (!deepEventId) return;
+    const day = deepDay && ISO_DAY.test(deepDay) ? deepDay : undefined;
+    if (day) {
+      setSelected(day);
+      setMonthCursor(day);
+    }
+    setPendingOpen({ day, eventId: deepEventId, mode: 'detail' });
+    // setParams keeps this screen mounted; replace() would remount it and drop pendingOpen.
+    router.setParams({ eventId: undefined, day: undefined });
+  }, [deepEventId, deepDay, router]);
+
   useEffect(() => {
     if (!pendingOpen) return;
 
     const targetDay = pendingOpen.day;
     if (targetDay && ISO_DAY.test(targetDay) && selected !== targetDay) return;
 
-    if (pendingOpen.mode !== 'edit' || !pendingOpen.eventId) {
+    if ((pendingOpen.mode !== 'edit' && pendingOpen.mode !== 'detail') || !pendingOpen.eventId) {
       setPendingOpen(null);
       return;
     }
 
     if (query.isLoading || query.isFetching) return;
+
+    if (pendingOpen.mode === 'detail') {
+      // Query is disabled (not "loading") until the household is ready — wait for a real fetch.
+      if (!query.isFetched) return;
+      const hit =
+        dayEvents.find((item) => item.id === pendingOpen.eventId) ??
+        masters.find((item) => item.id === pendingOpen.eventId);
+      if (hit) setDetail(hit);
+      setPendingOpen(null);
+      return;
+    }
 
     const master = masters.find((item) => item.id === pendingOpen.eventId);
     if (master && master.source !== 'google') {
@@ -165,7 +194,7 @@ export function CalendarScreen() {
       setDraft(draftFromEvent(master));
     }
     setPendingOpen(null);
-  }, [pendingOpen, selected, masters, query.isLoading, query.isFetching]);
+  }, [pendingOpen, selected, masters, dayEvents, query.isLoading, query.isFetching]);
 
   const closeSheet = () => {
     setDraft(null);

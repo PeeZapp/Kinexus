@@ -8,6 +8,7 @@ import {
   type FinanceBudgetTxn,
   type FinanceBudgetTxnSource,
 } from './types';
+import { normalizeRepeatCycle, repeatCountInMonth, repeatMonthlyAverage } from './repeat-cycle';
 
 export { BUDGET_CADENCES };
 export type { FinanceBudgetLineCadence };
@@ -175,13 +176,35 @@ export function periodicalLines(lines: readonly FinanceBudgetLine[]): FinanceBud
     .sort((a, b) => a.kind.localeCompare(b.kind) || a.position - b.position || a.name.localeCompare(b.name));
 }
 
+type PlannedLine = Pick<FinanceBudgetLine, 'planned' | 'cadence' | 'anchorMonth'> &
+  Partial<Pick<FinanceBudgetLine, 'repeatCycle' | 'repeatAnchorDate'>>;
+
+/** The line's date-based repeat, when it has a usable one. */
+export function lineRepeat(line: Partial<Pick<FinanceBudgetLine, 'repeatCycle' | 'repeatAnchorDate'>>) {
+  const cycle = normalizeRepeatCycle(line.repeatCycle);
+  return cycle && line.repeatAnchorDate ? { cycle, anchorDate: line.repeatAnchorDate } : null;
+}
+
+/** Typical amount per calendar month, for both calendar cadences and pay/bill cycles. */
+export function lineMonthlyAverage(line: PlannedLine): number {
+  const repeat = lineRepeat(line);
+  if (repeat) return repeatMonthlyAverage(line.planned, repeat.cycle);
+  return monthlyEquivalent(line.planned, line.cadence);
+}
+
 export function plannedForMonth(
-  line: Pick<FinanceBudgetLine, 'planned' | 'cadence' | 'anchorMonth'>,
+  line: PlannedLine,
   monthStart: string,
   view?: BudgetMonthView,
 ): number {
   const cadence = normalizeBudgetCadence(line.cadence);
   const planned = Math.max(0, line.planned);
+  const repeat = lineRepeat(line);
+  if (repeat) {
+    // Planned is the amount each time; a fortnightly pay lands 2 or 3 times a month.
+    if (view?.spreadPeriodical) return repeatMonthlyAverage(planned, repeat.cycle);
+    return roundMoney(planned * repeatCountInMonth(repeat.cycle, repeat.anchorDate, monthStart));
+  }
   if (view?.spreadPeriodical && cadence !== 'monthly') return monthlyEquivalent(planned, cadence);
   if (!cadenceHitsMonth(cadence, line.anchorMonth, monthNumber(monthStart))) return 0;
   return roundMoney(planned);
@@ -365,19 +388,34 @@ export type AutoApplyDraft = {
   merchantKey: string;
 };
 
+export type AutoApplyOptions = {
+  /**
+   * A live bank feed is connected: real charges arrive from the bank and are matched by
+   * shop rules, so nothing is posted at the planned amount.
+   */
+  bankFeedActive?: boolean;
+};
+
+/**
+ * Direct-debit spends to post at the planned amount. Only for fixed-amount debits with no
+ * bank feed: a varying debit (power, water) waits for the real amount instead.
+ */
 export function missingAutoApplyTxns(
   lines: readonly FinanceBudgetLine[],
   txns: readonly FinanceBudgetTxn[],
   monthStart: string,
   now: Date = new Date(),
+  options: AutoApplyOptions = {},
 ): AutoApplyDraft[] {
   if (monthStart > monthStartIso(now)) return [];
+  if (options.bankFeedActive) return [];
   const monthTxns = txnsInMonth(txns, monthStart);
   const parents = parentLineIds(lines);
   const drafts: AutoApplyDraft[] = [];
   for (const line of lines) {
     if (!line.autoApply) continue;
     if (line.captureSurplus) continue;
+    if (line.amountVaries) continue;
     if (parents.has(line.id)) continue;
     const planned = plannedForMonth(line, monthStart);
     if (planned <= 0) continue;
@@ -393,6 +431,43 @@ export function missingAutoApplyTxns(
     });
   }
   return drafts;
+}
+
+export type DueBillStatus = {
+  lineId: string;
+  /** The planned amount, shown as "≈ $x expected" until the real charge lands. */
+  expected: number;
+  paid: boolean;
+  /** No bank feed and the amount varies: ask the user for the real amount. */
+  needsAmount: boolean;
+};
+
+/**
+ * Direct debits due this month and whether each has been charged yet. Varying debits are
+ * never auto-posted, so they show as expected (bank feed) or ask for the amount (no feed).
+ */
+export function dueDirectDebits(
+  lines: readonly FinanceBudgetLine[],
+  txns: readonly FinanceBudgetTxn[],
+  monthStart: string,
+  options: AutoApplyOptions = {},
+): DueBillStatus[] {
+  const parents = parentLineIds(lines);
+  const monthTxns = txnsInMonth(txns, monthStart);
+  const out: DueBillStatus[] = [];
+  for (const line of lines) {
+    if (!line.autoApply || line.captureSurplus || parents.has(line.id)) continue;
+    const expected = plannedForMonth(line, monthStart);
+    if (expected <= 0) continue;
+    const paid = monthTxns.some((txn) => !txn.ignored && txn.lineId === line.id);
+    out.push({
+      lineId: line.id,
+      expected,
+      paid,
+      needsAmount: !paid && Boolean(line.amountVaries) && !options.bankFeedActive,
+    });
+  }
+  return out;
 }
 
 export function budgetTotals(lines: readonly FinanceBudgetLine[]): FinanceBudgetTotals {

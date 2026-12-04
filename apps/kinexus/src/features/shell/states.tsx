@@ -31,7 +31,7 @@ export function EmptyState({
     <View style={[styles.card, desktop && styles.cardDesktop]}>
       {kicker ? <Text style={styles.kicker}>{kicker}</Text> : null}
       <Text style={[styles.title, desktop && styles.titleDesktop]}>{title}</Text>
-      <Text style={styles.body}>{body}</Text>
+      {body ? <Text style={styles.body}>{body}</Text> : null}
       {children}
     </View>
   );

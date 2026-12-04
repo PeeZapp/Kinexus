@@ -5,6 +5,7 @@ import {
   canViewFinances,
   normalizeAnchorMonth,
   normalizeBudgetCadence,
+  normalizeRepeatCycle,
   type FinanceBudget,
   type FinanceBudgetCarry,
   type FinanceBudgetCarryEvent,
@@ -69,6 +70,8 @@ export function mapBudget(row: Record<string, unknown>): FinanceBudget {
     householdId: String(row.household_id),
     notes: typeof row.notes === 'string' ? row.notes : null,
     setupCompletedAt: typeof row.setup_completed_at === 'string' ? row.setup_completed_at : null,
+    trackingStartDate: typeof row.tracking_start_date === 'string' ? row.tracking_start_date : null,
+    setupStep: typeof row.setup_step === 'string' ? row.setup_step : null,
     createdAt: String(row.created_at ?? ''),
     updatedAt: String(row.updated_at ?? ''),
   };
@@ -90,6 +93,10 @@ export function mapLine(row: Record<string, unknown>): FinanceBudgetLine {
     autoApply: Boolean(row.auto_apply),
     autoAppliedMonth: typeof row.auto_applied_month === 'string' ? row.auto_applied_month : null,
     captureSurplus: Boolean(row.capture_surplus),
+    repeatCycle: normalizeRepeatCycle(row.repeat_cycle),
+    repeatAnchorDate: typeof row.repeat_anchor_date === 'string' ? row.repeat_anchor_date : null,
+    amountVaries: Boolean(row.amount_varies),
+    isBill: Boolean(row.is_bill),
   };
 }
 

@@ -1,4 +1,8 @@
 import {
+  bankFeedHistoryMonthsError,
+  bankFeedHistoryRange,
+  bankFeedLearnStatus,
+  bankFeedTrackingFloor,
   bankFeedRangeError,
   bankFeedStartDateError,
   bankFeedSyncFrom,
@@ -180,17 +184,28 @@ async function purgeRevoked(admin: SupabaseClient, feedId: string, detail: strin
 
 export type FeedSyncResult = { feedId: string; added: number; error?: string };
 
+export type SyncFeedOptions = {
+  /** Manual date-range pull; doesn't move the incremental sync position. */
+  range?: { from: string; to: string };
+  /**
+   * Setup's learning pull: rows before the feed's start date are stored as 'history'
+   * (learned from, never in the inbox or the budget); rows from the start date go to the inbox.
+   */
+  learn?: boolean;
+};
+
 /**
- * Pull transactions for a feed. Without `range` this is the normal incremental sync
- * (from the chosen start date / last sync). With `range` it's a manual date-range pull that
- * doesn't move the incremental sync position.
+ * Pull transactions for a feed. Without a range this is the normal incremental sync
+ * (from the chosen start date / last sync).
  */
 export async function syncFeed(
   admin: SupabaseClient,
   feed: FeedRow,
-  range?: { from: string; to: string },
+  options: SyncFeedOptions = {},
 ): Promise<FeedSyncResult> {
+  const { range, learn = false } = options;
   if (feed.status !== 'active') return { feedId: feed.id, added: 0, error: `Feed is ${feed.status}` };
+  const trackingFloor = bankFeedTrackingFloor(feed.sync_start_date);
   try {
     const accessToken = await accessTokenFor(admin, feed.id);
 
@@ -239,6 +254,7 @@ export async function syncFeed(
           description: txn.description,
           merchant_key: txn.merchantKey,
           amount: txn.amount,
+          status: learn ? bankFeedLearnStatus(txn.date, trackingFloor) : 'new',
         }));
       for (let i = 0; i < rows.length; i += UPSERT_CHUNK) {
         const { data, error } = await admin
@@ -249,6 +265,16 @@ export async function syncFeed(
         added += data?.length ?? 0;
       }
     }
+
+    // A history row on or after the start date (start date moved earlier, or learned before
+    // a sync reached it) is a real budget-period transaction: move it to the inbox.
+    const { error: promoteError } = await admin
+      .from('finance_bank_feed_txns')
+      .update({ status: 'new' })
+      .eq('feed_id', feed.id)
+      .eq('status', 'history')
+      .gte('txn_date', trackingFloor);
+    if (promoteError) throw promoteError;
 
     await updateFeed(
       admin,
@@ -526,12 +552,69 @@ export async function handleBankFeedPull(
   if (feeds.length === 0) return { status: 400, body: { error: 'Connect a bank first' } };
 
   const results: FeedSyncResult[] = [];
-  for (const feed of feeds) results.push(await syncFeed(admin, feed, { from, to }));
+  for (const feed of feeds) results.push(await syncFeed(admin, feed, { range: { from, to } }));
   const failed = results.filter((r) => r.error);
   if (failed.length === results.length) {
     return { status: 502, body: { error: `Couldn’t pull transactions (${failed[0]!.error})`, results } };
   }
   return { status: 200, body: { added: results.reduce((sum, r) => sum + r.added, 0), results } };
+}
+
+/**
+ * Budget setup's "How far back?": pulls the last N months from every active feed so setup
+ * can learn shops, bills and averages. Rows before each feed's start date are stored as
+ * history only; nothing is posted to the budget.
+ */
+export async function handleBankFeedHistory(
+  userId: string,
+  body: { householdId?: unknown; months?: unknown },
+): Promise<HandlerResult> {
+  const blocked = notReady();
+  if (blocked) return blocked;
+  const householdId = str(body.householdId);
+  if (!householdId) return { status: 400, body: { error: 'householdId is required' } };
+  const monthsError = bankFeedHistoryMonthsError(body.months);
+  if (monthsError) return { status: 400, body: { error: monthsError } };
+  const { from, to } = bankFeedHistoryRange(Number(body.months));
+
+  const admin = createServiceClient();
+  const role = await memberRole(admin, userId, householdId);
+  if (!canEnterBudgetAmounts(role)) return { status: 403, body: { error: 'You do not have access to this budget' } };
+
+  const { data, error } = await admin
+    .from('finance_bank_feeds')
+    .select('*')
+    .eq('household_id', householdId)
+    .eq('status', 'active');
+  if (error) throw error;
+  const feeds = (data as FeedRow[] | null) ?? [];
+  if (feeds.length === 0) return { status: 400, body: { error: 'Connect a bank first' } };
+
+  const results: FeedSyncResult[] = [];
+  for (const feed of feeds) results.push(await syncFeed(admin, feed, { range: { from, to }, learn: true }));
+  const failed = results.filter((r) => r.error);
+  if (failed.length === results.length) {
+    return { status: 502, body: { error: `Couldn’t read your bank history (${failed[0]!.error})`, results } };
+  }
+  return { status: 200, body: { added: results.reduce((sum, r) => sum + r.added, 0), from, to, results } };
+}
+
+/** Forget setup's learning history once setup is done (the shop rules it taught stay). */
+export async function handleBankFeedHistoryClear(userId: string, body: { householdId?: unknown }): Promise<HandlerResult> {
+  if (!isServiceRoleConfigured()) return { status: 503, body: { error: 'API service role is not configured' } };
+  const householdId = str(body.householdId);
+  if (!householdId) return { status: 400, body: { error: 'householdId is required' } };
+  const admin = createServiceClient();
+  const role = await memberRole(admin, userId, householdId);
+  if (!canEnterBudgetAmounts(role)) return { status: 403, body: { error: 'You do not have access to this budget' } };
+  const { data, error } = await admin
+    .from('finance_bank_feed_txns')
+    .delete()
+    .eq('household_id', householdId)
+    .eq('status', 'history')
+    .select('id');
+  if (error) throw error;
+  return { status: 200, body: { removed: data?.length ?? 0 } };
 }
 
 export async function handleBankFeedDisconnect(userId: string, body: { feedId?: unknown }): Promise<HandlerResult> {

@@ -12,6 +12,7 @@ import {
   WishlistListCard,
 } from '@/src/features/stash/StashShared';
 import { PriceCheckBanner, type CatalogLayoutProps } from '@/src/features/stash/catalog/CatalogDesktop';
+import { PrivateSplit } from '@/src/features/shell/PrivateSection';
 import { EmptyState } from '@/src/features/shell/states';
 import { colors, radius, space } from '@/src/features/shell/theme';
 
@@ -31,17 +32,22 @@ export function CatalogMobile(props: CatalogLayoutProps) {
         {props.listCards.length === 0 ? (
           <EmptyState title="No wishlists yet" body={props.emptyLists} />
         ) : (
-          <View style={styles.listStack}>
-            {props.listCards.map((list) => (
-              <WishlistListCard
-                key={list.id}
-                list={list}
-                currency={props.currency}
-                onPress={() => props.onOpenList(list.id)}
-                onSettings={props.onRenameList ? () => props.onRenameList?.(list.id) : undefined}
-              />
-            ))}
-          </View>
+          <PrivateSplit
+            items={props.listCards}
+            render={(cards) => (
+              <View style={styles.listStack}>
+                {cards.map((list) => (
+                  <WishlistListCard
+                    key={list.id}
+                    list={list}
+                    currency={props.currency}
+                    onPress={() => props.onOpenList(list.id)}
+                    onSettings={props.onRenameList ? () => props.onRenameList?.(list.id) : undefined}
+                  />
+                ))}
+              </View>
+            )}
+          />
         )}
       </StashChrome>
     );

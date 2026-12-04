@@ -24,6 +24,7 @@ export type ChecklistListCardModel = {
   dueTodayCount: number;
   subListCount: number;
   shareLabel: string;
+  isPrivate?: boolean;
 };
 
 export function ChecklistListCard({

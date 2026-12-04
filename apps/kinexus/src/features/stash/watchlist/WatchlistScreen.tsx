@@ -92,6 +92,7 @@ function toListCard(
     coverUrl: tmdbImageUrl(cover, 'w342'),
     itemCount: listEntries.length,
     shareLabel: watchlistVisibilityLabel(list.visibility),
+    isPrivate: list.visibility === 'private',
   };
 }
 

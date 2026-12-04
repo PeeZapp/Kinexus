@@ -24,6 +24,7 @@ import type {
   ReadlistOtherListOption,
 } from '@/src/features/readlist/ReadlistShared';
 import { BookCard, ReadlistListCard, ReadlistSearch, ShelfTabs } from '@/src/features/readlist/ReadlistShared';
+import { PrivateSplit } from '@/src/features/shell/PrivateSection';
 import { EmptyState } from '@/src/features/shell/states';
 import { colors, space } from '@/src/features/shell/theme';
 import { ListBackLink, PrimaryActions, StashChrome } from '@/src/features/stash/StashShared';
@@ -197,22 +198,27 @@ export function ReadlistLayout(props: ReadlistLayoutProps) {
           {props.listCards.length === 0 ? (
             <EmptyState title="No readlists yet" body="" />
           ) : (
-            <View style={props.desktop ? styles.listGrid : styles.listStack}>
-              {props.listCards.map((list) => (
-                <View key={list.id} style={props.desktop ? styles.listGridItem : undefined}>
-                  <ReadlistListCard
-                    list={list}
-                    wide={props.desktop}
-                    onPress={() => props.onOpenList(list.id)}
-                    onSettings={
-                      props.onSettings && props.canManageList(list.id)
-                        ? () => props.onSettings?.(list.id)
-                        : undefined
-                    }
-                  />
+            <PrivateSplit
+              items={props.listCards}
+              render={(cards) => (
+                <View style={props.desktop ? styles.listGrid : styles.listStack}>
+                  {cards.map((list) => (
+                    <View key={list.id} style={props.desktop ? styles.listGridItem : undefined}>
+                      <ReadlistListCard
+                        list={list}
+                        wide={props.desktop}
+                        onPress={() => props.onOpenList(list.id)}
+                        onSettings={
+                          props.onSettings && props.canManageList(list.id)
+                            ? () => props.onSettings?.(list.id)
+                            : undefined
+                        }
+                      />
+                    </View>
+                  ))}
                 </View>
-              ))}
-            </View>
+              )}
+            />
           )}
           <WhatToReadNextSection
             wide={props.desktop}

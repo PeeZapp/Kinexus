@@ -20,6 +20,7 @@ import {
   WishlistListCard,
   type WishlistListCardModel,
 } from '@/src/features/stash/StashShared';
+import { PrivateSplit } from '@/src/features/shell/PrivateSection';
 import { EmptyState } from '@/src/features/shell/states';
 import { colors, space } from '@/src/features/shell/theme';
 
@@ -105,22 +106,27 @@ export function SavesDesktop(props: SavesLayoutProps) {
         {props.collectionCards.length === 0 ? (
           <EmptyState title="No collections yet" body={props.emptyCollections} />
         ) : (
-          <View style={styles.listGrid}>
-            {props.collectionCards.map((collection) => (
-              <WishlistListCard
-                key={collection.id}
-                list={collection}
-                currency="USD"
-                wide
-                onPress={() => props.onOpenCollection(collection.id)}
-                onSettings={
-                  props.onRenameCollection && collection.id !== UNCATEGORIZED_COLLECTION_ID
-                    ? () => props.onRenameCollection?.(collection.id)
-                    : undefined
-                }
-              />
-            ))}
-          </View>
+          <PrivateSplit
+            items={props.collectionCards}
+            render={(cards) => (
+              <View style={styles.listGrid}>
+                {cards.map((collection) => (
+                  <WishlistListCard
+                    key={collection.id}
+                    list={collection}
+                    currency="USD"
+                    wide
+                    onPress={() => props.onOpenCollection(collection.id)}
+                    onSettings={
+                      props.onRenameCollection && collection.id !== UNCATEGORIZED_COLLECTION_ID
+                        ? () => props.onRenameCollection?.(collection.id)
+                        : undefined
+                    }
+                  />
+                ))}
+              </View>
+            )}
+          />
         )}
       </StashChrome>
     );

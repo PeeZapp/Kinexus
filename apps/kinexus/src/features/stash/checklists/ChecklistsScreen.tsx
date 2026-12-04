@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useWindowDimensions, View } from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 
 import {
   canCreateLists,
@@ -20,6 +21,7 @@ import {
   type StashListItem,
 } from '@kinexus/domain';
 
+import { paramString } from '@/src/features/alerts/alert-href';
 import { ErrorText } from '@/src/features/household/ui';
 import { ChecklistsDesktop } from './ChecklistsDesktop';
 import { ChecklistsMobile } from './ChecklistsMobile';
@@ -60,6 +62,7 @@ function toListCard(
     dueTodayCount: dueToday.length,
     subListCount: childLists(lists, list.id).length,
     shareLabel,
+    isPrivate: list.visibility === 'private',
   };
 }
 
@@ -71,6 +74,8 @@ export function ChecklistsScreen() {
   const { user } = useAuth();
   const { people, role } = useHousehold();
   const stash = useStashSync();
+  const router = useRouter();
+  const deepListId = paramString(useLocalSearchParams<{ listId?: string | string[] }>().listId);
   const personId = people.find((person) => person.userId === user?.id)?.id ?? null;
   const access = { role, userId: user?.id ?? null, personId };
   const canCreate = canCreateLists(role);
@@ -163,6 +168,20 @@ export function ChecklistsScreen() {
     setPersonFilter(null);
     setQuickAdd('');
   }
+
+  // Deep link (e.g. from an alert): /lists?listId=… opens that list.
+  const deepHandled = useRef<string | null>(null);
+  useEffect(() => {
+    if (!deepListId || deepHandled.current === deepListId) return;
+    const hit = lists.some((list) => list.id === deepListId);
+    // Wait for real data: queries are disabled (not "loading") until the household is ready.
+    if (!hit && !stash.settled) return;
+    deepHandled.current = deepListId;
+    if (hit) openList(deepListId);
+    // setParams keeps this screen mounted; replace() would remount it and drop the opened list.
+    router.setParams({ listId: undefined });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- openList only resets local state
+  }, [deepListId, lists, router, stash.settled]);
 
   function goBack() {
     setQuery('');

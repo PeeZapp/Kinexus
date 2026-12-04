@@ -102,6 +102,8 @@ import {
   handleBankFeedConsentReturn,
   handleBankFeedCron,
   handleBankFeedDisconnect,
+  handleBankFeedHistory,
+  handleBankFeedHistoryClear,
   handleBankFeedPull,
   handleBankFeedSync,
 } from './finances/openfeed/bank-feed.js';
@@ -601,6 +603,22 @@ function registerMealsRoutes(router: Hono) {
       authed.user.id,
       body as { householdId?: unknown; from?: unknown; to?: unknown },
     );
+    return c.json(result.body, result.status as ContentfulStatusCode);
+  });
+
+  router.post('/budget/bank-feed/history', async (c) => {
+    const authed = await userFromRequest(c.req.raw);
+    if ('error' in authed) return c.json({ error: authed.error }, authed.status);
+    const body = await c.req.json().catch(() => ({}));
+    const result = await handleBankFeedHistory(authed.user.id, body as { householdId?: unknown; months?: unknown });
+    return c.json(result.body, result.status as ContentfulStatusCode);
+  });
+
+  router.post('/budget/bank-feed/history/clear', async (c) => {
+    const authed = await userFromRequest(c.req.raw);
+    if ('error' in authed) return c.json({ error: authed.error }, authed.status);
+    const body = await c.req.json().catch(() => ({}));
+    const result = await handleBankFeedHistoryClear(authed.user.id, body as { householdId?: unknown });
     return c.json(result.body, result.status as ContentfulStatusCode);
   });
 

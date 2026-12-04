@@ -56,6 +56,7 @@ function toCollectionCard(
     hasSale: false,
     subListCount: 0,
     shareLabel,
+    isPrivate: collection.visibility === 'private',
   };
 }
 
@@ -204,6 +205,21 @@ export function SavesScreen() {
     });
   }
 
+  const editableCollections = stash.collections.filter(canEditCollection);
+
+  // A link's access comes only from its collections; a link in none is the creator's.
+  function canEditLink(link: SavedLink) {
+    const own = canEditShared({
+      role,
+      userId: user?.id ?? null,
+      personId,
+      createdBy: link.createdBy,
+      visibility: 'private',
+      personIds: [],
+    });
+    return own || editableCollections.some((collection) => link.collectionIds.includes(collection.id));
+  }
+
   const layout = {
     query,
     setQuery,
@@ -278,8 +294,7 @@ export function SavesScreen() {
       />
       <AddLinkSheet
         visible={addLink}
-        collections={stash.collections}
-        people={people}
+        collections={editableCollections}
         defaultCollectionId={viewingUncategorized ? null : selectedCollectionId}
         initialUrl={shareLinkUrl}
         busy={busy}
@@ -309,20 +324,8 @@ export function SavesScreen() {
       />
       <LinkSheet
         link={selected}
-        collections={stash.collections}
-        people={people}
-        canEdit={
-          selected
-            ? canEditShared({
-                role,
-                userId: user?.id ?? null,
-                personId,
-                createdBy: selected.createdBy,
-                visibility: selected.visibility,
-                personIds: selected.personIds,
-              })
-            : false
-        }
+        collections={editableCollections}
+        canEdit={selected ? canEditLink(selected) : false}
         busy={busy}
         error={actionError}
         onClose={() => setLinkId(null)}

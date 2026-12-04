@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useRouter, type Href } from 'expo-router';
+import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import {
   addDaysIso,
   alertEventsForDay,
@@ -19,6 +19,7 @@ import {
   type DayTask,
 } from '@kinexus/domain';
 
+import { paramString } from '@/src/features/alerts/alert-href';
 import { queueCalendarOpen } from '@/src/features/calendar/calendar-open-stash';
 import { EVENT_COLOR, MARKER_COLOR } from '@/src/features/calendar/colors';
 import { EventDetailSheet } from '@/src/features/calendar/EventDetailSheet';
@@ -120,6 +121,31 @@ export function DailyHud({
   });
   const onToday = date === today;
 
+  // Deep link (e.g. from an alert): /today?taskId=…&day=… or ?talkItemId=… opens that item.
+  const router = useRouter();
+  const params = useLocalSearchParams<{
+    taskId?: string | string[];
+    talkItemId?: string | string[];
+    day?: string | string[];
+  }>();
+  const deepTaskId = paramString(params.taskId);
+  const deepTalkId = paramString(params.talkItemId);
+  const deepDay = paramString(params.day);
+  const [focus, setFocus] = useState<{ taskId: string | null; talkItemId: string | null } | null>(null);
+
+  useEffect(() => {
+    if (!deepTaskId && !deepTalkId) return;
+    if (deepDay && /^\d{4}-\d{2}-\d{2}$/.test(deepDay) && deepDay >= earliest && deepDay <= latest) {
+      setDate(deepDay);
+    }
+    setFocus({ taskId: deepTaskId, talkItemId: deepTalkId });
+    // setParams keeps this screen mounted; replace() would remount it and drop the focus state.
+    router.setParams({ taskId: undefined, talkItemId: undefined, day: undefined });
+  }, [deepDay, deepTalkId, deepTaskId, earliest, latest, router]);
+
+  const clearTaskFocus = () => setFocus((current) => (current ? { ...current, taskId: null } : null));
+  const clearTalkFocus = () => setFocus((current) => (current ? { ...current, talkItemId: null } : null));
+
   return (
     <View style={styles.board}>
       <View style={[styles.mast, desktop && styles.mastDesktop]}>
@@ -172,6 +198,10 @@ export function DailyHud({
           desktop={desktop}
           initial={day.data ?? emptyUserDay(date)}
           onOpenDay={setDate}
+          focusTaskId={focus?.taskId ?? null}
+          onTaskFocused={clearTaskFocus}
+          focusTalkId={focus?.talkItemId ?? null}
+          onTalkFocused={clearTalkFocus}
         />
       ) : null}
     </View>
@@ -183,11 +213,19 @@ function DayBoard({
   desktop,
   initial,
   onOpenDay,
+  focusTaskId,
+  onTaskFocused,
+  focusTalkId,
+  onTalkFocused,
 }: {
   user: AuthUser;
   desktop: boolean;
   initial: UserDay;
   onOpenDay: (date: string) => void;
+  focusTaskId: string | null;
+  onTaskFocused: () => void;
+  focusTalkId: string | null;
+  onTalkFocused: () => void;
 }) {
   const { activeHousehold, isReady, people } = useHousehold();
   const peopleKey = people.map((person) => `${person.id}:${person.birthday}`).join('|');
@@ -297,6 +335,8 @@ function DayBoard({
             date={day.date}
             tasks={day.tasks}
             onChange={(tasks) => commit({ ...dayRef.current, tasks }, true)}
+            focusId={focusTaskId}
+            onFocused={onTaskFocused}
           />
         </View>
         {hasCalendar ? (
@@ -317,7 +357,7 @@ function DayBoard({
           </View>
         ) : null}
       </View>
-      <TalkPanel user={user} />
+      <TalkPanel user={user} focusId={focusTalkId} onFocused={onTalkFocused} />
       <View style={styles.stack}>
         <MenuPanel
           ready={isReady}
@@ -366,11 +406,15 @@ function TasksPanel({
   date,
   tasks,
   onChange,
+  focusId,
+  onFocused,
 }: {
   user: AuthUser;
   date: string;
   tasks: DayTask[];
   onChange: (tasks: DayTask[]) => void;
+  focusId: string | null;
+  onFocused: () => void;
 }) {
   const { activeHousehold, isReady, members } = useHousehold();
   const householdId = activeHousehold?.id ?? null;
@@ -489,6 +533,18 @@ function TasksPanel({
     setAudience(audienceFromShared(task));
     setEditor({ kind: 'edit-shared', id: task.id, done: task.done });
   };
+
+  useEffect(() => {
+    if (!focusId) return;
+    const sharedHit = sharedTasks.find((task) => task.id === focusId);
+    const personalHit = sharedHit ? null : tasks.find((task) => task.id === focusId);
+    // Shared query is disabled (not "loading") until the household is ready — wait for a real fetch.
+    if (!sharedHit && !personalHit && (!shared.isFetched || shared.isFetching)) return;
+    if (sharedHit) beginEditShared(sharedHit);
+    else if (personalHit) beginEditPersonal(personalHit);
+    onFocused();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- begin* only set local editor state
+  }, [focusId, shared.isFetched, shared.isFetching, sharedTasks, tasks]);
 
   const patchSharedCache = (next: HouseholdDayTask[] | ((current: HouseholdDayTask[]) => HouseholdDayTask[])) => {
     queryClient.setQueryData<HouseholdDayTask[]>(['household-day-tasks', householdId, date], (current) => {
@@ -797,7 +853,15 @@ function firstName(value: string | null | undefined): string {
   return first || 'Someone';
 }
 
-function TalkPanel({ user }: { user: AuthUser }) {
+function TalkPanel({
+  user,
+  focusId,
+  onFocused,
+}: {
+  user: AuthUser;
+  focusId: string | null;
+  onFocused: () => void;
+}) {
   const { activeHousehold, isReady, members } = useHousehold();
   const householdId = activeHousehold?.id ?? null;
   const queryClient = useQueryClient();
@@ -861,6 +925,17 @@ function TalkPanel({ user }: { user: AuthUser }) {
     setEditingId(item.id);
     setEditBody(item.body);
   };
+
+  useEffect(() => {
+    if (!focusId) return;
+    const hit = items.find((item) => item.id === focusId);
+    // Talk query is disabled (not "loading") until the household is ready — wait for a real fetch.
+    if (!hit && (!talk.isFetched || talk.isFetching)) return;
+    if (hit && !canWrite) return;
+    if (hit) beginEdit(hit);
+    onFocused();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- beginEdit only sets local editor state
+  }, [focusId, talk.isFetched, talk.isFetching, items, canWrite]);
 
   const saveEdit = () => {
     if (!editingId || !cleanedEdit || !canWrite || busy) return;

@@ -10,6 +10,7 @@ import {
   type ChecklistListCardModel,
 } from '@/src/features/stash/checklists/ChecklistShared';
 import { ListBackLink, PrimaryActions, SearchField, StashChrome } from '@/src/features/stash/StashShared';
+import { PrivateSplit } from '@/src/features/shell/PrivateSection';
 import { EmptyState } from '@/src/features/shell/states';
 import { colors, radius, space } from '@/src/features/shell/theme';
 
@@ -176,21 +177,26 @@ function ListCardsGrid({
     return <EmptyState title="No lists yet" body={props.emptyLists} />;
   }
   return (
-    <View style={wide ? styles.listGrid : styles.listStack}>
-      {cards.map((list) => (
-        <ChecklistListCard
-          key={list.id}
-          list={list}
-          wide={wide}
-          onPress={() => props.onOpenList(list.id)}
-          onSettings={
-            props.onRenameList && props.canManageList(list.id)
-              ? () => props.onRenameList?.(list.id)
-              : undefined
-          }
-        />
-      ))}
-    </View>
+    <PrivateSplit
+      items={cards}
+      render={(group) => (
+        <View style={wide ? styles.listGrid : styles.listStack}>
+          {group.map((list) => (
+            <ChecklistListCard
+              key={list.id}
+              list={list}
+              wide={wide}
+              onPress={() => props.onOpenList(list.id)}
+              onSettings={
+                props.onRenameList && props.canManageList(list.id)
+                  ? () => props.onRenameList?.(list.id)
+                  : undefined
+              }
+            />
+          ))}
+        </View>
+      )}
+    />
   );
 }
 

@@ -152,6 +152,7 @@ export function ReadlistScreen() {
         coverUrl: cover,
         itemCount: items.length,
         shareLabel: watchlistVisibilityLabel(list.visibility),
+        isPrivate: list.visibility === 'private',
       };
     });
   }, [orderedLists, readlist.items, readlist.works]);

@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 
 import {
   bankFeedFreshness,
+  bankFeedHistoryMonthsError,
+  bankFeedHistoryRange,
+  bankFeedLearnStatus,
+  bankFeedTrackingFloor,
   bankFeedRangeError,
   bankFeedStartDateError,
   bankFeedSyncFrom,
@@ -75,5 +79,30 @@ describe('bank feed mapping', () => {
     expect(bankFeedFreshness(null, now)).toBe('Not synced yet');
     expect(bankFeedFreshness('2026-12-03T09:00:00Z', now)).toBe('Updated 3h ago');
     expect(bankFeedFreshness('2026-12-03T11:30:00Z', now)).toBe('Updated 30m ago');
+  });
+});
+
+describe('setup learning history', () => {
+  const now = new Date(Date.UTC(2026, 11, 4));
+
+  it('validates how far back', () => {
+    expect(bankFeedHistoryMonthsError(3)).toBeNull();
+    expect(bankFeedHistoryMonthsError('6')).toBeNull();
+    expect(bankFeedHistoryMonthsError(0)).toMatch(/between 1 and 12/);
+    expect(bankFeedHistoryMonthsError(13)).toMatch(/between 1 and 12/);
+    expect(bankFeedHistoryMonthsError(2.5)).toMatch(/between 1 and 12/);
+    expect(bankFeedHistoryMonthsError(undefined)).toMatch(/between 1 and 12/);
+  });
+
+  it('starts the window on the 1st of the month N months back', () => {
+    expect(bankFeedHistoryRange(3, now)).toEqual({ from: '2026-09-01', to: '2026-12-04' });
+    expect(bankFeedHistoryRange(12, now)).toEqual({ from: '2025-12-01', to: '2026-12-04' });
+  });
+
+  it('keeps rows before tracking starts out of the inbox', () => {
+    expect(bankFeedTrackingFloor('2026-12-01', now)).toBe('2026-12-01');
+    expect(bankFeedTrackingFloor(null, now)).toBe('2026-11-01');
+    expect(bankFeedLearnStatus('2026-11-30', '2026-12-01')).toBe('history');
+    expect(bankFeedLearnStatus('2026-12-01', '2026-12-01')).toBe('new');
   });
 });

@@ -128,14 +128,12 @@ export function collectionFromRow(row: CollectionRow, personIds: string[] = []):
   };
 }
 
-export function linkFromRow(row: LinkRow, collectionIds: string[], personIds: string[] = []): SavedLink {
+export function linkFromRow(row: LinkRow, collectionIds: string[]): SavedLink {
   const priority = row.priority as SavedLinkPriority;
   return {
     id: row.id,
     householdId: row.household_id,
     createdBy: row.created_by,
-    visibility: VISIBILITIES.has(row.visibility) ? row.visibility : 'household',
-    personIds,
     collectionIds,
     url: row.url,
     canonicalUrl: row.canonical_url,

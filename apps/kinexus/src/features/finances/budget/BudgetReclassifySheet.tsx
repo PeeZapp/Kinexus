@@ -2,17 +2,17 @@ import { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
-  budgetCategoryOptions,
   budgetTxnDisplayAmount,
   formatMoney,
   looksLikeExpenseReturn,
-  type BudgetCategoryOption,
+  type FinanceBudgetLine,
   type FinanceBudgetLineKind,
   type FinanceBudgetTxn,
   type StatementAssignment,
 } from '@kinexus/domain';
 
 import { Btn, Field, Pill } from '@/src/features/household/ui';
+import { BudgetCategoryTreePicker } from '@/src/features/finances/budget/BudgetCategoryTreePicker';
 import { Sheet } from '@/src/features/meals/meals-kit';
 import { colors, radius, space } from '@/src/features/shell/theme';
 
@@ -20,7 +20,7 @@ export function BudgetReclassifySheet({
   visible,
   txns,
   merchantIds,
-  categories,
+  lines,
   currency,
   busy,
   error,
@@ -30,7 +30,7 @@ export function BudgetReclassifySheet({
   visible: boolean;
   txns: readonly FinanceBudgetTxn[];
   merchantIds?: readonly string[];
-  categories: readonly BudgetCategoryOption[];
+  lines: readonly FinanceBudgetLine[];
   currency: string;
   busy?: boolean;
   error?: string | null;
@@ -42,19 +42,23 @@ export function BudgetReclassifySheet({
   const sample = txns[0] ?? null;
   const mixed = txns.some((txn) => txn.amount >= 0) && txns.some((txn) => txn.amount < 0);
   const allPositive = txns.every((txn) => txn.amount >= 0);
-  const looksLikeReturn = allPositive && txns.some((txn) => looksLikeExpenseReturn(`${txn.merchantKey} ${txn.description}`, txn.amount));
+  const looksLikeReturn =
+    allPositive && txns.some((txn) => looksLikeExpenseReturn(`${txn.merchantKey} ${txn.description}`, txn.amount));
   // Positive amounts may be income or an expense refund — offer both when unclear.
   const kind: FinanceBudgetLineKind = allPositive && !looksLikeReturn ? 'income' : 'expense';
-  const options = budgetCategoryOptions(
-    mixed || (allPositive && !looksLikeReturn) ? categories : categories.filter((item) => item.kind === kind),
+  const offerBoth = mixed || (allPositive && !looksLikeReturn);
+  const kinds = useMemo(
+    () => (offerBoth ? (['expense', 'income'] as const) : ([kind] as const)),
+    [kind, offerBoth],
   );
-  const fallback = kind === 'income' ? 'Other income' : 'Other';
+  const fallback = kind === 'income' ? 'Sundry income' : 'Other';
   const total = useMemo(
     () => txns.reduce((sum, txn) => sum + budgetTxnDisplayAmount(txn.amount, kind), 0),
     [kind, txns],
   );
   const sameMerchant = Boolean(sample && txns.every((txn) => txn.merchantKey === sample.merchantKey));
   const extraMerchant = (merchantIds?.length ?? 0) > txns.length && sameMerchant && txns.length === 1;
+  const selectedId = sample?.lineId ?? null;
 
   useEffect(() => {
     if (!visible) return;
@@ -108,7 +112,7 @@ export function BudgetReclassifySheet({
           </View>
         ) : null}
         <Text style={styles.label}>
-          {mixed || (allPositive && !looksLikeReturn)
+          {offerBoth
             ? 'Move to'
             : kind === 'income'
               ? 'Which income is this?'
@@ -116,11 +120,13 @@ export function BudgetReclassifySheet({
                 ? 'Which expense does this refund?'
                 : 'Which expense is this?'}
         </Text>
-        <View style={styles.wrap}>
-          {options.map((item) => (
-            <Pill key={`${item.kind}:${item.name}`} label={item.name} onPress={() => apply({ kind: item.kind, name: item.name })} />
-          ))}
-        </View>
+        <BudgetCategoryTreePicker
+          lines={lines}
+          kinds={kinds}
+          selectedId={selectedId}
+          showIgnore={false}
+          onPick={(assignment) => apply(assignment)}
+        />
         <Field
           label="Or a new category"
           value={customName}

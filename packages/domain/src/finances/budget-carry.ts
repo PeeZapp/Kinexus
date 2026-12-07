@@ -1,8 +1,8 @@
 import { roundMoney } from '../stash/money';
 import {
   isSurplusCaptureLine,
-  linesForMonth,
   monthLabel,
+  monthLineSpend,
   monthStartIso,
   parentLineIds,
   plannedForMonth,
@@ -66,7 +66,8 @@ export type CarryMonthApply = {
 
 /** Month variance: planned − spent. Positive = under, negative = over. */
 export function monthCarryVariance(planned: number, spent: number): number {
-  return roundMoney(Math.max(0, planned) - spent);
+  // Clamp spend so a net refund doesn’t invent under-carry beyond the standing plan.
+  return roundMoney(Math.max(0, planned) - Math.max(0, spent));
 }
 
 export function isAccruableCarryLine(
@@ -142,10 +143,10 @@ export function carryAccrueActions(input: {
         last = cursor;
         continue;
       }
-      const monthLines = linesForMonth(input.lines, input.txns, cursor);
-      const monthLine = monthLines.find((item) => item.id === line.id);
-      if (!monthLine) continue;
-      const amount = monthCarryVariance(monthLine.planned, monthLine.spent);
+      // Use standing planned + raw spend (not the in-month refund envelope boost).
+      const rawSpent = monthLineSpend(input.txns, cursor, input.lines).get(line.id) ?? 0;
+      const planned = plannedForMonth(line, cursor);
+      const amount = monthCarryVariance(planned, rawSpent);
       if (amount === 0) {
         last = cursor;
         continue;

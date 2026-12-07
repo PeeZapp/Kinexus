@@ -293,7 +293,7 @@ function QuestionStep({
   onCustomName: (value: string) => void;
   onAnswer: (assignment: StatementAssignment) => void;
 }) {
-  const fallback = question.kind === 'income' ? 'Other income' : 'Other';
+  const fallback = question.kind === 'income' ? 'Sundry income' : 'Other';
   const moneyIn = question.id.startsWith('in:');
   const directionLabel = moneyIn ? (question.kind === 'expense' ? 'refund' : 'in') : 'out';
   const promptLabel =

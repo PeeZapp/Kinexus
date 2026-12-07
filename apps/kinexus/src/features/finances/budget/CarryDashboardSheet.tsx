@@ -22,8 +22,11 @@ export function CarryDashboardSheet({
   lines,
   carries,
   monthStart,
+  settleMonthStart,
+  settleMode = false,
   currency,
   onClose,
+  onFinished,
   onSync,
   onClear,
   onApply,
@@ -35,8 +38,12 @@ export function CarryDashboardSheet({
   lines: readonly FinanceBudgetLine[];
   carries: readonly FinanceBudgetCarry[];
   monthStart: string;
+  /** Closed month being settled (defaults to month before monthStart). */
+  settleMonthStart?: string;
+  settleMode?: boolean;
   currency: string;
   onClose: () => void;
+  onFinished?: (status: 'done' | 'skip') => void;
   onSync: () => Promise<void>;
   onClear: (lineId: string) => Promise<void>;
   onApply: (lineId: string, targetLineId: string, amount?: number) => Promise<void>;
@@ -58,6 +65,7 @@ export function CarryDashboardSheet({
   const [targetLineId, setTargetLineId] = useState<string | null>(null);
   const [amount, setAmount] = useState('');
   const active = rows.find((row) => row.lineId === activeLineId) ?? null;
+  const closedLabel = monthLabel(settleMonthStart ?? monthStart);
 
   useEffect(() => {
     if (!visible) return;
@@ -88,18 +96,21 @@ export function CarryDashboardSheet({
   }
 
   return (
-    <Sheet visible={visible} title="Budget over / under" onClose={onClose}>
+    <Sheet
+      visible={visible}
+      title={settleMode ? `Settle ${closedLabel}` : 'Over / under'}
+      onClose={onClose}>
       <View style={styles.stack}>
-        <Text style={styles.copy}>
-          Closed months roll into a running balance per category. Apply it to {monthLabel(monthStart)}, move it to
-          another category, or clear it.
-        </Text>
-        <Btn label="Refresh from closed months" variant="secondary" onPress={() => void onSync()} busy={busy} />
+        {settleMode ? (
+          <Text style={styles.copy}>
+            Close out {closedLabel} by applying leftover to {monthLabel(monthStart)}, moving it, or clearing it.
+          </Text>
+        ) : null}
         {error ? <Text style={styles.error}>{error}</Text> : null}
 
         {mode === 'list' ? (
           rows.length === 0 ? (
-            <Text style={styles.empty}>No over or under to track yet.</Text>
+            <Text style={styles.empty}>Nothing left to settle.</Text>
           ) : (
             rows.map((row) => (
               <View key={row.lineId} style={[styles.card, row.over && styles.cardOver, row.under && styles.cardUnder]}>
@@ -145,7 +156,6 @@ export function CarryDashboardSheet({
             <Text style={styles.section}>
               Apply {formatCarryBalance(active.balance, moneyLabel)} to {monthLabel(monthStart)}
             </Text>
-            <Text style={styles.meta}>Optional: put it on a different category.</Text>
             <View style={styles.chips}>
               {expenseLines.map((line) => {
                 const selected = (targetLineId ?? active.lineId) === line.id;
@@ -191,6 +201,17 @@ export function CarryDashboardSheet({
               <Btn label="Move" onPress={() => void submitTransfer()} busy={busy} disabled={!targetLineId} />
             </View>
           </View>
+        ) : null}
+
+        {settleMode && mode === 'list' && onFinished ? (
+          <View style={styles.footer}>
+            <Btn label="Skip for now" variant="secondary" onPress={() => onFinished('skip')} disabled={busy} />
+            <Btn label="Done" onPress={() => onFinished('done')} disabled={busy} />
+          </View>
+        ) : null}
+
+        {!settleMode && mode === 'list' ? (
+          <Btn label="Refresh from closed months" variant="secondary" onPress={() => void onSync()} busy={busy} />
         ) : null}
       </View>
     </Sheet>
@@ -242,4 +263,5 @@ const styles = StyleSheet.create({
   chipOn: { borderColor: colors.accent, backgroundColor: colors.accentSoft },
   chipLabel: { color: colors.textMuted, fontSize: 13 },
   chipLabelOn: { color: colors.text, fontWeight: '600' },
+  footer: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.sm },
 });

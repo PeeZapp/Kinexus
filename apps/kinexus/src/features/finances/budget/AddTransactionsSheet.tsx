@@ -30,6 +30,7 @@ import {
 } from '@/src/features/finances/finance-api';
 import { Sheet } from '@/src/features/meals/meals-kit';
 import type { StashedBudgetTxnShare } from '@/src/features/finances/budget/budget-txn-share-stash';
+import { BudgetCategoryTreePicker } from '@/src/features/finances/budget/BudgetCategoryTreePicker';
 import {
   pickRecipePhotos,
   prepareBankScreenshots,
@@ -889,24 +890,26 @@ function CategoryStep({
   row: ReviewTxnRow;
   onPick: (assignment: StatementAssignment) => void;
 }) {
-  const ordered = [...lines].sort((a, b) => {
-    if (a.kind !== b.kind) return a.kind === 'expense' ? -1 : 1;
-    return linePathName(a, lines).localeCompare(linePathName(b, lines));
-  });
+  const selectedId =
+    row.assignment && !row.assignment.ignore
+      ? lines.find(
+          (line) =>
+            line.kind === row.assignment!.kind &&
+            line.name.trim().toLowerCase() === row.assignment!.name.trim().toLowerCase(),
+        )?.id ?? null
+      : null;
+
   return (
     <>
       <Text style={styles.merchant}>{row.merchantKey}</Text>
       <Text style={styles.amount}>{formatMoney(row.amount, currency)}</Text>
-      <View style={styles.wrap}>
-        {ordered.map((line) => (
-          <Pill
-            key={line.id}
-            label={linePathName(line, lines)}
-            onPress={() => onPick({ kind: line.kind, name: line.name })}
-          />
-        ))}
-        <Pill label="Ignore / transfer" onPress={() => onPick({ ignore: true })} />
-      </View>
+      <BudgetCategoryTreePicker
+        lines={lines}
+        selectedId={selectedId}
+        ignoreSelected={Boolean(row.assignment?.ignore)}
+        onPick={onPick}
+        onIgnore={() => onPick({ ignore: true })}
+      />
     </>
   );
 }

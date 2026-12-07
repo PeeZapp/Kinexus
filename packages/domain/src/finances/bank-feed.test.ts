@@ -241,4 +241,44 @@ describe('reconcilePendingFeedTxns', () => {
     expect(result.vanished).toEqual([]);
     expect(result.posted).toEqual([]);
   });
+
+  it('matches a direct debit when pending and posted execution times diverge by a day', () => {
+    // OpenFeed / banks often keep different executionDateTime for BPAY / DD (TPG case).
+    const pending = {
+      ...txn('tpg-pending', -99.99, '2026-12-02T20:04:01Z', true, '2026-12-02'),
+      merchantKey: 'TPG INTERNET NORTH',
+      description: 'TPG Internet',
+    };
+    const posted = {
+      ...txn('tpg', -99.99, '2026-12-01T20:04:01Z', false, '2026-12-03'),
+      merchantKey: 'TPG INTERNET NORTH',
+      description: 'TPG INTERNET',
+    };
+    const result = reconcilePendingFeedTxns([pending, posted], []);
+    expect(result.rows.map((r) => r.externalId)).toEqual(['tpg']);
+    expect(result.posted).toEqual([]);
+  });
+
+  it('swaps a stored pending DD whose posted twin has a different execution time', () => {
+    const posted = {
+      ...txn('tpg', -99.99, '2026-12-01T20:04:01Z', false, '2026-12-03'),
+      merchantKey: 'TPG INTERNET NORTH',
+    };
+    const result = reconcilePendingFeedTxns(
+      [posted],
+      [
+        {
+          id: 'row1',
+          externalId: 'tpg-pending',
+          accountId: 'card',
+          date: '2026-12-02',
+          amount: -99.99,
+          executedAt: '2026-12-02T20:04:01Z',
+          merchantKey: 'TPG INTERNET NORTH',
+        },
+      ],
+    );
+    expect(result.posted).toEqual([{ pendingId: 'row1', externalId: 'tpg' }]);
+    expect(result.rows.map((r) => r.externalId)).toEqual(['tpg']);
+  });
 });

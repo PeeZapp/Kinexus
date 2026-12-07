@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { OptionTiles } from '@/src/features/household/option-tiles';
 import { Btn, Field } from '@/src/features/household/ui';
-import { Chip, Sheet } from '@/src/features/meals/meals-kit';
+import { Sheet } from '@/src/features/meals/meals-kit';
 import { useReadlistSync } from '@/src/features/readlist/use-readlist-sync';
 import type { LastUsedShareList, ShareListKind } from '@/src/features/share/share-target-last-list';
 import { useShareInbox } from '@/src/features/share/use-share-inbox';
-import { useStashSync } from '@/src/features/stash/use-stash-sync';
+import { actionErrorMessage, useStashSync } from '@/src/features/stash/use-stash-sync';
 import { useWatchlistSync } from '@/src/features/stash/use-watchlist-sync';
 import { colors, space } from '@/src/features/shell/theme';
 
@@ -220,7 +221,7 @@ export function ShareSaveSheet({
       setSaved(result);
       onSaved(result);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save that');
+      setError(actionErrorMessage(err));
     } finally {
       setSaving(false);
     }
@@ -266,26 +267,29 @@ export function ShareSaveSheet({
           placeholder={looking ? 'Looking up the page…' : kind === 'watchlist' ? 'Movie or show name' : kind === 'readlist' ? 'Book name' : 'Name'}
         />
 
-        <View style={styles.listBlock}>
-          <Text style={styles.urlLabel}>{copy.listWord}</Text>
-          <View style={styles.chips}>
-            {kind === 'saves' ? (
-              <Chip label="No collection" active={listChoice === NO_LIST} onPress={() => setListChoice(NO_LIST)} />
-            ) : null}
-            {lists.map((list) => (
-              <Chip key={list.id} label={list.name} active={listChoice === list.id} onPress={() => setListChoice(list.id)} />
-            ))}
-            <Chip label="+ New" active={listChoice === NEW_LIST} onPress={() => setListChoice(NEW_LIST)} />
-          </View>
-          {listChoice === NEW_LIST ? (
-            <Field
-              label={`New ${copy.listWord.toLowerCase()} name`}
-              value={newListName}
-              onChangeText={setNewListName}
-              placeholder={copy.defaultNewName}
-            />
-          ) : null}
-        </View>
+        <OptionTiles
+          label={copy.listWord}
+          rows={[
+            ...(kind === 'saves'
+              ? [{ key: NO_LIST, label: 'No collection', active: listChoice === NO_LIST, onPress: () => setListChoice(NO_LIST) }]
+              : []),
+            ...lists.map((list) => ({
+              key: list.id,
+              label: list.name,
+              active: listChoice === list.id,
+              onPress: () => setListChoice(list.id),
+            })),
+            { key: NEW_LIST, label: '+ New', active: listChoice === NEW_LIST, onPress: () => setListChoice(NEW_LIST) },
+          ]}
+        />
+        {listChoice === NEW_LIST ? (
+          <Field
+            label={`New ${copy.listWord.toLowerCase()} name`}
+            value={newListName}
+            onChangeText={setNewListName}
+            placeholder={copy.defaultNewName}
+          />
+        ) : null}
 
         <Field label="Note (optional)" value={note} onChangeText={setNote} placeholder="Add a note" multiline />
 
@@ -303,8 +307,6 @@ const styles = StyleSheet.create({
   urlBox: { gap: 2 },
   urlLabel: { color: colors.textMuted, fontSize: 13, fontWeight: '600' },
   url: { color: colors.text, fontSize: 14 },
-  listBlock: { gap: space.sm },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
   error: { color: colors.danger, fontSize: 14 },
   done: { color: colors.text, fontSize: 17, fontWeight: '700' },
   hint: { color: colors.textMuted, fontSize: 14 },

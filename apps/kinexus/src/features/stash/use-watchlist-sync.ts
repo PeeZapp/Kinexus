@@ -36,7 +36,7 @@ import { watchlistItemFromRow, watchlistListFromRow, watchlistReviewFromRow, wat
 import { useAuth } from '@/src/lib/auth';
 import { useHousehold } from '@/src/lib/household';
 import { useOnline } from '@/src/lib/online';
-import { supabase } from '@/src/lib/supabase';
+import { requireAuthUserId, supabase } from '@/src/lib/supabase';
 
 function assertWatchlistWritable() {
   if (isWatchlistPreviewOnly()) {
@@ -197,12 +197,11 @@ export function useWatchlistSync() {
       publish?: WatchlistGlobalPublish,
     ) => {
       if (!householdId || !supabase) throw new Error('Not ready');
+      const actorId = await requireAuthUserId();
       const trimmed = name.trim();
       if (!trimmed) throw new Error('Give the list a name');
       const next = normalizeWatchlistShare(share.visibility, share.personIds);
-      if (next.visibility === 'private' && !userId) throw new Error('Sign in to create a private watchlist');
       if (next.visibility === 'people' && next.personIds.length === 0) throw new Error('Pick at least one person to share with');
-      if (next.visibility === 'global' && !userId) throw new Error('Sign in to share a list with everyone');
       let blurb: string | null = null;
       let samplePosterPaths: string[] = [];
       if (next.visibility === 'global') {
@@ -214,13 +213,13 @@ export function useWatchlistSync() {
         if (publishError) throw new Error(publishError);
         blurb = normalizeWatchlistBlurb(publish?.blurb);
         samplePosterPaths = normalizeSamplePosterPaths(publish?.samplePosterPaths ?? []);
-        await ensureSocialAlias(userId!);
+        await ensureSocialAlias(actorId);
       }
       const id = Crypto.randomUUID();
       const { error } = await supabase.from('watchlist_lists').insert({
         id,
         household_id: householdId,
-        created_by: userId,
+        created_by: actorId,
         name: trimmed,
         visibility: next.visibility,
         kind: 'custom',
@@ -235,7 +234,7 @@ export function useWatchlistSync() {
       await queryClient.invalidateQueries({ queryKey: ['watchlist', 'global-lists'] });
       return id;
     },
-    [householdId, queryClient, replaceWatchlistPeople, userId],
+    [householdId, queryClient, replaceWatchlistPeople],
   );
 
   const updateList = useCallback(
@@ -329,11 +328,12 @@ export function useWatchlistSync() {
     ): Promise<string> {
       const existing = await loadId(kind);
       if (existing) return existing;
+      const actorId = await requireAuthUserId();
       const id = Crypto.randomUUID();
       const inserted = await supabase!.from('watchlist_lists').insert({
         id,
         household_id: householdId!,
-        created_by: userId,
+        created_by: actorId,
         name,
         visibility,
         kind,
@@ -352,7 +352,7 @@ export function useWatchlistSync() {
     const privateId = await ensure('watched_private', 'Private', 'private');
     await queryClient.invalidateQueries({ queryKey: listsKey(householdId) });
     return { familyId, privateId };
-  }, [householdId, queryClient, userId]);
+  }, [householdId, queryClient]);
 
   const upsertTitle = useCallback(
     async (resolved: WatchlistResolvedTitle) => {
@@ -368,12 +368,13 @@ export function useWatchlistSync() {
         await queryClient.invalidateQueries({ queryKey: titlesKey(householdId) });
         return existing.id;
       }
+      const actorId = await requireAuthUserId();
       const { data, error } = await supabase
         .from('watchlist_titles')
         .upsert(
           {
             household_id: householdId,
-            created_by: userId,
+            created_by: actorId,
             tmdb_id: resolved.tmdbId,
             media_type: resolved.mediaType,
             ...fields,
@@ -387,7 +388,7 @@ export function useWatchlistSync() {
       await queryClient.invalidateQueries({ queryKey: titlesKey(householdId) });
       return data.id;
     },
-    [householdId, queryClient, titlesQuery.data, userId],
+    [householdId, queryClient, titlesQuery.data],
   );
 
   const placeWatched = useCallback(

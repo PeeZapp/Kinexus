@@ -83,7 +83,7 @@ import {
   type WorkoutDraft,
   type WorkoutExercise,
 } from '@/src/features/train/api';
-import { cascadeSetEdits } from '@/src/features/train/cascade-set-edits';
+import { cascadeSetEdits, prefillOpenSetsFromCompleted } from '@/src/features/train/cascade-set-edits';
 import { SessionClockBar, useSessionClock, type LiveTiming } from '@/src/features/train/SessionClockBar';
 import { chooseResumeOrStartNew, confirmAction } from '@/src/features/train/confirm';
 import { clock, exerciseFacts, exerciseTitle } from '@/src/features/train/format';
@@ -281,6 +281,8 @@ export function SessionScreen({
   /** Ticked sets are locked; ids here were reopened with the edit button. */
   const [unlocked, setUnlocked] = useState<Set<string>>(() => new Set());
   const writeChains = useRef(new Map<string, Promise<void>>());
+  const setsRef = useRef(sets);
+  setsRef.current = sets;
 
   /** Serialise writes per set so a slow earlier keystroke can't land after a later one. */
   function queueSetWrite(setId: string, write: () => Promise<void>): Promise<void> {
@@ -290,6 +292,42 @@ export function SessionScreen({
     return next.catch((err: unknown) => {
       setError(err instanceof Error ? err.message : 'Could not save set');
     });
+  }
+
+  function commitSets(next: SessionSet[]) {
+    setsRef.current = next;
+    setSets(next);
+  }
+
+  /** Align open rows with the latest completed values and persist any changes. */
+  function syncOpenSetsFromCompleted(source: SessionSet[]): SessionSet[] {
+    const next = prefillOpenSetsFromCompleted(source);
+    const changed = next.filter((item, index) => {
+      const prev = source[index];
+      return (
+        prev != null &&
+        (item.weight !== prev.weight ||
+          item.reps !== prev.reps ||
+          item.durationSec !== prev.durationSec ||
+          item.distanceKm !== prev.distanceKm)
+      );
+    });
+    commitSets(next);
+    if (changed.length > 0) {
+      void Promise.all(
+        changed.map((item) =>
+          queueSetWrite(item.id, () =>
+            updateSet(item.id, {
+              weight: item.weight,
+              reps: item.reps,
+              durationSec: item.durationSec,
+              distanceKm: item.distanceKm,
+            }),
+          ),
+        ),
+      );
+    }
+    return next;
   }
 
   useEffect(() => {
@@ -407,7 +445,7 @@ export function SessionScreen({
           if (cancelled) return;
           setRecords(nextRecords);
           setSessionId(live.id);
-          setSets(live.sets);
+          syncOpenSetsFromCompleted(live.sets);
           setLiveTiming({
             startedAt: live.startedAt,
             clockStartedAt: live.clockStartedAt,
@@ -473,7 +511,7 @@ export function SessionScreen({
         const opened = await openSession({ householdId, userId, workout: found, records: nextRecords });
         if (cancelled) return;
         setSessionId(opened.sessionId);
-        setSets(opened.sets);
+        syncOpenSetsFromCompleted(opened.sets);
         // Pin the URL to the live session so back, refresh and rest-timer links
         // resume it instead of re-entering the start flow.
         router.replace(`/train/session/live/${opened.sessionId}` as Href);
@@ -773,7 +811,7 @@ export function SessionScreen({
         userId,
         position,
       });
-      setSets(nextSets);
+      syncOpenSetsFromCompleted(nextSets);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Could not add set');
     }
@@ -834,17 +872,23 @@ export function SessionScreen({
 
   async function patch(set: SessionSet, next: Partial<SessionSet>, weightDisplay?: string) {
     rememberFocus(set.id);
-    let weight = next.weight ?? set.weight;
+    const current = setsRef.current;
+    const latest = current.find((item) => item.id === set.id) ?? set;
+    let weight = next.weight ?? latest.weight;
     if (weightDisplay !== undefined) {
       const trimmed = weightDisplay.trim();
       if (!trimmed) weight = '';
       else {
         const parsed = parseWeight(trimmed);
-        if (parsed == null) return;
+        if (parsed == null) {
+          // Keep in-progress decimals (e.g. "12.") in the draft without writing yet.
+          setWeightDraft((draft) => ({ ...draft, [latest.id]: weightDisplay }));
+          return;
+        }
         weight = String(toStoredKg(parsed, weightUnit));
       }
     }
-    const updated = { ...set, ...next, weight };
+    const updated = { ...latest, ...next, weight };
     const cascadeValues =
       weightDisplay !== undefined ||
       next.weight !== undefined ||
@@ -857,31 +901,28 @@ export function SessionScreen({
     if (next.durationSec !== undefined) valuePatch.durationSec = updated.durationSec;
     if (next.distanceKm !== undefined) valuePatch.distanceKm = updated.distanceKm;
 
-    let nextSets: SessionSet[] = [];
-    setSets((current) => {
-      nextSets = cascadeValues
-        ? cascadeSetEdits(current, set.id, valuePatch).map((item) => (item.id === set.id ? updated : item))
-        : current.map((item) => (item.id === set.id ? updated : item));
-      return nextSets;
-    });
+    const nextSets = cascadeValues
+      ? cascadeSetEdits(current, latest.id, valuePatch).map((item) => (item.id === latest.id ? updated : item))
+      : current.map((item) => (item.id === latest.id ? updated : item));
+    commitSets(nextSets);
 
     if (weightDisplay !== undefined) {
-      setWeightDraft((current) => {
-        const draft = { ...current, [set.id]: weightDisplay };
+      setWeightDraft((draft) => {
+        const nextDraft = { ...draft, [latest.id]: weightDisplay };
         for (const item of nextSets) {
-          if (item.id === set.id) continue;
-          if (item.done || item.position !== set.position || item.setIndex <= set.setIndex) continue;
-          draft[item.id] = weightDisplay;
+          if (item.id === latest.id) continue;
+          if (item.done || item.position !== latest.position || item.setIndex <= latest.setIndex) continue;
+          nextDraft[item.id] = weightDisplay;
         }
-        return draft;
+        return nextDraft;
       });
     }
 
     const persistTargets = cascadeValues
       ? nextSets.filter(
           (item) =>
-            item.id === set.id ||
-            (!item.done && item.position === set.position && item.setIndex > set.setIndex),
+            item.id === latest.id ||
+            (!item.done && item.position === latest.position && item.setIndex > latest.setIndex),
         )
       : [updated];
 
@@ -908,41 +949,32 @@ export function SessionScreen({
     // Ticking before GO in a For Time session starts the clock straight away.
     if (done && forTime && !sessionClock.started) sessionClock.start();
     const ids = new Set(targets.map((set) => set.id));
-    // Carry each ticked set's values into the next open row of the same exercise.
-    const prefilled: SessionSet[] = [];
-    if (done) {
-      for (const target of targets) {
-        const source = sets.find((item) => item.id === target.id) ?? target;
-        const below = sets
-          .filter((item) => item.position === target.position && item.setIndex > target.setIndex)
-          .sort((a, b) => a.setIndex - b.setIndex)[0];
-        if (!below || below.done || ids.has(below.id)) continue;
-        prefilled.push({
-          ...below,
-          weight: source.weight,
-          reps: source.reps,
-          durationSec: source.durationSec,
-          distanceKm: source.distanceKm,
-        });
-      }
-    }
-    const prefillById = new Map(prefilled.map((item) => [item.id, item]));
-    let nextSets: SessionSet[] = [];
-    setSets((current) => {
-      nextSets = current.map((item) =>
-        ids.has(item.id) ? { ...item, done } : (prefillById.get(item.id) ?? item),
-      );
-      return nextSets;
-    });
-    setUnlocked((current) => {
-      if (![...ids].some((id) => current.has(id))) return current;
-      const next = new Set(current);
+    const current = setsRef.current;
+    const marked = current.map((item) => (ids.has(item.id) ? { ...item, done } : item));
+    const nextSets = done ? prefillOpenSetsFromCompleted(marked) : marked;
+    const prefilled = done
+      ? nextSets.filter((item, index) => {
+          const prev = marked[index];
+          return (
+            prev != null &&
+            !item.done &&
+            (item.weight !== prev.weight ||
+              item.reps !== prev.reps ||
+              item.durationSec !== prev.durationSec ||
+              item.distanceKm !== prev.distanceKm)
+          );
+        })
+      : [];
+    commitSets(nextSets);
+    setUnlocked((unlockedIds) => {
+      if (![...ids].some((id) => unlockedIds.has(id))) return unlockedIds;
+      const next = new Set(unlockedIds);
       for (const id of ids) next.delete(id);
       return next;
     });
     if (prefilled.length > 0) {
-      setWeightDraft((current) => {
-        const next = { ...current };
+      setWeightDraft((draft) => {
+        const next = { ...draft };
         for (const item of prefilled) delete next[item.id];
         return next;
       });
@@ -966,7 +998,18 @@ export function SessionScreen({
     await Promise.all([
       ...targets
         .filter((set) => set.done !== done)
-        .map((set) => queueSetWrite(set.id, () => updateSet(set.id, { done }))),
+        .map((set) => {
+          const source = nextSets.find((item) => item.id === set.id) ?? set;
+          return queueSetWrite(set.id, () =>
+            updateSet(set.id, {
+              done,
+              weight: source.weight,
+              reps: source.reps,
+              durationSec: source.durationSec,
+              distanceKm: source.distanceKm,
+            }),
+          );
+        }),
       ...prefilled.map((item) =>
         queueSetWrite(item.id, () =>
           updateSet(item.id, {
@@ -1048,8 +1091,6 @@ export function SessionScreen({
 
   const markSetsDoneRef = useRef(markSetsDone);
   markSetsDoneRef.current = markSetsDone;
-  const setsRef = useRef(sets);
-  setsRef.current = sets;
   const onIntervalWorkDone = useCallback((setId: string) => {
     const set = setsRef.current.find((item) => item.id === setId);
     if (set && !set.done) void markSetsDoneRef.current([set], true);
@@ -1190,8 +1231,8 @@ export function SessionScreen({
     if (lastReps) {
       await Promise.all(swapped.map((set) => updateSet(set.id, { reps: set.reps, done: false })));
     }
-    setSets((existing) =>
-      existing.map((set) => {
+    commitSets(
+      setsRef.current.map((set) => {
         const hit = swapped.find((row) => row.id === set.id);
         return hit ?? set;
       }),

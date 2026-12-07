@@ -1,7 +1,15 @@
 import { useMemo, useState } from 'react';
 import type { Href } from 'expo-router';
 
-import { isWatchlistListImportUrl, type ShareTarget, type ShareTargetGuess } from '@kinexus/domain';
+import {
+  canEditList,
+  canEditShared,
+  canManageReadlist,
+  canManageWatchlist,
+  isWatchlistListImportUrl,
+  type ShareTarget,
+  type ShareTargetGuess,
+} from '@kinexus/domain';
 
 import { useReadlistSync } from '@/src/features/readlist/use-readlist-sync';
 import { ShareSaveSheet, type ShareSaveResult } from '@/src/features/share/ShareSaveSheet';
@@ -16,6 +24,8 @@ import {
 } from '@/src/features/share/share-target-last-list';
 import { useStashSync } from '@/src/features/stash/use-stash-sync';
 import { useWatchlistSync } from '@/src/features/stash/use-watchlist-sync';
+import { useAuth } from '@/src/lib/auth';
+import { useHousehold } from '@/src/lib/household';
 
 const LIST_PAGES: Record<ShareListKind, string> = {
   saves: '/lists/saves',
@@ -38,24 +48,44 @@ export type ShareTargetFlowProps = {
  * otherwise a hand-off to the existing import screen.
  */
 export function ShareTargetFlow({ guess, files, router, onConsumed, onCancel }: ShareTargetFlowProps) {
+  const { user } = useAuth();
+  const { people, role } = useHousehold();
   const watchlist = useWatchlistSync();
   const readlist = useReadlistSync();
   const stash = useStashSync();
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState<{ kind: ShareListKind; list: LastUsedShareList | null } | null>(null);
 
+  const access = useMemo(() => {
+    const userId = user?.id ?? null;
+    const personId = people.find((person) => person.userId === userId)?.id ?? null;
+    return { role, userId, personId };
+  }, [people, role, user?.id]);
+
   const lists = useMemo<ShareTargetPickerLists>(
     () => ({
       watchlist: watchlist.lists
-        .filter((list) => list.kind === 'custom')
+        .filter((list) => list.kind === 'custom' && canManageWatchlist(list, access))
         .map((list) => ({ id: list.id, name: list.name })),
-      readlist: readlist.lists.map((list) => ({ id: list.id, name: list.name })),
+      readlist: readlist.lists
+        .filter((list) => canManageReadlist(list, access))
+        .map((list) => ({ id: list.id, name: list.name })),
       wishlist: stash.lists
-        .filter((list) => list.kind === 'wishlist')
+        .filter((list) => list.kind === 'wishlist' && canEditList(list, access))
         .map((list) => ({ id: list.id, name: list.name })),
-      saves: stash.collections.map((collection) => ({ id: collection.id, name: collection.name })),
+      // Same edit filter as in-app Saves — view-only collections cannot accept new links.
+      saves: stash.collections
+        .filter((collection) =>
+          canEditShared({
+            ...access,
+            createdBy: collection.createdBy,
+            visibility: collection.visibility,
+            personIds: collection.personIds,
+          }),
+        )
+        .map((collection) => ({ id: collection.id, name: collection.name })),
     }),
-    [readlist.lists, stash.collections, stash.lists, watchlist.lists],
+    [access, readlist.lists, stash.collections, stash.lists, watchlist.lists],
   );
 
   async function onPick(input: { target: ShareTarget; list: LastUsedShareList | null }) {

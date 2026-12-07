@@ -121,7 +121,7 @@ describe('statement budget draft', () => {
     const groceries = draft.lines.find((line) => line.name === 'Groceries');
     expect(groceries?.total).toBe(100);
     expect(groceries?.spent).toBe(100);
-    expect(draft.lines.find((line) => line.name === 'Other income')).toBeUndefined();
+    expect(draft.lines.find((line) => line.name === 'Sundry income')).toBeUndefined();
     expect(draft.lines.find((line) => line.name === 'Salary')?.spent).toBe(5000);
     const refund = draft.transactions.find((txn) => /refund/i.test(txn.description));
     expect(refund?.assignment).toEqual({ kind: 'expense', name: 'Groceries' });

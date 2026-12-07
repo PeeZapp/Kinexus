@@ -602,7 +602,7 @@ export function LeftoverEditor({ choice, onChoose }: { choice: 'savings' | 'buff
     <>
       <Heading title="Where should leftover money go?" />
       <Tiles>
-        <Tile row radio icon="🐷" label="Savings & investments" on={choice === 'savings'} onPress={() => onChoose('savings')} />
+        <Tile row radio icon="🐷" label="Leftover" on={choice === 'savings'} onPress={() => onChoose('savings')} />
         <Tile row radio icon="🛟" label="Keep as a buffer" on={choice === 'buffer'} onPress={() => onChoose('buffer')} />
       </Tiles>
     </>

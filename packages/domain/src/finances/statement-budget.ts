@@ -106,7 +106,7 @@ export function statementTxnActivity(amount: number, kind: FinanceBudgetLineKind
 
 const RULES: Rule[] = [
   { kind: 'income', name: 'Salary', pattern: /\b(salary|wages|payroll|payg|employer)\b/, confidence: 0.92, reason: 'Looks like pay' },
-  { kind: 'income', name: 'Other income', pattern: /\b(interest|dividend|centrelink|family tax)\b/, confidence: 0.82, reason: 'Looks like other income' },
+  { kind: 'income', name: 'Sundry income', pattern: /\b(interest|dividend|centrelink|family tax|gift|present|reimburse)\b/, confidence: 0.82, reason: 'Looks like sundry income' },
   { kind: 'expense', name: 'Housing', pattern: /\b(rent|landlord|mortgage|home loan|realestate|domain\.com|body corp|strata|council rates)\b/, confidence: 0.93, reason: 'Housing payment' },
   {
     kind: 'expense',
@@ -159,7 +159,7 @@ const RULES: Rule[] = [
     confidence: 0.86,
     reason: 'Eating out or fun',
   },
-  { kind: 'expense', name: 'Savings & Investments', pattern: /\b(term deposit|round.?up|savings goal|emergency fund|vanguard|etf|brokerage|shares?)\b/, confidence: 0.84, reason: 'Savings & Investments' },
+  { kind: 'expense', name: 'Savings', pattern: /\b(term deposit|round.?up|savings goal|emergency fund|vanguard|etf|brokerage|shares?)\b/, confidence: 0.84, reason: 'Savings' },
 ];
 
 export function budgetCategoryOptions(existing: readonly BudgetCategoryOption[] = []): BudgetCategoryOption[] {
@@ -393,7 +393,7 @@ function assignLeftovers(
   const kind = classifyKindForTxn(txn);
   return {
     ...txn,
-    assignment: { kind, name: kind === 'income' ? 'Other income' : 'Other' },
+    assignment: { kind, name: kind === 'income' ? 'Sundry income' : 'Other' },
     confidence: 0.4,
     reason: kind === 'expense' && txn.amount > 0 ? 'Small leftover filed as expense return' : 'Small leftover filed as Other',
   };

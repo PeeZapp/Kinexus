@@ -109,15 +109,22 @@ export function ShareTargetPicker({ visible, guess, lists, busy, onCancel, onPic
           label={shareTargetPrimaryActionLabel(primary)}
           onPress={() => pick(primary)}
           busy={busy}
-          disabled={busy || (isListShareTarget(primary) && !list && availableLists.length > 0)}
+          // Saves can go uncategorized; other list targets need a destination when any exist.
+          disabled={
+            busy ||
+            (isListShareTarget(primary) &&
+              primary !== 'saves' &&
+              !list &&
+              availableLists.length > 0)
+          }
         />
 
-        {isListShareTarget(primary) && list ? (
+        {isListShareTarget(primary) && (list || primary === 'saves') ? (
           <View style={styles.listRow}>
             <Text style={styles.listMeta} numberOfLines={1}>
-              {list.name}
+              {list?.name ?? (primary === 'saves' ? 'No collection' : 'Pick a list')}
             </Text>
-            {availableLists.length > 1 ? (
+            {availableLists.length > 0 || primary === 'saves' ? (
               <Pressable onPress={() => setChangingList((open) => !open)} hitSlop={8}>
                 <Text style={styles.change}>{changingList ? 'Done' : 'Change list'}</Text>
               </Pressable>
@@ -125,8 +132,19 @@ export function ShareTargetPicker({ visible, guess, lists, busy, onCancel, onPic
           </View>
         ) : null}
 
-        {changingList && availableLists.length > 1 ? (
+        {changingList && (availableLists.length > 0 || primary === 'saves') ? (
           <View style={styles.listChoices}>
+            {primary === 'saves' ? (
+              <Pressable
+                onPress={() => {
+                  setList(null);
+                  setChangingList(false);
+                }}
+                style={styles.listChoice}
+              >
+                <Text style={[styles.listChoiceLabel, !list && styles.listChoiceActive]}>No collection</Text>
+              </Pressable>
+            ) : null}
             {availableLists.map((row) => (
               <Pressable
                 key={row.id}

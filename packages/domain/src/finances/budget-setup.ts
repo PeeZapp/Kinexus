@@ -236,7 +236,7 @@ const SHOP_RULES: ShopRule[] = [
   { parent: 'Personal', child: 'Hair & beauty', pattern: /\b(hair|barber|salon|beauty|nails|mecca|sephora)\b/ },
   { parent: 'Personal', child: 'Clothing', pattern: /\b(cotton on|uniqlo|h&m|zara|rebel|jd sports|best & less|country road|myer)\b/ },
   { parent: 'Entertainment', pattern: /\b(hoyts|event cinemas|cinema|ticketek|ticketmaster|steam|playstation|nintendo|xbox|bowling|pub|tavern|bar)\b/ },
-  { parent: SURPLUS_CAPTURE_NAME, pattern: /\b(vanguard|commsec|stake|raiz|spaceship|pearler|selfwealth|term deposit|etf)\b/ },
+  { parent: 'Savings', pattern: /\b(vanguard|commsec|stake|raiz|spaceship|pearler|selfwealth|term deposit|etf)\b/ },
 ];
 
 /** Other names people use for the same standard category. */

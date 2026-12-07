@@ -27,6 +27,11 @@ import {
   holderIdKind,
   holderIdLabel,
   linePathName,
+  monthStartIso,
+  REPEAT_CYCLES,
+  repeatCycleLabel,
+  sundryIncomeLine,
+  SUNDRY_INCOME_NAME,
   METAL_KINDS,
   METAL_UNITS,
   metalKindLabel,
@@ -53,9 +58,12 @@ import {
   type MetalUnit,
   type FinanceShareHolding,
   type FinanceSharePortfolio,
+  type RepeatCycle,
   type ShareImportResult,
+  type StatementAssignment,
 } from '@kinexus/domain';
 
+import { BudgetCategoryTreePicker } from '@/src/features/finances/budget/BudgetCategoryTreePicker';
 import { Btn, Field, Pill } from '@/src/features/household/ui';
 import { Sheet } from '@/src/features/meals/meals-kit';
 import type { AccountDraft, BudgetEntryDraft, BudgetLineDraft, CollectibleDraft, CryptoHoldingDraft, HoldingDraft, MetalHoldingDraft, PortfolioDraft } from '@/src/features/finances/use-finances-sync';
@@ -202,6 +210,109 @@ export function BudgetCadenceFields({
   );
 }
 
+type LineMenuId = 'parent' | 'schedule' | 'anchor';
+
+type ScheduleKey =
+  | 'monthly'
+  | `repeat:${Exclude<RepeatCycle, 'monthly'>}`
+  | `cadence:${Exclude<FinanceBudgetLineCadence, 'monthly'>}`;
+
+const SCHEDULE_OPTIONS: { value: ScheduleKey; label: string }[] = [
+  { value: 'monthly', label: 'Monthly' },
+  ...REPEAT_CYCLES.filter((cycle): cycle is Exclude<RepeatCycle, 'monthly'> => cycle !== 'monthly').map(
+    (cycle) => ({ value: `repeat:${cycle}` as const, label: repeatCycleLabel(cycle) }),
+  ),
+  ...BUDGET_CADENCES.filter(
+    (item): item is Exclude<FinanceBudgetLineCadence, 'monthly'> => item !== 'monthly',
+  ).map((item) => ({ value: `cadence:${item}` as const, label: cadenceLabel(item) })),
+];
+
+function scheduleKeyOf(repeatCycle: RepeatCycle | null, cadence: FinanceBudgetLineCadence): ScheduleKey {
+  if (repeatCycle && repeatCycle !== 'monthly') return `repeat:${repeatCycle}`;
+  if (cadence !== 'monthly') return `cadence:${cadence}`;
+  return 'monthly';
+}
+
+function applyScheduleKey(key: ScheduleKey): {
+  cadence: FinanceBudgetLineCadence;
+  repeatCycle: RepeatCycle | null;
+} {
+  if (key === 'monthly') return { cadence: 'monthly', repeatCycle: null };
+  if (key.startsWith('repeat:')) {
+    return { cadence: 'monthly', repeatCycle: key.slice('repeat:'.length) as RepeatCycle };
+  }
+  return { cadence: key.slice('cadence:'.length) as FinanceBudgetLineCadence, repeatCycle: null };
+}
+
+function MenuSelect<T extends string | number | null>({
+  id,
+  label,
+  value,
+  valueLabel,
+  open,
+  options,
+  disabled,
+  onToggle,
+  onSelect,
+}: {
+  id: LineMenuId;
+  label: string;
+  value: T;
+  valueLabel: string;
+  open: boolean;
+  options: { value: T; label: string }[];
+  disabled?: boolean;
+  onToggle: (id: LineMenuId) => void;
+  onSelect: (value: T) => void;
+}) {
+  return (
+    <View style={[styles.menuSelect, open && styles.menuSelectOpen]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open, disabled: Boolean(disabled) }}
+        disabled={disabled}
+        onPress={() => onToggle(id)}
+        style={({ pressed }) => [
+          styles.menuSelectTrigger,
+          open && styles.menuSelectTriggerOpen,
+          pressed && !disabled && styles.menuSelectPressed,
+          disabled && styles.menuSelectDisabled,
+        ]}>
+        <Text style={styles.menuSelectLabel}>{label}</Text>
+        <View style={styles.menuSelectValueWrap}>
+          <Text style={styles.menuSelectValue} numberOfLines={1}>
+            {valueLabel}
+          </Text>
+          <Text style={styles.menuSelectChev}>{open ? '▴' : '▾'}</Text>
+        </View>
+      </Pressable>
+      {open ? (
+        <View style={styles.menuSelectMenu}>
+          {options.map((option, index) => {
+            const selected = option.value === value;
+            return (
+              <Pressable
+                key={`${id}-${String(option.value)}`}
+                onPress={() => onSelect(option.value)}
+                style={[
+                  styles.menuSelectItem,
+                  index > 0 && styles.menuSelectItemBorder,
+                  selected && styles.menuSelectItemActive,
+                ]}>
+                <Text
+                  style={[styles.menuSelectItemLabel, selected && styles.menuSelectItemLabelActive]}
+                  numberOfLines={1}>
+                  {option.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 export function BudgetLineSheet({
   visible,
   line,
@@ -211,6 +322,8 @@ export function BudgetLineSheet({
   onClose,
   onSave,
   onDelete,
+  onAddSub,
+  onRemoveSub,
   busy,
   error,
   readOnly,
@@ -223,6 +336,8 @@ export function BudgetLineSheet({
   onClose: () => void;
   onSave: (draft: BudgetLineDraft) => Promise<void>;
   onDelete?: () => Promise<void>;
+  onAddSub?: () => void;
+  onRemoveSub?: (child: FinanceBudgetLine) => Promise<void>;
   busy?: boolean;
   error?: string | null;
   readOnly?: boolean;
@@ -233,12 +348,26 @@ export function BudgetLineSheet({
   const [cadence, setCadence] = useState<FinanceBudgetLineCadence>('monthly');
   const [anchorMonth, setAnchorMonth] = useState(calendarMonthNumber);
   const [parentId, setParentId] = useState<string | null>(null);
-  const [autoApply, setAutoApply] = useState(false);
-  const [captureSurplus, setCaptureSurplus] = useState(false);
-  const hasChildren = Boolean(line && lines.some((item) => item.parentId === line.id));
+  const [repeatCycle, setRepeatCycle] = useState<RepeatCycle | null>(null);
+  const [repeatAnchorDate, setRepeatAnchorDate] = useState<string | null>(null);
+  const [openMenu, setOpenMenu] = useState<LineMenuId | null>(null);
+  const children = useMemo(
+    () => (line ? lines.filter((item) => item.parentId === line.id) : []),
+    [line, lines],
+  );
+  const hasChildren = children.length > 0;
   const parentOptions = eligibleParentLines(lines, kind, line?.id);
   const selectedParent = lines.find((item) => item.id === (forcedParentId ?? parentId)) ?? null;
   const addingUnder = Boolean(forcedParentId || selectedParent);
+  const scheduleKey = scheduleKeyOf(repeatCycle, cadence);
+  const scheduleLabel = SCHEDULE_OPTIONS.find((item) => item.value === scheduleKey)?.label ?? 'Monthly';
+  const amountLabel = repeatCycle
+    ? `Amount each ${repeatCycleLabel(repeatCycle).toLowerCase()}`
+    : cadenceAmountLabel(cadence);
+  const showMeta = !forcedParentId && !hasChildren;
+  const showSchedule = !hasChildren;
+  const showAnchor = showSchedule && !repeatCycle && cadence !== 'monthly';
+  const captureSurplus = Boolean(line?.captureSurplus);
 
   useEffect(() => {
     if (!visible) return;
@@ -248,9 +377,31 @@ export function BudgetLineSheet({
     setCadence(line?.cadence ?? 'monthly');
     setAnchorMonth(line?.anchorMonth ?? calendarMonthNumber());
     setParentId(forcedParentId ?? line?.parentId ?? null);
-    setAutoApply(line?.autoApply ?? false);
-    setCaptureSurplus(line?.captureSurplus ?? false);
+    setRepeatCycle(line?.repeatCycle ?? null);
+    setRepeatAnchorDate(line?.repeatAnchorDate ?? null);
+    setOpenMenu(null);
   }, [defaultKind, forcedParentId, line, visible]);
+
+  function toggleMenu(id: LineMenuId) {
+    if (readOnly) return;
+    setOpenMenu((current) => (current === id ? null : id));
+  }
+
+  function pickSchedule(key: ScheduleKey) {
+    const next = applyScheduleKey(key);
+    setCadence(next.cadence);
+    setRepeatCycle(next.repeatCycle);
+    if (next.repeatCycle) {
+      setRepeatAnchorDate((current) => current ?? monthStartIso());
+      setOpenMenu(null);
+      return;
+    }
+    setRepeatAnchorDate(null);
+    if (next.cadence !== 'monthly' && cadence === 'monthly') {
+      setAnchorMonth(calendarMonthNumber());
+    }
+    setOpenMenu(next.cadence === 'monthly' ? null : 'anchor');
+  }
 
   return (
     <Sheet
@@ -272,95 +423,118 @@ export function BudgetLineSheet({
           autoCapitalize="words"
           editable={!readOnly}
         />
-        {forcedParentId || hasChildren ? null : (
+        {showMeta ? (
           <>
-            <Text style={styles.label}>Type</Text>
-            <View style={styles.wrap}>
-              <Pill label="Income" active={kind === 'income'} onPress={readOnly ? undefined : () => setKind('income')} />
-              <Pill label="Expense" active={kind === 'expense'} onPress={readOnly ? undefined : () => setKind('expense')} />
+            <View style={styles.kindToggle}>
+              {([
+                ['expense', 'Expense'],
+                ['income', 'Income'],
+              ] as const).map(([value, label]) => {
+                const on = kind === value;
+                return (
+                  <Pressable
+                    key={value}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: on, disabled: Boolean(readOnly) }}
+                    disabled={readOnly}
+                    onPress={() => {
+                      setKind(value);
+                      setParentId(null);
+                      setOpenMenu(null);
+                    }}
+                    style={[styles.kindToggleBtn, on && styles.kindToggleBtnOn, readOnly && styles.menuSelectDisabled]}>
+                    <Text style={[styles.kindToggleLabel, on && styles.kindToggleLabelOn]}>{label}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <View style={styles.menuGroup}>
+              <MenuSelect
+                id="parent"
+                label="Under"
+                value={parentId}
+                valueLabel={selectedParent?.name ?? 'Top level'}
+                open={openMenu === 'parent'}
+                disabled={readOnly || captureSurplus}
+                options={[
+                  { value: null, label: 'Top level' },
+                  ...parentOptions.map((item) => ({ value: item.id, label: item.name })),
+                ]}
+                onToggle={toggleMenu}
+                onSelect={(value) => {
+                  setParentId(value);
+                  setOpenMenu(null);
+                }}
+              />
             </View>
           </>
-        )}
-        {forcedParentId || hasChildren ? null : (
-          <>
-            <Text style={styles.label}>Under</Text>
-            <View style={styles.wrap}>
-              <Pill label="Top level" active={!parentId} onPress={readOnly ? undefined : () => setParentId(null)} />
-              {parentOptions.map((item) => (
-                <Pill
-                  key={item.id}
-                  label={item.name}
-                  active={parentId === item.id}
-                  onPress={readOnly ? undefined : () => setParentId(item.id)}
-                />
-              ))}
-            </View>
-          </>
-        )}
-        <BudgetCadenceFields
-          cadence={cadence}
-          anchorMonth={anchorMonth}
-          readOnly={readOnly}
-          onChange={(nextCadence, nextAnchor) => {
-            setCadence(nextCadence);
-            setAnchorMonth(nextAnchor);
-          }}
-        />
-        {hasChildren ? (
-          <Text style={styles.hint}>The budget for this category is the sum of its subcategories.</Text>
-        ) : (
+        ) : null}
+        {showSchedule ? (
+          <View style={styles.menuGroup}>
+            <MenuSelect
+              id="schedule"
+              label="How often"
+              value={scheduleKey}
+              valueLabel={scheduleLabel}
+              open={openMenu === 'schedule'}
+              disabled={readOnly}
+              options={SCHEDULE_OPTIONS}
+              onToggle={toggleMenu}
+              onSelect={pickSchedule}
+            />
+            {showAnchor ? (
+              <MenuSelect
+                id="anchor"
+                label="Lands in"
+                value={anchorMonth}
+                valueLabel={MONTH_SHORT_NAMES[anchorMonth - 1] ?? 'Month'}
+                open={openMenu === 'anchor'}
+                disabled={readOnly}
+                options={MONTH_SHORT_NAMES.map((label, index) => ({
+                  value: index + 1,
+                  label,
+                }))}
+                onToggle={toggleMenu}
+                onSelect={(value) => {
+                  setAnchorMonth(value);
+                  setOpenMenu(null);
+                }}
+              />
+            ) : null}
+          </View>
+        ) : null}
+        {showSchedule ? (
           <Field
-            label={cadenceAmountLabel(cadence)}
+            label={amountLabel}
             value={planned}
             onChangeText={setPlanned}
             placeholder="0"
             keyboardType="decimal-pad"
             editable={!readOnly}
           />
-        )}
-        {hasChildren || addingUnder || kind !== 'expense' ? null : (
-          <>
-            <Text style={styles.label}>Leftover after spending</Text>
-            <View style={styles.wrap}>
-              <Pill
-                label="Off"
-                active={!captureSurplus}
-                onPress={readOnly || kind !== 'expense' ? undefined : () => setCaptureSurplus(false)}
-              />
-              <Pill
-                label="Allocate here"
-                active={captureSurplus}
-                onPress={
-                  readOnly || kind !== 'expense'
-                    ? undefined
-                    : () => {
-                        setCaptureSurplus(true);
-                        setAutoApply(false);
-                        setParentId(null);
-                      }
-                }
-              />
-            </View>
-            <Text style={styles.hint}>
-              Puts whatever is left after actual spending into this category each month — use it for savings and
-              investments.
-            </Text>
-          </>
-        )}
+        ) : null}
         {hasChildren ? (
-          <Text style={styles.hint}>Turn on direct debit on Netflix, Spotify, and the other subcategories.</Text>
-        ) : captureSurplus ? null : (
-          <>
-            <Text style={styles.label}>Direct debit</Text>
-            <View style={styles.wrap}>
-              <Pill label="Off" active={!autoApply} onPress={readOnly ? undefined : () => setAutoApply(false)} />
-              <Pill label="On" active={autoApply} onPress={readOnly ? undefined : () => setAutoApply(true)} />
-            </View>
-            <Text style={styles.hint}>
-              Adds the full amount at the start of each due month — for subscriptions, rent, and other automatic payments.
-            </Text>
-          </>
-        )}
+          <View style={styles.childList}>
+            <Text style={styles.label}>Subcategories</Text>
+            {children.map((child) => (
+              <View key={child.id} style={styles.childRow}>
+                <Text style={styles.childName} numberOfLines={1}>
+                  {child.name}
+                </Text>
+                {!readOnly && onRemoveSub ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Remove ${child.name}`}
+                    disabled={busy}
+                    hitSlop={8}
+                    onPress={() => void onRemoveSub(child)}>
+                    <Text style={styles.childRemove}>Remove</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            ))}
+          </View>
+        ) : null}
         {error ? <Text style={styles.error}>{error}</Text> : null}
         {readOnly ? (
           <Text style={styles.hint}>Only household admins can change the budget.</Text>
@@ -376,15 +550,30 @@ export function BudgetLineSheet({
                   cadence,
                   anchorMonth,
                   parentId: forcedParentId ?? parentId,
-                  autoApply: hasChildren || captureSurplus ? false : autoApply,
-                  captureSurplus: hasChildren || addingUnder ? false : captureSurplus,
+                  autoApply: hasChildren || captureSurplus ? false : Boolean(line?.autoApply),
+                  captureSurplus,
+                  repeatCycle: hasChildren ? null : repeatCycle,
+                  repeatAnchorDate: hasChildren ? null : repeatCycle ? repeatAnchorDate ?? monthStartIso() : null,
                 })
               }
               busy={busy}
               disabled={!name.trim()}
             />
+            {line && !line.parentId && onAddSub && !forcedParentId ? (
+              <Btn
+                label="Add subcategory"
+                variant="secondary"
+                onPress={onAddSub}
+                disabled={busy || captureSurplus}
+              />
+            ) : null}
             {line && onDelete ? (
-              <Btn label="Remove category" variant="danger" onPress={() => void onDelete()} disabled={busy} />
+              <Btn
+                label={hasChildren ? 'Remove category & subcategories' : 'Remove category'}
+                variant="danger"
+                onPress={() => void onDelete()}
+                disabled={busy}
+              />
             ) : null}
           </>
         )}
@@ -396,8 +585,9 @@ export function BudgetLineSheet({
 export function BudgetEntrySheet({
   visible,
   lines,
+  monthLines,
   selectedLineId,
-  monthLabel,
+  monthLabel: _monthLabel,
   currency,
   onClose,
   onSave,
@@ -406,6 +596,8 @@ export function BudgetEntrySheet({
 }: {
   visible: boolean;
   lines: readonly FinanceBudgetLine[];
+  /** Current month lines (with spent) — used to nudge gifts off empty expense returns. */
+  monthLines?: readonly FinanceBudgetLine[];
   selectedLineId?: string | null;
   monthLabel: string;
   currency: string;
@@ -414,26 +606,15 @@ export function BudgetEntrySheet({
   busy?: boolean;
   error?: string | null;
 }) {
+  const [step, setStep] = useState<'category' | 'details'>('details');
   const [description, setDescription] = useState('');
   const [amount, setAmount] = useState('');
-  const [query, setQuery] = useState('');
   const [lineId, setLineId] = useState<string | null>(selectedLineId ?? null);
-  const [showMatches, setShowMatches] = useState(false);
+  const [lockedLine, setLockedLine] = useState(Boolean(selectedLineId));
   const [entryKind, setEntryKind] = useState<'spend' | 'return' | 'income'>('spend');
-  const preset = lines.find((line) => line.id === selectedLineId) ?? null;
-  const selected = lines.find((line) => line.id === lineId) ?? preset;
+  const selected = lines.find((line) => line.id === lineId) ?? null;
   const amountValue = useMemo(() => evalMoneyExpression(amount), [amount]);
   const amountPreview = moneyExpressionHasOp(amount) && amountValue != null && amountValue > 0 ? amountValue : null;
-  const filteredLines = useMemo(() => {
-    if (entryKind === 'income') return lines.filter((line) => line.kind === 'income');
-    return lines.filter((line) => line.kind === 'expense');
-  }, [entryKind, lines]);
-  const matches = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    const sorted = [...filteredLines].sort((a, b) => a.name.localeCompare(b.name) || a.kind.localeCompare(b.kind));
-    if (!needle) return sorted;
-    return sorted.filter((line) => line.name.toLowerCase().includes(needle));
-  }, [filteredLines, query]);
 
   useEffect(() => {
     if (!visible) return;
@@ -444,32 +625,32 @@ export function BudgetEntrySheet({
     setDescription('');
     setAmount('');
     setLineId(preselected?.id ?? null);
-    setQuery(preselected?.name ?? '');
-    setShowMatches(false);
+    setLockedLine(Boolean(preselected));
+    setStep(preselected ? 'details' : 'category');
   }, [lines, selectedLineId, visible]);
 
   function chooseKind(next: 'spend' | 'return' | 'income') {
     setEntryKind(next);
-    if (selected && ((next === 'income' && selected.kind !== 'income') || (next !== 'income' && selected.kind !== 'expense'))) {
+    if (
+      selected &&
+      ((next === 'income' && selected.kind !== 'income') || (next !== 'income' && selected.kind !== 'expense'))
+    ) {
       setLineId(null);
-      setQuery('');
+      if (!lockedLine) setStep('category');
     }
-    setShowMatches(false);
   }
 
-  function chooseLine(line: FinanceBudgetLine) {
-    setLineId(line.id);
-    setQuery(line.name);
-    setShowMatches(false);
-    if (line.kind === 'income') setEntryKind('income');
+  function pickCategory(assignment: Extract<StatementAssignment, { kind: FinanceBudgetLineKind }>) {
+    const match = lines.find(
+      (line) =>
+        line.kind === assignment.kind &&
+        line.name.trim().toLowerCase() === assignment.name.trim().toLowerCase(),
+    );
+    if (!match) return;
+    setLineId(match.id);
+    if (match.kind === 'income') setEntryKind('income');
     else if (entryKind === 'income') setEntryKind('spend');
-  }
-
-  function typeCategory(value: string) {
-    setQuery(value);
-    setShowMatches(true);
-    const exact = filteredLines.find((line) => line.name.trim().toLowerCase() === value.trim().toLowerCase());
-    setLineId(exact?.id ?? null);
+    setStep('details');
   }
 
   function commitAmount() {
@@ -478,8 +659,10 @@ export function BudgetEntrySheet({
     setAmount(String(amountValue));
   }
 
-  const title =
-    entryKind === 'return'
+  const picking = step === 'category';
+  const title = picking
+    ? 'Pick category'
+    : entryKind === 'return'
       ? selected
         ? `Return to ${selected.name}`
         : 'Add return'
@@ -494,98 +677,96 @@ export function BudgetEntrySheet({
   const saveLabel =
     entryKind === 'return' ? 'Add return' : entryKind === 'income' ? 'Add income' : selected ? 'Add expense' : 'Add item';
 
+  const monthSpent = selected
+    ? (monthLines ?? lines).find((line) => line.id === selected.id)?.spent ?? selected.spent
+    : 0;
+  const sundry = sundryIncomeLine(lines);
+  const suggestSundry = entryKind === 'return' && selected?.kind === 'expense' && monthSpent <= 0 && Boolean(sundry);
+
   return (
     <Sheet visible={visible} title={title} onClose={onClose}>
-      <View style={styles.stack}>
-        <View style={styles.kindRow}>
-          {(
-            [
-              ['spend', 'Spend'],
-              ['return', 'Return'],
-              ['income', 'Income'],
-            ] as const
-          ).map(([value, label]) => (
-            <Pressable
-              key={value}
-              onPress={() => chooseKind(value)}
-              style={[styles.kindChip, entryKind === value && styles.kindChipOn]}>
-              <Text style={[styles.kindLabel, entryKind === value && styles.kindLabelOn]}>{label}</Text>
-            </Pressable>
-          ))}
+      {picking ? (
+        <View style={styles.stack}>
+          <BudgetCategoryTreePicker
+            lines={lines}
+            selectedId={lineId}
+            showIgnore={false}
+            onPick={pickCategory}
+          />
         </View>
-        <Text style={styles.hint}>
-          {entryKind === 'return'
-            ? `Credits ${monthLabel} when money comes back to a category (refund, return, rebate).`
-            : entryKind === 'income'
-              ? `Adds sundry or other money in for ${monthLabel}.`
-              : preset
-                ? `Adds to ${monthLabel}. Amount accepts 50+30.`
-                : `Adds to ${monthLabel}. Start typing a category, then click the match.`}
-        </Text>
-        {preset && entryKind !== 'income' && preset.kind === 'expense' ? null : (
-          <>
-            <Field
-              label="Category"
-              value={query}
-              onChangeText={typeCategory}
-              onFocus={() => {
-                if (query.trim()) setShowMatches(true);
+      ) : (
+        <View style={styles.stack}>
+          <View style={styles.kindRow}>
+            {(
+              [
+                ['spend', 'Spend'],
+                ['return', 'Return'],
+                ['income', 'Income'],
+              ] as const
+            ).map(([value, label]) => (
+              <Pressable
+                key={value}
+                onPress={() => chooseKind(value)}
+                style={[styles.kindChip, entryKind === value && styles.kindChipOn]}>
+                <Text style={[styles.kindLabel, entryKind === value && styles.kindLabelOn]}>{label}</Text>
+              </Pressable>
+            ))}
+          </View>
+          {suggestSundry && sundry ? (
+            <Pressable
+              onPress={() => {
+                setEntryKind('income');
+                setLineId(sundry.id);
               }}
-              placeholder={entryKind === 'income' ? 'Other income' : 'Groceries'}
-              autoCapitalize="words"
-              autoCorrect={false}
-            />
-            {showMatches && query.trim() ? (
-              <View style={styles.suggestList}>
-                {matches.length === 0 ? (
-                  <Text style={styles.hint}>No matching category.</Text>
-                ) : (
-                  matches.map((line) => (
-                    <Pressable key={line.id} onPress={() => chooseLine(line)} style={styles.suggestRow}>
-                      <Text style={styles.hitName}>{linePathName(line, lines)}</Text>
-                      <Text style={styles.hint}>{line.kind === 'income' ? 'Income' : 'Expense'}</Text>
-                    </Pressable>
-                  ))
-                )}
-              </View>
-            ) : null}
-          </>
-        )}
-        <Field
-          label="What was it"
-          value={description}
-          onChangeText={setDescription}
-          placeholder={
-            entryKind === 'return' ? 'Amazon return' : entryKind === 'income' ? 'Birthday gift' : 'Woolworths food shop'
-          }
-          autoCapitalize="sentences"
-          autoFocus={Boolean(preset)}
-        />
-        <Field
-          label="Amount"
-          value={amount}
-          onChangeText={setAmount}
-          onBlur={commitAmount}
-          placeholder="50+30"
-          keyboardType="default"
-        />
-        {amountPreview != null ? (
-          <Text style={styles.hint}>
-            = {formatMoney(amountPreview, currency)}
-          </Text>
-        ) : null}
-        {error ? <Text style={styles.error}>{error}</Text> : null}
-        <Btn
-          label={saveLabel}
-          onPress={() =>
-            selected &&
-            amountValue != null &&
-            void onSave({ description, amount: String(amountValue), entryKind }, selected)
-          }
-          busy={busy}
-          disabled={!selected || !description.trim() || amountValue == null || amountValue <= 0}
-        />
-      </View>
+              style={styles.suggestRow}>
+              <Text style={styles.hitName}>Gift or extra money? Use {SUNDRY_INCOME_NAME}</Text>
+            </Pressable>
+          ) : null}
+          {!lockedLine ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setStep('category')}
+              style={({ pressed }) => [styles.categoryPick, pressed && styles.categoryPickPressed]}>
+              <Text style={styles.categoryPickLabel}>
+                {selected ? linePathName(selected, lines) : 'Choose category'}
+              </Text>
+              <Text style={styles.categoryPickAction}>Change</Text>
+            </Pressable>
+          ) : null}
+          <Field
+            label="What was it"
+            value={description}
+            onChangeText={setDescription}
+            placeholder={
+              entryKind === 'return' ? 'Amazon return' : entryKind === 'income' ? 'Birthday gift' : 'Woolworths food shop'
+            }
+            autoCapitalize="sentences"
+            autoFocus
+          />
+          <Field
+            label="Amount"
+            value={amount}
+            onChangeText={setAmount}
+            onBlur={commitAmount}
+            placeholder="50+30"
+            keyboardType="default"
+          />
+          {amountPreview != null ? (
+            <Text style={styles.hint}>= {formatMoney(amountPreview, currency)}</Text>
+          ) : null}
+          {error ? <Text style={styles.error}>{error}</Text> : null}
+          <Btn
+            label={saveLabel}
+            onPress={() =>
+              selected &&
+              amountValue != null &&
+              void onSave({ description, amount: String(amountValue), entryKind }, selected)
+            }
+            busy={busy}
+            disabled={!selected || !description.trim() || amountValue == null || amountValue <= 0}
+          />
+        </View>
+      )}
     </Sheet>
   );
 }
@@ -1348,6 +1529,126 @@ const styles = StyleSheet.create({
     letterSpacing: 0.4,
     textTransform: 'uppercase',
   },
+  menuGroup: {
+    gap: 8,
+  },
+  childList: { gap: 4 },
+  childRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    minHeight: 44,
+    paddingVertical: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
+  childName: { color: colors.text, fontSize: 15, fontWeight: '700', flex: 1, minWidth: 0 },
+  childRemove: { color: colors.danger, fontSize: 13, fontWeight: '700' },
+  kindToggle: {
+    flexDirection: 'row',
+    gap: 8,
+    padding: 4,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.bgElevated,
+  },
+  kindToggleBtn: {
+    flex: 1,
+    minHeight: 40,
+    borderRadius: radius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  kindToggleBtnOn: {
+    backgroundColor: colors.accentSoft,
+  },
+  kindToggleLabel: {
+    color: colors.textMuted,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  kindToggleLabelOn: {
+    color: colors.accent,
+  },
+  menuSelect: {
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.bgElevated,
+    overflow: 'hidden',
+  },
+  menuSelectOpen: {
+    borderColor: colors.accentMuted,
+    zIndex: 2,
+  },
+  menuSelectTrigger: {
+    minHeight: 52,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  menuSelectTriggerOpen: {
+    backgroundColor: colors.bgHover,
+  },
+  menuSelectPressed: { opacity: 0.85 },
+  menuSelectDisabled: { opacity: 0.55 },
+  menuSelectLabel: {
+    color: colors.textMuted,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  menuSelectValueWrap: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 8,
+  },
+  menuSelectValue: {
+    color: colors.text,
+    fontSize: 15,
+    fontWeight: '700',
+    textAlign: 'right',
+    flexShrink: 1,
+  },
+  menuSelectChev: {
+    color: colors.textDim,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  menuSelectMenu: {
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    backgroundColor: colors.bgCard,
+  },
+  menuSelectItem: {
+    minHeight: 44,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    justifyContent: 'center',
+  },
+  menuSelectItemBorder: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+  },
+  menuSelectItemActive: {
+    backgroundColor: colors.accentSoft,
+  },
+  menuSelectItemLabel: {
+    color: colors.text,
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  menuSelectItemLabelActive: {
+    color: colors.accent,
+    fontWeight: '800',
+  },
   error: { color: colors.danger, fontSize: 13 },
   hint: { color: colors.textMuted, fontSize: 13, lineHeight: 18 },
   hit: {
@@ -1410,9 +1711,24 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
     borderWidth: 1,
     borderColor: colors.border,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.bgHover,
   },
-  kindChipOn: { borderColor: colors.text, backgroundColor: colors.bg },
+  kindChipOn: { borderColor: colors.accent, backgroundColor: colors.accentSoft },
   kindLabel: { color: colors.textMuted, fontSize: 13, fontWeight: '600' },
-  kindLabelOn: { color: colors.text },
+  kindLabelOn: { color: colors.accent },
+  categoryPick: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.bgHover,
+  },
+  categoryPickPressed: { opacity: 0.8 },
+  categoryPickLabel: { color: colors.text, fontSize: 15, fontWeight: '700', flex: 1, minWidth: 0 },
+  categoryPickAction: { color: colors.accent, fontSize: 13, fontWeight: '700' },
 });

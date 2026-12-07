@@ -194,7 +194,8 @@ export function openFeedTxnDate(txn: OpenFeedTransaction): string | null {
 
 /**
  * Map an OpenFeed transaction into an inbox row. Pending txns are kept (flagged): their ids
- * change when they post, so `reconcilePendingFeedTxns` swaps them for the posted version.
+ * change when they post, so `reconcilePendingFeedTxns` swaps them for the posted version
+ * (same execution time for card auths; amount + nearby date for direct debits).
  */
 export function mapOpenFeedTxn(txn: OpenFeedTransaction): MappedFeedTxn | null {
   if (!txn.transactionId || !txn.accountId) return null;
@@ -235,6 +236,7 @@ export type StoredPendingTxn = {
   date: string;
   amount: number;
   executedAt: string | null;
+  merchantKey?: string;
 };
 
 export type PendingReconcile = {
@@ -246,23 +248,40 @@ export type PendingReconcile = {
   vanished: string[];
 };
 
-/** Execution times this far apart still count as the same card charge. */
+/** Execution times this far apart still count as the same card charge (tips may change amount). */
 const PENDING_MATCH_MS = 2 * 60_000;
 
-function sameCharge(pending: { accountId: string; date: string; amount: number; executedAt: string | null }, posted: MappedFeedTxn): number | null {
+type PendingMatchInput = {
+  accountId: string;
+  date: string;
+  amount: number;
+  executedAt: string | null;
+  merchantKey?: string;
+};
+
+/**
+ * Score how well a pending row matches a posted twin (lower is better). Card auths usually
+ * share executionDateTime; direct debits often do not — fall back to amount + nearby date.
+ */
+function sameCharge(pending: PendingMatchInput, posted: MappedFeedTxn): number | null {
   if (pending.accountId !== posted.accountId) return null;
   const a = pending.executedAt ? Date.parse(pending.executedAt) : NaN;
   const b = posted.executedAt ? Date.parse(posted.executedAt) : NaN;
   if (Number.isFinite(a) && Number.isFinite(b)) {
     const gap = Math.abs(a - b);
-    if (gap > PENDING_MATCH_MS) return null;
-    // Same moment; amount may differ (tips). Equal amounts rank first.
-    return gap + (roundMoney(pending.amount) === roundMoney(posted.amount) ? 0 : PENDING_MATCH_MS + 1);
+    if (gap <= PENDING_MATCH_MS) {
+      // Same moment; amount may differ (tips). Equal amounts rank first.
+      return gap + (roundMoney(pending.amount) === roundMoney(posted.amount) ? 0 : PENDING_MATCH_MS + 1);
+    }
+    // Timestamps diverge (common for BPAY / direct debit): try amount + date below.
   }
-  // No timestamps: equal amount within a few days.
   if (roundMoney(pending.amount) !== roundMoney(posted.amount)) return null;
   const days = Math.abs(dayNumber(pending.date) - dayNumber(posted.date));
-  return days <= TRANSFER_MATCH_DAYS ? days * 86_400_000 : null;
+  if (days > TRANSFER_MATCH_DAYS) return null;
+  // When both merchants are known and differ, this is a different charge.
+  if (pending.merchantKey && posted.merchantKey && pending.merchantKey !== posted.merchantKey) return null;
+  // Rank below timestamp matches so a true same-moment twin still wins.
+  return PENDING_MATCH_MS + 1 + days * 86_400_000;
 }
 
 /**
@@ -273,7 +292,7 @@ function sameCharge(pending: { accountId: string; date: string; amount: number; 
 export function reconcilePendingFeedTxns(fetched: MappedFeedTxn[], stored: StoredPendingTxn[]): PendingReconcile {
   const postedRows = fetched.filter((t) => !t.pending);
   const taken = new Set<string>();
-  const claim = (pending: { accountId: string; date: string; amount: number; executedAt: string | null }): MappedFeedTxn | null => {
+  const claim = (pending: PendingMatchInput): MappedFeedTxn | null => {
     let best: MappedFeedTxn | null = null;
     let bestScore = Infinity;
     for (const posted of postedRows) {

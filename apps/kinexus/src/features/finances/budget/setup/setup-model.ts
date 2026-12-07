@@ -8,6 +8,7 @@ import * as Crypto from 'expo-crypto';
 import {
   REPEAT_CYCLES,
   SURPLUS_CAPTURE_NAME,
+  SUNDRY_INCOME_NAME,
   findTransferPairs,
   groupByShop,
   merchantRuleDraft,
@@ -162,6 +163,8 @@ export type SetupState = {
   amounts: Record<string, string>;
   leftover: 'savings' | 'buffer';
   trackingStart: string;
+  /** Stable id for the always-on Sundry income line. */
+  sundryId: string;
 };
 
 export const IGNORE = 'ignore';
@@ -197,6 +200,7 @@ export function initialSetupState(now = new Date()): SetupState {
     amounts: {},
     leftover: 'savings',
     trackingStart: monthStartIso(now),
+    sundryId: newId(),
   };
 }
 
@@ -236,7 +240,7 @@ export function payerLineName(payer: SetupPayer, payers: readonly SetupPayer[]):
 
 export type WizardLine = Pick<FinanceBudgetLine, 'id' | 'name' | 'kind' | 'parentId'> & { capture?: boolean };
 
-/** The categories as budget lines (income = one line per payer), for sorting and the picker. */
+/** The categories as budget lines (income = payers + Sundry), for sorting and the picker. */
 export function wizardLines(state: SetupState): WizardLine[] {
   const income: WizardLine[] = state.payers.map((payer) => ({
     id: payer.id,
@@ -244,6 +248,7 @@ export function wizardLines(state: SetupState): WizardLine[] {
     kind: 'income',
     parentId: null,
   }));
+  income.push({ id: state.sundryId, name: SUNDRY_INCOME_NAME, kind: 'income', parentId: null });
   const spending: WizardLine[] = activeCats(state.cats).map((cat) => ({
     id: cat.id,
     name: cat.name,
@@ -589,6 +594,7 @@ export function suggestAmounts(
 // ---------------------------------------------------------------------------------
 
 function leftoverName(state: SetupState): string {
+  // Both choices are leftover sinks (not funded savings). Buffer keeps a softer label.
   return state.leftover === 'buffer' ? 'Buffer' : SURPLUS_CAPTURE_NAME;
 }
 
@@ -606,6 +612,16 @@ export function setupDrafts(state: SetupState): BudgetLineDraft[] {
     repeatAnchorDate: payer.nextPay,
     amountVaries: false,
   }));
+  drafts.push({
+    id: state.sundryId || newId(),
+    kind: 'income',
+    name: SUNDRY_INCOME_NAME,
+    planned: '0',
+    cadence: 'monthly',
+    anchorMonth: 1,
+    parentId: null,
+    amountVaries: false,
+  });
   const active = activeCats(state.cats);
   const parents = new Set(active.filter((cat) => cat.parentId).map((cat) => cat.parentId!));
   for (const cat of active) {

@@ -4,6 +4,7 @@
  */
 import {
   lineMonthlyAverage,
+  looksLikeSundryIncomeName,
   monthStartIso,
   SURPLUS_ALLOCATE_MERCHANT_KEY,
   SURPLUS_CAPTURE_NAME,
@@ -257,13 +258,16 @@ export function leftoverName(choice: 'savings' | 'buffer'): string {
 export function setupStateFromLines(lines: readonly FinanceBudgetLine[], now = new Date()): SetupState {
   const base = initialSetupState(now);
   const income = topLevel(lines, 'income');
-  const payers = income.map((line) => ({
-    id: line.id,
-    name: line.name,
-    cycle: (line.repeatCycle ?? 'monthly') as RepeatCycle,
-    nextPay: line.repeatAnchorDate ?? todayIso(now),
-    amount: line.planned ? String(line.planned) : '',
-  }));
+  const sundry = income.find((line) => looksLikeSundryIncomeName(line.name));
+  const payers = income
+    .filter((line) => !looksLikeSundryIncomeName(line.name))
+    .map((line) => ({
+      id: line.id,
+      name: line.name,
+      cycle: (line.repeatCycle ?? 'monthly') as RepeatCycle,
+      nextPay: line.repeatAnchorDate ?? todayIso(now),
+      amount: line.planned ? String(line.planned) : '',
+    }));
   const expenses = lines.filter((line) => line.kind === 'expense').sort(byPosition);
   const cats = [
     ...expenses.filter((line) => !line.parentId),
@@ -286,6 +290,7 @@ export function setupStateFromLines(lines: readonly FinanceBudgetLine[], now = n
   return {
     ...base,
     payers: payers.length > 0 ? payers : base.payers,
+    sundryId: sundry?.id ?? base.sundryId,
     cats,
     catsFor: answersKey(base.answers),
     source: 'manual',

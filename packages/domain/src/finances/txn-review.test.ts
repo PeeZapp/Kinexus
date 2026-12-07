@@ -83,14 +83,14 @@ describe('chooseTxnPrefill', () => {
   });
 
   it('does not file a refund against a remembered income category', () => {
-    const income = { id: 'other-income', kind: 'income' as const, name: 'Other income' };
+    const income = { id: 'other-income', kind: 'income' as const, name: 'Sundry income' };
     const result = chooseTxnPrefill({
       merchantKey: 'COLES',
       amount: 20,
       description: 'COLES REFUND',
       existing: [{ date: '2026-10-01', merchantKey: 'COLES', lineId: 'other-income', ignored: false }],
       lines: [line, income],
-      aiGuess: { merchantKey: 'COLES', kind: 'income', name: 'Other income', confidence: 0.99 },
+      aiGuess: { merchantKey: 'COLES', kind: 'income', name: 'Sundry income', confidence: 0.99 },
     });
     expect(result.assignment).toBeNull();
     expect(result.prefill).toEqual({ source: 'none' });
@@ -123,6 +123,37 @@ describe('buildTxnReview', () => {
     expect(fresh?.selected).toBe(true);
     expect(pending?.selected).toBe(false);
     expect(duplicate?.selected).toBe(false);
+  });
+
+  it('leaves bank-feed pending unticked when the posted twin is in the same batch', () => {
+    const { rows, alreadyAddedCount } = buildTxnReview({
+      incoming: [
+        {
+          date: '2026-12-02',
+          description: 'TPG Internet',
+          amount: -99.99,
+          merchantKey: 'TPG INTERNET NORTH',
+          pending: true,
+          sourceId: 'pending-row',
+        },
+        {
+          date: '2026-12-03',
+          description: 'TPG INTERNET',
+          amount: -99.99,
+          merchantKey: 'TPG INTERNET NORTH',
+          pending: false,
+          sourceId: 'posted-row',
+        },
+      ],
+      existing: [],
+      lines: [line],
+    });
+    expect(alreadyAddedCount).toBe(1);
+    const pending = rows.find((row) => row.sourceId === 'pending-row');
+    const posted = rows.find((row) => row.sourceId === 'posted-row');
+    expect(pending?.possibleDuplicate).toBe(true);
+    expect(pending?.selected).toBe(false);
+    expect(posted?.selected).toBe(true);
   });
 
   it('saves ignore assignment via prefill', () => {

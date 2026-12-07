@@ -1,10 +1,9 @@
 import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { useAuth } from '@/src/lib/auth';
 import { useHousehold } from '@/src/lib/household';
 import { useOnline } from '@/src/lib/online';
-import { supabase } from '@/src/lib/supabase';
+import { requireAuthUserId, supabase } from '@/src/lib/supabase';
 
 export type ShareInboxKind = 'watchlist' | 'readlist';
 
@@ -32,11 +31,9 @@ function inboxKey(householdId: string, kind: ShareInboxKind) {
 /** Shared links waiting to be matched to a real title on the Watchlist / Readlist. */
 export function useShareInbox(kind: ShareInboxKind) {
   const { activeHousehold } = useHousehold();
-  const { user } = useAuth();
   const online = useOnline();
   const queryClient = useQueryClient();
   const householdId = activeHousehold?.id ?? null;
-  const userId = user && !user.isDevBypass ? user.id : null;
   const ready = Boolean(householdId && supabase && online);
 
   const query = useQuery({
@@ -66,23 +63,29 @@ export function useShareInbox(kind: ShareInboxKind) {
   const add = useCallback(
     async (draft: ShareInboxDraft) => {
       if (!householdId || !supabase) throw new Error('Not ready');
+      const actorId = await requireAuthUserId();
       const url = draft.url?.trim() || null;
       const title = draft.title?.trim() || null;
       const note = draft.note?.trim() || null;
       if (!url && !title && !note) throw new Error('Nothing to save');
       const { error } = await supabase.from('share_inbox_items').insert({
         household_id: householdId,
-        created_by: userId,
+        created_by: actorId,
         kind,
         list_id: draft.listId,
         url,
         title,
         note,
       });
-      if (error) throw error;
+      if (error) {
+        if (/row-level security|permission denied|42501/i.test(error.message)) {
+          throw new Error('Could not save that — try signing in again');
+        }
+        throw error;
+      }
       await queryClient.invalidateQueries({ queryKey: inboxKey(householdId, kind) });
     },
-    [householdId, kind, queryClient, userId],
+    [householdId, kind, queryClient],
   );
 
   const remove = useCallback(

@@ -49,6 +49,22 @@ describe('budget carry', () => {
     expect(linesForMonth([groceries], txns, '2026-01-01')[0]?.spent).toBe(60);
   });
 
+  it('does not turn a net refund into extra under-carry', () => {
+    const clothing = line({ id: 'c', kind: 'expense', name: 'Clothing', planned: 350 });
+    const txns = [txn({ id: '1', lineId: 'c', date: '2026-01-10', amount: 300 })];
+    expect(linesForMonth([clothing], txns, '2026-01-01')[0]).toMatchObject({ planned: 350, spent: -300 });
+    expect(monthCarryVariance(350, -300)).toBe(350);
+    const actions = carryAccrueActions({
+      lines: [clothing],
+      txns,
+      carries: [],
+      asOfMonth: '2026-02-01',
+    });
+    expect(actions).toEqual([
+      expect.objectContaining({ lineId: 'c', monthStart: '2026-01-01', amount: 350 }),
+    ]);
+  });
+
   it('accrues under and over across closed months cumulatively', () => {
     const medical = line({ id: 'm', kind: 'expense', name: 'Medical', planned: 100 });
     const clothing = line({ id: 'c', kind: 'expense', name: 'Clothing', planned: 50 });

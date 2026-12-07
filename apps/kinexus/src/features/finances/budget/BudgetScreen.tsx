@@ -5,7 +5,6 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   budgetLineGroups,
   budgetTotals,
-  budgetTxnDisplayAmount,
   canEditBudgetTxn,
   canEnterBudgetAmounts,
   canManageBudgetPlan,
@@ -14,23 +13,25 @@ import {
   cadenceDueLabel,
   cadenceDueMonths,
   cadenceLabel,
+  childrenOf,
   defaultTxnDateForMonth,
   deferredPeriodicalLines,
-  formatCarryBalance,
-  formatMoney,
+  effectiveIncome,
+  ignoredBudgetTxns,
   isBudgetSet,
+  isSurplusCaptureLine,
   linePathName,
-  lineProgress,
   linesForMonth,
   MONTH_SHORT_NAMES,
   monthLabel,
   monthStartIso,
   monthSummaries,
+  monthUnspent,
+  repeatCycleLabel,
   rollupLine,
   shiftMonth,
   spendStatus,
   surplusCaptureLine,
-  txnsForBudgetLine,
   txnsInMonth,
   visibleLinesForMonth,
   variableBillExpected,
@@ -39,14 +40,17 @@ import {
   type FinanceBudgetLineKind,
   type FinanceBudgetTxn,
   type SpendStatus,
+  type StatementAssignment,
 } from '@kinexus/domain';
 
 import { Btn, ErrorText } from '@/src/features/household/ui';
-import { FilterBar, FilterDropdown, useFilterMenus } from '@/src/features/shell/FilterMenu';
-import { FinancesChrome, MoneyBar } from '@/src/features/finances/FinancesShared';
+import { FinancesChrome } from '@/src/features/finances/FinancesShared';
 import { BudgetEntrySheet, BudgetLineSheet } from '@/src/features/finances/sheets';
 import { AddTransactionsSheet } from '@/src/features/finances/budget/AddTransactionsSheet';
+import { BudgetReclassifySheet } from '@/src/features/finances/budget/BudgetReclassifySheet';
 import { CarryDashboardSheet } from '@/src/features/finances/budget/CarryDashboardSheet';
+import { CategoryTxnsSheet } from '@/src/features/finances/budget/CategoryTxnsSheet';
+import { BudgetReportSheet } from '@/src/features/finances/budget/BudgetReportSheet';
 import { BankFeedSheet } from '@/src/features/finances/budget/BankFeedSheet';
 import { useBankFeed } from '@/src/features/finances/budget/use-bank-feed';
 import {
@@ -59,6 +63,7 @@ import { BudgetEditScreen } from '@/src/features/finances/budget/edit/BudgetEdit
 import { setupStateFromLines } from '@/src/features/finances/budget/edit/edit-model';
 import { BudgetSetupWizard } from '@/src/features/finances/budget/setup/BudgetSetupWizard';
 import type { SetupState } from '@/src/features/finances/budget/setup/setup-model';
+import { Sheet } from '@/src/features/meals/meals-kit';
 import { Toast } from '@/src/features/meals/Toast';
 import { actionErrorMessage, useFinancesSync, type BudgetLineDraft } from '@/src/features/finances/use-finances-sync';
 import { EmptyState, LoadingState } from '@/src/features/shell/states';
@@ -86,6 +91,33 @@ function writeSpreadPeriodical(value: boolean) {
   }
 }
 
+function carrySettleKey(householdId: string, monthStart: string): string {
+  return `kinexus.budget.carrySettle.${householdId}.${monthStart.slice(0, 7)}`;
+}
+
+function readCarrySettleHandled(householdId: string | null | undefined, monthStart: string): boolean {
+  if (!householdId) return false;
+  try {
+    const value = globalThis.localStorage?.getItem(carrySettleKey(householdId, monthStart));
+    return value === 'done' || value === 'skip';
+  } catch {
+    return false;
+  }
+}
+
+function writeCarrySettleHandled(
+  householdId: string | null | undefined,
+  monthStart: string,
+  status: 'done' | 'skip',
+) {
+  if (!householdId) return;
+  try {
+    globalThis.localStorage?.setItem(carrySettleKey(householdId, monthStart), status);
+  } catch {
+    /* ignore */
+  }
+}
+
 function bankFeedErrorMessage(reason: string | undefined): string {
   switch (reason) {
     case 'declined':
@@ -105,8 +137,9 @@ function bankFeedErrorMessage(reason: string | undefined): string {
 export function BudgetScreen() {
   const { mode } = useExperienceMode();
   const { user } = useAuth();
-  const { role } = useHousehold();
+  const { role, activeHousehold } = useHousehold();
   const router = useRouter();
+  const householdId = activeHousehold?.id ?? null;
   const params = useLocalSearchParams<{
     addTransactions?: string | string[];
     bankFeed?: string | string[];
@@ -127,11 +160,17 @@ export function BudgetScreen() {
   const [lineOpen, setLineOpen] = useState(false);
   const [editing, setEditing] = useState<FinanceBudgetLine | null>(null);
   const [entryOpen, setEntryOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const [carryOpen, setCarryOpen] = useState(false);
+  const [carrySettleMode, setCarrySettleMode] = useState(false);
   const [addTxnsOpen, setAddTxnsOpen] = useState(false);
+  const [subPick, setSubPick] = useState<{ parent: FinanceBudgetLine; purpose: 'add' | 'txns' | 'edit' } | null>(null);
+  const [txnsLine, setTxnsLine] = useState<FinanceBudgetLine | null>(null);
   const [sharedIntake, setSharedIntake] = useState<StashedBudgetTxnShare | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [addingTo, setAddingTo] = useState<FinanceBudgetLine | null>(null);
+  const [classifying, setClassifying] = useState<FinanceBudgetTxn[]>([]);
   const [defaultKind, setDefaultKind] = useState<FinanceBudgetLineKind>('expense');
   const [parentForNew, setParentForNew] = useState<FinanceBudgetLine | null>(null);
   const [monthStart, setMonthStart] = useState(() => monthStartIso());
@@ -189,11 +228,19 @@ export function BudgetScreen() {
     () => carryDashboardRows(finances.lines, finances.carries),
     [finances.carries, finances.lines],
   );
-  const carryByLine = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const row of finances.carries) map.set(row.lineId, row.balance);
-    return map;
-  }, [finances.carries]);
+  const currentMonthStart = monthStartIso();
+  const settlePrevMonthStart = shiftMonth(currentMonthStart, -1);
+  const [settleHandled, setSettleHandled] = useState(() =>
+    readCarrySettleHandled(householdId, currentMonthStart),
+  );
+  useEffect(() => {
+    setSettleHandled(readCarrySettleHandled(householdId, currentMonthStart));
+  }, [currentMonthStart, householdId]);
+  const showSettleCue =
+    canEnter &&
+    monthStart === currentMonthStart &&
+    carryRows.length > 0 &&
+    !settleHandled;
 
   useEffect(() => {
     if (!budgetReady || !canEnter || !finances.online) return;
@@ -216,13 +263,19 @@ export function BudgetScreen() {
     [visibleLines],
   );
   const expenses = useMemo(
-    () => budgetLineGroups(visibleLines.filter((line) => line.kind === 'expense')),
+    () =>
+      budgetLineGroups(
+        visibleLines.filter((line) => line.kind === 'expense' && !isSurplusCaptureLine(line)),
+      ),
     [visibleLines],
   );
+  const unspent = useMemo(() => monthUnspent(totals), [totals]);
+  const incomeEffective = useMemo(() => effectiveIncome(totals), [totals]);
   const periodical = useMemo(
     () => deferredPeriodicalLines(finances.lines, monthLines, monthStart, monthView),
     [finances.lines, monthLines, monthStart, monthView],
   );
+  const ignoredTxns = useMemo(() => ignoredBudgetTxns(monthTxns), [monthTxns]);
   const surplusSink = useMemo(() => surplusCaptureLine(visibleLines) ?? surplusCaptureLine(finances.lines), [finances.lines, visibleLines]);
   const history = useMemo(() => {
     const items = monthSummaries(finances.lines, finances.txns);
@@ -254,6 +307,48 @@ export function BudgetScreen() {
     } finally {
       setBusy(false);
     }
+  }
+
+  function standingLine(line: FinanceBudgetLine): FinanceBudgetLine {
+    return finances.lines.find((item) => item.id === line.id) ?? line;
+  }
+
+  function openCategoryAdd(line: FinanceBudgetLine) {
+    const kids = childrenOf(monthLines, line.id);
+    if (kids.length > 0) {
+      setSubPick({ parent: line, purpose: 'add' });
+      return;
+    }
+    setAddingTo(standingLine(line));
+    setEntryOpen(true);
+  }
+
+  function openCategoryCard(line: FinanceBudgetLine) {
+    const kids = childrenOf(monthLines, line.id);
+    if (kids.length > 0) {
+      setSubPick({ parent: line, purpose: 'txns' });
+      return;
+    }
+    setTxnsLine(standingLine(line));
+  }
+
+  function openCategoryEdit(line: FinanceBudgetLine) {
+    const kids = childrenOf(monthLines, line.id);
+    if (kids.length > 0) {
+      setSubPick({ parent: line, purpose: 'edit' });
+      return;
+    }
+    setParentForNew(null);
+    setEditing(standingLine(line));
+    setDefaultKind(line.kind);
+    setLineOpen(true);
+  }
+
+  function beginLineEdit(line: FinanceBudgetLine) {
+    setParentForNew(null);
+    setEditing(standingLine(line));
+    setDefaultKind(line.kind);
+    setLineOpen(true);
   }
 
   async function confirmClearBudget() {
@@ -292,117 +387,104 @@ export function BudgetScreen() {
             <MonthNav
               monthStart={monthStart}
               history={history}
+              lines={finances.lines}
+              txns={finances.txns}
               currency={finances.currency}
               onPrev={() => setMonthStart((value) => shiftMonth(value, -1))}
               onNext={() => setMonthStart((value) => shiftMonth(value, 1))}
               onSelect={setMonthStart}
             />
             <MonthStatus
-              incomePlanned={totals.incomePlanned}
+              incomePlanned={incomeEffective}
+              incomeReceivedExtra={Math.max(0, totals.incomeSpent - totals.incomePlanned)}
               expensePlanned={totals.expensePlanned}
-              leftoverPlanned={totals.leftoverPlanned}
+              leftoverPlanned={incomeEffective - totals.expensePlanned}
+              unspent={unspent}
               status={monthStatus}
               currency={finances.currency}
-              surplusSinkName={surplusSink?.name ?? null}
-            />
-            {canEnter && bankFeed.inbox.length > 0 ? (
-              <Pressable
-                style={styles.carryBanner}
-                onPress={() => {
-                  setActionError(null);
-                  setFeedIntake(bankFeed.inbox);
-                  setAddTxnsOpen(true);
-                }}>
-                <Text style={styles.carryBannerTitle}>
-                  {bankFeed.inbox.length} bank transaction{bankFeed.inbox.length === 1 ? '' : 's'} to sort
-                </Text>
-                <Text style={styles.carryBannerMeta}>Tap to pick a category for each</Text>
-              </Pressable>
-            ) : null}
-            {carryRows.length > 0 ? (
-              <Pressable style={styles.carryBanner} onPress={() => setCarryOpen(true)}>
-                <Text style={styles.carryBannerTitle}>
-                  {carryRows.length} categor{carryRows.length === 1 ? 'y' : 'ies'} with over / under
-                </Text>
-                <Text style={styles.carryBannerMeta}>
-                  {carryRows
-                    .slice(0, 3)
-                    .map((row) => `${row.name} ${formatCarryBalance(row.balance, (n) => formatMoney(n, finances.currency))}`)
-                    .join(' · ')}
-                  {carryRows.length > 3 ? '…' : ''}
-                </Text>
-              </Pressable>
-            ) : null}
-            <SpreadToggle
-              value={spreadPeriodical}
-              onChange={(value) => {
+              leftoverLabelName={surplusSink?.name ?? 'Leftover'}
+              spreadPeriodical={spreadPeriodical}
+              onSpreadChange={(value) => {
                 setSpreadPeriodical(value);
                 writeSpreadPeriodical(value);
               }}
             />
-            {canEnter || canPlan ? (
-              <View style={styles.actions}>
-                {canEnter ? (
-                  <Btn
-                    label="Add item"
-                    onPress={() => {
-                      setAddingTo(null);
-                      setEntryOpen(true);
-                    }}
+            {canEnter || canPlan || bankFeed.inbox.length > 0 || showSettleCue ? (
+              <View style={styles.actionsHud}>
+                {canEnter && bankFeed.inbox.length > 0 ? (
+                  <Pressable
+                    accessibilityRole="button"
                     disabled={!finances.online}
-                  />
-                ) : null}
-                {canEnter ? (
-                  <Btn
-                    label="Over / under"
-                    variant="secondary"
-                    onPress={() => setCarryOpen(true)}
-                    disabled={!finances.online}
-                  />
-                ) : null}
-                {canEnter ? (
-                  <Btn
-                    label="Add transactions"
-                    variant="secondary"
                     onPress={() => {
                       setActionError(null);
+                      setFeedIntake(bankFeed.inbox);
                       setAddTxnsOpen(true);
                     }}
-                    disabled={!finances.online}
-                  />
+                    style={({ pressed }) => [
+                      styles.actionCue,
+                      styles.actionCueBank,
+                      pressed && styles.actionCuePressed,
+                      !finances.online && styles.actionCueDisabled,
+                    ]}>
+                    <Text style={[styles.actionCueLabel, styles.actionCueLabelBank]}>
+                      {bankFeed.inbox.length} bank to sort
+                    </Text>
+                    <Text style={[styles.actionCueChevron, styles.actionCueLabelBank]}>›</Text>
+                  </Pressable>
                 ) : null}
-                {canEnter ? (
-                  <Btn
-                    label={bankFeed.inbox.length > 0 ? `Bank feed (${bankFeed.inbox.length})` : 'Bank feed'}
-                    variant="secondary"
+                {showSettleCue ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={!finances.online}
                     onPress={() => {
                       setActionError(null);
-                      setBankFeedOpen(true);
+                      setCarrySettleMode(true);
+                      setCarryOpen(true);
+                      void finances.syncCarryAccruals(monthStart).catch(() => undefined);
                     }}
-                    disabled={!finances.online}
-                  />
+                    style={({ pressed }) => [
+                      styles.actionCue,
+                      styles.actionCueCarry,
+                      pressed && styles.actionCuePressed,
+                      !finances.online && styles.actionCueDisabled,
+                    ]}>
+                    <Text style={styles.actionCueLabel}>Settle {monthLabel(settlePrevMonthStart)}</Text>
+                    <Text style={styles.actionCueChevron}>›</Text>
+                  </Pressable>
                 ) : null}
-                {canPlan ? <Btn label="Edit plan" variant="secondary" onPress={() => setSetupOpen(true)} disabled={!finances.online} /> : null}
-                {canPlan ? (
-                  <Btn
-                    label="Add category"
-                    variant="secondary"
-                    onPress={() => {
-                      setEditing(null);
-                      setParentForNew(null);
-                      setDefaultKind('expense');
-                      setLineOpen(true);
-                    }}
-                    disabled={!finances.online}
-                  />
-                ) : null}
-                {canPlan ? (
-                  <Btn
-                    label="Clear budget"
-                    variant="danger"
-                    onPress={() => void confirmClearBudget()}
-                    disabled={!finances.online || busy}
-                  />
+                {canEnter || canPlan ? (
+                  <View style={styles.actionsHudRow}>
+                    {canEnter ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        disabled={!finances.online}
+                        onPress={() => {
+                          setAddingTo(null);
+                          setEntryOpen(true);
+                        }}
+                        style={({ pressed }) => [
+                          styles.addItemBtn,
+                          pressed && styles.addItemBtnPressed,
+                          !finances.online && styles.actionCueDisabled,
+                        ]}>
+                        <Text style={styles.addItemBtnLabel}>Add item</Text>
+                      </Pressable>
+                    ) : null}
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ expanded: moreOpen }}
+                      disabled={!finances.online}
+                      onPress={() => setMoreOpen(true)}
+                      style={({ pressed }) => [
+                        styles.moreMenuBtn,
+                        moreOpen && styles.moreMenuBtnOpen,
+                        pressed && styles.moreMenuBtnPressed,
+                        !finances.online && styles.actionCueDisabled,
+                      ]}>
+                      <Text style={styles.moreMenuBtnLabel}>More</Text>
+                      <Text style={styles.moreMenuBtnCaret}>{moreOpen ? '▴' : '▾'}</Text>
+                    </Pressable>
+                  </View>
                 ) : null}
               </View>
             ) : null}
@@ -410,67 +492,25 @@ export function BudgetScreen() {
               title="Income"
               groups={income}
               monthLines={monthLines}
-              txns={monthTxns}
               currency={finances.currency}
-              carryByLine={carryByLine}
               canManage={canManage}
               canEnter={canEnter}
-              canRemoveTxn={(id) => {
-                const txn = monthTxns.find((item) => item.id === id);
-                return canEditBudgetTxn(role, txn?.createdBy, user?.id ?? null);
-              }}
               spreadPeriodical={spreadPeriodical}
-              onEdit={(line) => {
-                setParentForNew(null);
-                setEditing(finances.lines.find((item) => item.id === line.id) ?? line);
-                setDefaultKind(line.kind);
-                setLineOpen(true);
-              }}
-              onAdd={(line) => {
-                setAddingTo(line);
-                setEntryOpen(true);
-              }}
-              onAddSub={(line) => {
-                setEditing(null);
-                setParentForNew(finances.lines.find((item) => item.id === line.id) ?? line);
-                setDefaultKind(line.kind);
-                setLineOpen(true);
-              }}
-              onMove={(line, direction, amongIds) => void run(() => finances.moveLine(line.id, direction, amongIds))}
-              onDeleteTxn={(id) => void run(() => finances.deleteTxn(id))}
+              onEdit={(line) => openCategoryEdit(line)}
+              onAdd={(line) => openCategoryAdd(line)}
+              onOpen={(line) => openCategoryCard(line)}
             />
             <LineGroup
               title="Expenses"
               groups={expenses}
               monthLines={monthLines}
-              txns={monthTxns}
               currency={finances.currency}
-              carryByLine={carryByLine}
               canManage={canManage}
               canEnter={canEnter}
-              canRemoveTxn={(id) => {
-                const txn = monthTxns.find((item) => item.id === id);
-                return canEditBudgetTxn(role, txn?.createdBy, user?.id ?? null);
-              }}
               spreadPeriodical={spreadPeriodical}
-              onEdit={(line) => {
-                setParentForNew(null);
-                setEditing(finances.lines.find((item) => item.id === line.id) ?? line);
-                setDefaultKind(line.kind);
-                setLineOpen(true);
-              }}
-              onAdd={(line) => {
-                setAddingTo(line);
-                setEntryOpen(true);
-              }}
-              onAddSub={(line) => {
-                setEditing(null);
-                setParentForNew(finances.lines.find((item) => item.id === line.id) ?? line);
-                setDefaultKind(line.kind);
-                setLineOpen(true);
-              }}
-              onMove={(line, direction, amongIds) => void run(() => finances.moveLine(line.id, direction, amongIds))}
-              onDeleteTxn={(id) => void run(() => finances.deleteTxn(id))}
+              onEdit={(line) => openCategoryEdit(line)}
+              onAdd={(line) => openCategoryAdd(line)}
+              onOpen={(line) => openCategoryCard(line)}
             />
             <PeriodicalSection
               lines={periodical}
@@ -484,6 +524,19 @@ export function BudgetScreen() {
                 setDefaultKind(line.kind);
                 setLineOpen(true);
               }}
+            />
+            <IgnoredSection
+              txns={ignoredTxns}
+              currency={finances.currency}
+              canEditTxn={(id) => {
+                const txn = ignoredTxns.find((item) => item.id === id);
+                return canEditBudgetTxn(role, txn?.createdBy, user?.id ?? null);
+              }}
+              onReclassifyTxn={(txn) => {
+                setActionError(null);
+                setClassifying([txn]);
+              }}
+              onDeleteTxn={(id) => void run(() => finances.deleteTxn(id))}
             />
           </>
         )}
@@ -522,6 +575,27 @@ export function BudgetScreen() {
           setParentForNew(null);
           setActionError(null);
         }}
+        onAddSub={
+          editing && !editing.parentId
+            ? () => {
+                setParentForNew(editing);
+                setEditing(null);
+                setDefaultKind(editing.kind);
+              }
+            : undefined
+        }
+        onRemoveSub={
+          editing && !editing.parentId
+            ? async (child) => {
+                const confirmed = await confirmAction(
+                  `Remove ${child.name}?`,
+                  'Its entries move to Other. This cannot be undone.',
+                );
+                if (!confirmed) return;
+                await run(() => finances.deleteLine(child.id));
+              }
+            : undefined
+        }
         onSave={async (draft: BudgetLineDraft) => {
           const ok = await run(() => (editing ? finances.updateLine(editing.id, draft) : finances.createLine(draft)));
           if (ok) {
@@ -532,6 +606,14 @@ export function BudgetScreen() {
         onDelete={
           editing
             ? async () => {
+                const kids = finances.lines.filter((item) => item.parentId === editing.id);
+                const confirmed = await confirmAction(
+                  kids.length > 0 ? `Remove ${editing.name} & subcategories?` : `Remove ${editing.name}?`,
+                  kids.length > 0
+                    ? 'Subcategories and this category go. Entries move to Other.'
+                    : 'Its entries move to Other.',
+                );
+                if (!confirmed) return;
                 const ok = await run(() => finances.deleteLine(editing.id));
                 if (ok) {
                   setLineOpen(false);
@@ -541,9 +623,90 @@ export function BudgetScreen() {
             : undefined
         }
       />
+      <Sheet visible={moreOpen} title="More" onClose={() => setMoreOpen(false)}>
+        <View style={styles.moreList}>
+          {canEnter ? (
+            <MoreRow
+              label={bankFeed.inbox.length > 0 ? `Bank feed (${bankFeed.inbox.length})` : 'Bank feed'}
+              onPress={() => {
+                setMoreOpen(false);
+                setActionError(null);
+                setBankFeedOpen(true);
+              }}
+            />
+          ) : null}
+          {canEnter ? (
+            <MoreRow
+              label="Add transactions"
+              onPress={() => {
+                setMoreOpen(false);
+                setActionError(null);
+                setAddTxnsOpen(true);
+              }}
+            />
+          ) : null}
+          {canEnter ? (
+            <MoreRow
+              label="Over / under"
+              onPress={() => {
+                setMoreOpen(false);
+                setCarrySettleMode(false);
+                setCarryOpen(true);
+              }}
+            />
+          ) : null}
+          <MoreRow
+            label="Budget report"
+            onPress={() => {
+              setMoreOpen(false);
+              setReportOpen(true);
+            }}
+          />
+          {canPlan ? (
+            <MoreRow
+              label="Edit plan"
+              onPress={() => {
+                setMoreOpen(false);
+                setSetupOpen(true);
+              }}
+            />
+          ) : null}
+          {canPlan ? (
+            <MoreRow
+              label="Add category"
+              onPress={() => {
+                setMoreOpen(false);
+                setEditing(null);
+                setParentForNew(null);
+                setDefaultKind('expense');
+                setLineOpen(true);
+              }}
+            />
+          ) : null}
+          {canPlan ? (
+            <MoreRow
+              label="Clear budget"
+              danger
+              onPress={() => {
+                setMoreOpen(false);
+                void confirmClearBudget();
+              }}
+            />
+          ) : null}
+        </View>
+      </Sheet>
+      <BudgetReportSheet
+        visible={reportOpen}
+        lines={finances.lines}
+        txns={finances.txns}
+        endMonth={monthStart}
+        currency={finances.currency}
+        onClose={() => setReportOpen(false)}
+      />
       <BudgetEntrySheet
         visible={entryOpen}
         lines={finances.lines}
+        monthLines={monthLines}
         selectedLineId={addingTo?.id ?? null}
         monthLabel={monthLabel(monthStart)}
         currency={finances.currency}
@@ -564,16 +727,146 @@ export function BudgetScreen() {
           }
         }}
       />
+      <Sheet
+        visible={Boolean(subPick)}
+        title={
+          subPick
+            ? subPick.purpose === 'edit'
+              ? `Edit ${subPick.parent.name}`
+              : subPick.parent.name
+            : 'Category'
+        }
+        onClose={() => setSubPick(null)}>
+        <View style={styles.subPickList}>
+          {(subPick
+            ? subPick.purpose === 'edit'
+              ? [subPick.parent, ...childrenOf(monthLines, subPick.parent.id)]
+              : childrenOf(monthLines, subPick.parent.id)
+            : []
+          ).map((option) => {
+            const isParent = Boolean(subPick && option.id === subPick.parent.id);
+            const kids = isParent ? childrenOf(monthLines, option.id) : [];
+            const txnCount = isParent
+              ? monthTxns.filter(
+                  (txn) =>
+                    !txn.ignored &&
+                    (txn.lineId === option.id || kids.some((kid) => kid.id === txn.lineId)),
+                ).length
+              : monthTxns.filter((txn) => !txn.ignored && txn.lineId === option.id).length;
+            const rolled = rollupLine(option, monthLines);
+            const status = spendStatus(rolled.planned, rolled.spent);
+            const income = option.kind === 'income';
+            const tracking = `${formatBudgetMoney(status.spent, finances.currency)} / ${formatBudgetMoney(status.budget, finances.currency)}`;
+            const remainder = status.over
+              ? income
+                ? `Above ${formatBudgetMoney(status.overBy, finances.currency)}`
+                : `Over ${formatBudgetMoney(status.overBy, finances.currency)}`
+              : income
+                ? `To go ${formatBudgetMoney(status.left, finances.currency)}`
+                : `Left ${formatBudgetMoney(status.left, finances.currency)}`;
+            const meta =
+              subPick?.purpose === 'edit' && isParent
+                ? 'Parent category'
+                : `${txnCount} ${txnCount === 1 ? 'transaction' : 'transactions'}`;
+            return (
+              <Pressable
+                key={option.id}
+                accessibilityRole="button"
+                accessibilityLabel={`${option.name}, ${meta}, ${tracking}, ${remainder}`}
+                onPress={() => {
+                  const purpose = subPick?.purpose;
+                  const standing = standingLine(option);
+                  setSubPick(null);
+                  if (purpose === 'add') {
+                    setAddingTo(standing);
+                    setEntryOpen(true);
+                  } else if (purpose === 'edit') {
+                    beginLineEdit(standing);
+                  } else {
+                    setTxnsLine(standing);
+                  }
+                }}
+                style={({ pressed }) => [styles.subPickRow, pressed && styles.subPickRowPressed]}>
+                <View style={styles.subPickCopy}>
+                  <Text style={styles.subPickLabel}>{option.name}</Text>
+                  <Text style={styles.subPickMeta}>{meta}</Text>
+                </View>
+                <View style={styles.subPickFigures}>
+                  <Text style={styles.subPickTracking}>{tracking}</Text>
+                  <Text
+                    style={[
+                      styles.subPickRemainder,
+                      !income && status.over && styles.figureDanger,
+                      income && status.spent > 0 && styles.figureGood,
+                    ]}>
+                    {remainder}
+                  </Text>
+                </View>
+                <Text style={styles.subPickChevron}>›</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </Sheet>
+      <CategoryTxnsSheet
+        visible={Boolean(txnsLine)}
+        line={txnsLine}
+        txns={finances.txns}
+        currency={finances.currency}
+        canEditTxn={(id) => {
+          const txn = finances.txns.find((item) => item.id === id);
+          return canEditBudgetTxn(role, txn?.createdBy, user?.id ?? null);
+        }}
+        onClose={() => setTxnsLine(null)}
+        onReclassifyTxn={(txn) => {
+          setTxnsLine(null);
+          setActionError(null);
+          setClassifying([txn]);
+        }}
+        onDeleteTxn={(id) => void run(() => finances.deleteTxn(id))}
+      />
+      <BudgetReclassifySheet
+        visible={classifying.length > 0}
+        txns={classifying}
+        merchantIds={
+          classifying[0]
+            ? finances.txns.filter((txn) => txn.merchantKey === classifying[0]?.merchantKey).map((txn) => txn.id)
+            : []
+        }
+        lines={finances.lines}
+        currency={finances.currency}
+        busy={busy}
+        error={actionError}
+        onClose={() => {
+          setClassifying([]);
+          setActionError(null);
+        }}
+        onSave={async (assignment: StatementAssignment, txnIds) => {
+          if (txnIds.length === 0) return;
+          const ok = await run(() => finances.reclassifyTxns({ assignment, txnIds }));
+          if (ok) setClassifying([]);
+        }}
+      />
       <CarryDashboardSheet
         visible={carryOpen}
         lines={finances.lines}
         carries={finances.carries}
         monthStart={monthStart}
+        settleMonthStart={settlePrevMonthStart}
+        settleMode={carrySettleMode}
         currency={finances.currency}
         busy={busy}
         error={actionError}
         onClose={() => {
           setCarryOpen(false);
+          setCarrySettleMode(false);
+          setActionError(null);
+        }}
+        onFinished={(status) => {
+          writeCarrySettleHandled(householdId, currentMonthStart, status);
+          setSettleHandled(true);
+          setCarryOpen(false);
+          setCarrySettleMode(false);
           setActionError(null);
         }}
         onSync={async () => {
@@ -583,8 +876,7 @@ export function BudgetScreen() {
           await run(() => finances.clearCarryBalance(lineId));
         }}
         onApply={async (lineId, targetLineId, amount) => {
-          const ok = await run(() => finances.applyCarryToMonth(lineId, monthStart, amount, targetLineId));
-          if (ok) setCarryOpen(false);
+          await run(() => finances.applyCarryToMonth(lineId, monthStart, amount, targetLineId));
         }}
         onTransfer={async (fromLineId, toLineId, amount) => {
           await run(() => finances.transferCarry(fromLineId, toLineId, amount));
@@ -679,9 +971,16 @@ export function BudgetScreen() {
   );
 }
 
+function yearOfMonth(monthStart: string): number {
+  const year = Number(monthStart.slice(0, 4));
+  return Number.isFinite(year) ? year : new Date().getFullYear();
+}
+
 function MonthNav({
   monthStart,
   history,
+  lines,
+  txns,
   currency,
   onPrev,
   onNext,
@@ -689,144 +988,277 @@ function MonthNav({
 }: {
   monthStart: string;
   history: ReturnType<typeof monthSummaries>;
+  lines: readonly FinanceBudgetLine[];
+  txns: readonly FinanceBudgetTxn[];
   currency: string;
   onPrev: () => void;
   onNext: () => void;
   onSelect: (monthStart: string) => void;
 }) {
-  const { openMenu, toggleMenu, pick } = useFilterMenus();
-  const current = history.find((item) => item.monthStart === monthStart);
+  const [open, setOpen] = useState(false);
+  const [pickerYear, setPickerYear] = useState(() => yearOfMonth(monthStart));
+  const options = useMemo(() => {
+    const byMonth = new Map(history.map((item) => [item.monthStart, item]));
+    return MONTH_SHORT_NAMES.map((label, index) => {
+      const key = `${pickerYear}-${String(index + 1).padStart(2, '0')}-01`;
+      const summary = byMonth.get(key);
+      if (summary) {
+        return {
+          monthStart: key,
+          label,
+          spent: summary.expenseSpent,
+          budget: summary.expensePlanned,
+          over: summary.over,
+        };
+      }
+      const totals = budgetTotals(linesForMonth(lines, txns, key));
+      const status = spendStatus(totals.expensePlanned, totals.expenseSpent);
+      return {
+        monthStart: key,
+        label,
+        spent: totals.expenseSpent,
+        budget: totals.expensePlanned,
+        over: status.over,
+      };
+    });
+  }, [history, lines, pickerYear, txns]);
+
   return (
-    <View style={styles.monthNav}>
-      <View style={styles.monthHead}>
-        <Pressable onPress={onPrev} hitSlop={8} style={styles.monthBtn}>
-          <Text style={styles.monthBtnLabel}>Prev</Text>
-        </Pressable>
-        <Text style={styles.monthTitle}>{monthLabel(monthStart)}</Text>
-        <Pressable onPress={onNext} hitSlop={8} style={styles.monthBtn}>
-          <Text style={styles.monthBtnLabel}>Next</Text>
-        </Pressable>
+    <>
+      <View style={styles.monthNav}>
+        <View style={styles.monthHead}>
+          <Pressable onPress={onPrev} hitSlop={8} style={styles.monthBtn}>
+            <Text style={styles.monthBtnLabel}>Prev</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: open }}
+            onPress={() => {
+              setPickerYear(yearOfMonth(monthStart));
+              setOpen(true);
+            }}
+            style={({ pressed }) => [styles.monthTitleBtn, pressed && styles.monthTitleBtnPressed]}>
+            <Text style={styles.monthTitle}>{monthLabel(monthStart)}</Text>
+            <Text style={styles.monthTitleChev}>▾</Text>
+          </Pressable>
+          <Pressable onPress={onNext} hitSlop={8} style={styles.monthBtn}>
+            <Text style={styles.monthBtnLabel}>Next</Text>
+          </Pressable>
+        </View>
       </View>
-      {history.length > 0 ? (
-        <FilterBar>
-          <FilterDropdown<string>
-            id="month"
-            label="Month"
-            value={monthStart}
-            valueLabel={current ? `${current.label}${current.over ? ' · Over' : ''}` : monthLabel(monthStart)}
-            active={Boolean(current?.over)}
-            open={openMenu === 'month'}
-            options={history.map((item) => ({
-              value: item.monthStart,
-              label: `${item.label} · ${item.over ? `${formatMoney(item.overBy, currency)} over` : 'On track'}`,
-            }))}
-            onToggle={toggleMenu}
-            onSelect={pick(onSelect)}
-          />
-        </FilterBar>
-      ) : null}
-    </View>
+      <Sheet
+        visible={open}
+        title=""
+        onClose={() => setOpen(false)}
+        header={
+          <View style={styles.yearHead}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Previous year"
+              hitSlop={8}
+              onPress={() => setPickerYear((year) => year - 1)}
+              style={({ pressed }) => [styles.yearBtn, pressed && styles.yearBtnPressed]}>
+              <Text style={styles.yearBtnLabel}>‹</Text>
+            </Pressable>
+            <Text style={styles.yearTitle}>{pickerYear}</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Next year"
+              hitSlop={8}
+              onPress={() => setPickerYear((year) => year + 1)}
+              style={({ pressed }) => [styles.yearBtn, pressed && styles.yearBtnPressed]}>
+              <Text style={styles.yearBtnLabel}>›</Text>
+            </Pressable>
+          </View>
+        }>
+        <View style={styles.monthGrid}>
+          {options.map((item) => {
+            const selected = item.monthStart === monthStart;
+            return (
+              <Pressable
+                key={item.monthStart}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                onPress={() => {
+                  onSelect(item.monthStart);
+                  setOpen(false);
+                }}
+                style={({ pressed }) => [
+                  styles.monthTile,
+                  selected && styles.monthTileSelected,
+                  pressed && styles.monthTilePressed,
+                ]}>
+                <Text style={[styles.monthTileLabel, selected && styles.monthTileLabelSelected]} numberOfLines={1}>
+                  {item.label}
+                </Text>
+                <Text
+                  style={[
+                    styles.monthTileSpend,
+                    selected && styles.monthTileSpendSelected,
+                    item.over && styles.figureDanger,
+                  ]}
+                  numberOfLines={1}>
+                  {formatBudgetMoney(item.spent, currency)} / {formatBudgetMoney(item.budget, currency)}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </Sheet>
+    </>
   );
 }
 
-function SpreadToggle({
-  value,
-  onChange,
-}: {
-  value: boolean;
-  onChange: (value: boolean) => void;
-}) {
-  const { openMenu, toggleMenu, pick } = useFilterMenus();
-  const open = openMenu === 'spread';
+function MoreRow({ label, onPress, danger }: { label: string; onPress: () => void; danger?: boolean }) {
   return (
-    <View style={[styles.toggleCard, open && styles.toggleCardOpen]} collapsable={false}>
-      <Text style={styles.toggleTitle}>Periodical bills</Text>
-      <FilterBar>
-        <FilterDropdown<'due' | 'monthly'>
-          id="spread"
-          label="Show"
-          value={value ? 'monthly' : 'due'}
-          valueLabel={value ? 'Monthly amounts' : 'As they fall due'}
-          active={value}
-          open={open}
-          options={[
-            { value: 'due', label: 'As they fall due' },
-            { value: 'monthly', label: 'As monthly amounts' },
-          ]}
-          onToggle={toggleMenu}
-          onSelect={pick((next) => onChange(next === 'monthly'))}
-        />
-      </FilterBar>
-      <Text style={styles.meta}>
-        {value
-          ? 'Every-second-month, quarterly, and yearly bills are divided into a monthly amount and shown in their categories.'
-          : 'Only bills due this month sit in the list. The rest are under Periodical expenses.'}
-      </Text>
-    </View>
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [styles.moreRow, pressed && styles.moreRowPressed]}>
+      <Text style={[styles.moreRowLabel, danger && styles.moreRowDanger]}>{label}</Text>
+    </Pressable>
   );
+}
+
+/** Budget screen amounts: symbol only (e.g. $1,234), never AUD / A$. */
+function formatBudgetMoney(amount: number, currency: string): string {
+  if (!Number.isFinite(amount)) return '—';
+  try {
+    return new Intl.NumberFormat(undefined, {
+      style: 'currency',
+      currency: currency || 'AUD',
+      currencyDisplay: 'narrowSymbol',
+    }).format(amount);
+  } catch {
+    return amount.toFixed(2);
+  }
 }
 
 function MonthStatus({
   incomePlanned,
+  incomeReceivedExtra,
   expensePlanned,
   leftoverPlanned,
+  unspent,
   status,
   currency,
-  surplusSinkName,
+  leftoverLabelName,
+  spreadPeriodical,
+  onSpreadChange,
 }: {
   incomePlanned: number;
+  incomeReceivedExtra: number;
   expensePlanned: number;
   leftoverPlanned: number;
+  unspent: number;
   status: SpendStatus;
   currency: string;
-  surplusSinkName?: string | null;
+  leftoverLabelName: string;
+  spreadPeriodical: boolean;
+  onSpreadChange: (value: boolean) => void;
 }) {
   const deficit = leftoverPlanned < 0;
   const surplus = leftoverPlanned > 0;
-  const leftoverLabel = deficit ? 'Deficit' : leftoverPlanned === 0 ? 'Balanced' : 'Surplus';
+  const planLabel = deficit ? 'Deficit' : leftoverPlanned === 0 ? 'Balanced' : 'Surplus';
+  const spendProgress = status.budget > 0 ? status.spent / status.budget : status.spent > 0 ? 1 : 0;
+  const spendPct = Math.round(Math.min(100, Math.max(0, spendProgress * 100)));
   return (
     <View style={[styles.statusCard, deficit && styles.statusCardOver, surplus && styles.statusCardGood]}>
       <View style={styles.figures}>
-        <Figure label="Income" value={formatMoney(incomePlanned, currency)} />
-        <Figure label="Budgeted" value={formatMoney(expensePlanned, currency)} />
         <Figure
-          label={leftoverLabel}
-          value={formatMoney(Math.abs(leftoverPlanned), currency)}
+          label="Income"
+          value={formatBudgetMoney(incomePlanned, currency)}
+          hint={incomeReceivedExtra > 0 ? `+${formatBudgetMoney(incomeReceivedExtra, currency)}` : undefined}
+        />
+        <Figure label="Budgeted" value={formatBudgetMoney(expensePlanned, currency)} />
+        <Figure
+          label={planLabel}
+          value={formatBudgetMoney(Math.abs(leftoverPlanned), currency)}
           danger={deficit}
           good={surplus}
+          emphasis
         />
       </View>
-      <Text style={[styles.statusCopy, deficit && styles.statusCopyOver, surplus && styles.statusCopyGood]}>
-        {deficit
-          ? `${formatMoney(incomePlanned, currency)} income · ${formatMoney(expensePlanned, currency)} budgeted · ${formatMoney(Math.abs(leftoverPlanned), currency)} short this month.`
-          : leftoverPlanned === 0
-            ? `${formatMoney(incomePlanned, currency)} income matches ${formatMoney(expensePlanned, currency)} budgeted this month.`
-            : `${formatMoney(incomePlanned, currency)} income · ${formatMoney(expensePlanned, currency)} budgeted · ${formatMoney(leftoverPlanned, currency)} surplus this month.`}
-      </Text>
-      {surplusSinkName ? (
-        <Text style={styles.meta}>
-          {deficit
-            ? `Nothing extra is allocated to ${surplusSinkName} until spending is under income.`
-            : leftoverPlanned === 0
-              ? `Leftover after spending is allocated to ${surplusSinkName}.`
-              : `Leftover after actual spending is allocated to ${surplusSinkName}.`}
+      <View style={styles.hudSpendBlock}>
+        <View style={styles.hudSpendHead}>
+          <Text style={[styles.hudSpendAmount, status.over && styles.figureDanger]}>
+            {formatBudgetMoney(status.spent, currency)}
+            <Text style={styles.hudSpendOf}> / {formatBudgetMoney(status.budget, currency)}</Text>
+          </Text>
+          <Text style={[styles.hudSpendPct, status.over && styles.figureDanger]}>{spendPct}%</Text>
+        </View>
+        <HudBar progress={spendProgress} over={status.over} />
+      </View>
+      <View style={styles.hudDivider} />
+      <View style={styles.hudSink}>
+        <Text style={styles.hudSinkLabel}>{leftoverLabelName}</Text>
+        <Text style={[styles.hudSinkValue, unspent > 0 && styles.figureGood, unspent < 0 && styles.figureDanger]}>
+          {formatBudgetMoney(unspent, currency)}
         </Text>
-      ) : null}
-      <MoneyBar progress={status.budget > 0 ? status.spent / status.budget : status.spent > 0 ? 1 : 0} over={status.over} />
-      <Text style={[styles.meta, status.over && styles.statusCopyOver]}>
-        {status.over
-          ? `Spent ${formatMoney(status.spent, currency)} so far — ${formatMoney(status.overBy, currency)} over the month’s budget.`
-          : `Spent ${formatMoney(status.spent, currency)} so far · ${formatMoney(status.left, currency)} of the month’s budget left.`}
-      </Text>
+      </View>
+      <View style={styles.hudSpread}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ selected: !spreadPeriodical }}
+          onPress={() => onSpreadChange(false)}
+          style={[styles.hudSpreadChip, !spreadPeriodical && styles.hudSpreadChipOn]}>
+          <Text style={[styles.hudSpreadLabel, !spreadPeriodical && styles.hudSpreadLabelOn]}>Due</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ selected: spreadPeriodical }}
+          onPress={() => onSpreadChange(true)}
+          style={[styles.hudSpreadChip, spreadPeriodical && styles.hudSpreadChipOn]}>
+          <Text style={[styles.hudSpreadLabel, spreadPeriodical && styles.hudSpreadLabelOn]}>Monthly</Text>
+        </Pressable>
+      </View>
     </View>
   );
 }
 
-function Figure({ label, value, danger, good }: { label: string; value: string; danger?: boolean; good?: boolean }) {
+function HudBar({ progress, over }: { progress: number; over?: boolean }) {
+  const pct = Math.min(100, Math.max(0, progress * 100));
   return (
-    <View style={styles.figure}>
-      <Text style={styles.figureLabel}>{label}</Text>
-      <Text style={[styles.figureValue, danger && styles.figureDanger, good && styles.figureGood]}>{value}</Text>
+    <View style={styles.hudTrack}>
+      <View style={[styles.hudFill, over && styles.hudFillOver, { width: `${pct}%` }]} />
+    </View>
+  );
+}
+
+function Figure({
+  label,
+  value,
+  hint,
+  danger,
+  good,
+  emphasis,
+}: {
+  label: string;
+  value: string;
+  hint?: string;
+  danger?: boolean;
+  good?: boolean;
+  emphasis?: boolean;
+}) {
+  return (
+    <View
+      style={[
+        styles.figure,
+        emphasis && good && styles.figureEmphasisGood,
+        emphasis && danger && styles.figureEmphasisDanger,
+        emphasis && !good && !danger && styles.figureEmphasisMuted,
+      ]}>
+      <Text style={[styles.figureLabel, good && styles.figureLabelGood, danger && styles.figureLabelDanger]}>
+        {label}
+      </Text>
+      <Text
+        style={[styles.figureValue, danger && styles.figureDanger, good && styles.figureGood]}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.7}>
+        {value}
+      </Text>
+      {hint ? <Text style={styles.figureHint}>{hint}</Text> : null}
     </View>
   );
 }
@@ -835,153 +1267,46 @@ function LineGroup({
   title,
   groups,
   monthLines,
-  txns,
   currency,
-  carryByLine,
   canManage,
   canEnter,
-  canRemoveTxn,
   spreadPeriodical,
   onEdit,
   onAdd,
-  onAddSub,
-  onMove,
-  onDeleteTxn,
+  onOpen,
 }: {
   title: string;
   groups: BudgetLineGroup[];
   monthLines: FinanceBudgetLine[];
-  txns: FinanceBudgetTxn[];
   currency: string;
-  carryByLine: ReadonlyMap<string, number>;
   canManage: boolean;
   canEnter: boolean;
-  canRemoveTxn: (id: string) => boolean;
   spreadPeriodical: boolean;
   onEdit: (line: FinanceBudgetLine) => void;
   onAdd: (line: FinanceBudgetLine) => void;
-  onAddSub: (line: FinanceBudgetLine) => void;
-  onMove: (line: FinanceBudgetLine, direction: -1 | 1, amongIds: readonly string[]) => void;
-  onDeleteTxn: (id: string) => void;
+  onOpen: (line: FinanceBudgetLine) => void;
 }) {
   if (groups.length === 0) return null;
-  const parentIds = groups.map((group) => group.parent.id);
   return (
-    <View style={styles.group}>
+    <View style={styles.groupSection}>
       <Text style={styles.groupTitle}>{title}</Text>
-      {groups.map((group, index) => (
-        <BudgetCategoryBlock
-          key={group.parent.id}
-          group={group}
-          monthLines={monthLines}
-          txns={txns}
-          currency={currency}
-          carryByLine={carryByLine}
-          canManage={canManage}
-          canEnter={canEnter}
-          canRemoveTxn={canRemoveTxn}
-          spreadPeriodical={spreadPeriodical}
-          canMoveUp={index > 0}
-          canMoveDown={index < groups.length - 1}
-          onEdit={onEdit}
-          onAdd={onAdd}
-          onAddSub={onAddSub}
-          onMove={onMove}
-          onMoveParent={(direction) => onMove(group.parent, direction, parentIds)}
-          onDeleteTxn={onDeleteTxn}
-        />
-      ))}
-    </View>
-  );
-}
-
-function BudgetCategoryBlock({
-  group,
-  monthLines,
-  txns,
-  currency,
-  carryByLine,
-  canManage,
-  canEnter,
-  canRemoveTxn,
-  spreadPeriodical,
-  canMoveUp,
-  canMoveDown,
-  onEdit,
-  onAdd,
-  onAddSub,
-  onMove,
-  onMoveParent,
-  onDeleteTxn,
-}: {
-  group: BudgetLineGroup;
-  monthLines: FinanceBudgetLine[];
-  txns: FinanceBudgetTxn[];
-  currency: string;
-  carryByLine: ReadonlyMap<string, number>;
-  canManage: boolean;
-  canEnter: boolean;
-  canRemoveTxn: (id: string) => boolean;
-  spreadPeriodical: boolean;
-  canMoveUp: boolean;
-  canMoveDown: boolean;
-  onEdit: (line: FinanceBudgetLine) => void;
-  onAdd: (line: FinanceBudgetLine) => void;
-  onAddSub: (line: FinanceBudgetLine) => void;
-  onMove: (line: FinanceBudgetLine, direction: -1 | 1, amongIds: readonly string[]) => void;
-  onMoveParent: (direction: -1 | 1) => void;
-  onDeleteTxn: (id: string) => void;
-}) {
-  const [expanded, setExpanded] = useState(false);
-  const childCount = group.children.length;
-  const childIds = group.children.map((child) => child.id);
-  return (
-    <View style={styles.lineBlock}>
-      <BudgetLineCard
-        line={group.parent}
-        monthLines={monthLines}
-        txns={txns}
-        currency={currency}
-        carryBalance={carryByLine.get(group.parent.id) ?? 0}
-        canManage={canManage}
-        canEnter={canEnter}
-        canRemoveTxn={canRemoveTxn}
-        spreadPeriodical={spreadPeriodical}
-        childCount={childCount}
-        groupOpen={childCount > 0 ? expanded : undefined}
-        onToggleGroup={childCount > 0 ? () => setExpanded((value) => !value) : undefined}
-        canMoveUp={canMoveUp}
-        canMoveDown={canMoveDown}
-        onMove={onMoveParent}
-        onEdit={() => onEdit(group.parent)}
-        onAdd={() => onAdd(group.parent)}
-        onAddSub={group.parent.parentId ? undefined : () => onAddSub(group.parent)}
-        onDeleteTxn={onDeleteTxn}
-      />
-      {childCount > 0 && expanded
-        ? group.children.map((child, index) => (
-            <View key={child.id} style={styles.subLine}>
-              <BudgetLineCard
-                line={child}
-                monthLines={monthLines}
-                txns={txns}
-                currency={currency}
-                carryBalance={carryByLine.get(child.id) ?? 0}
-                canManage={canManage}
-                canEnter={canEnter}
-                canRemoveTxn={canRemoveTxn}
-                spreadPeriodical={spreadPeriodical}
-                nested
-                canMoveUp={index > 0}
-                canMoveDown={index < group.children.length - 1}
-                onMove={(direction) => onMove(child, direction, childIds)}
-                onEdit={() => onEdit(child)}
-                onAdd={() => onAdd(child)}
-                onDeleteTxn={onDeleteTxn}
-              />
-            </View>
-          ))
-        : null}
+      <View style={styles.cardList}>
+        {groups.map((group) => (
+          <BudgetLineCard
+            key={group.parent.id}
+            line={group.parent}
+            monthLines={monthLines}
+            currency={currency}
+            childCount={group.children.length}
+            canManage={canManage}
+            canEnter={canEnter}
+            spreadPeriodical={spreadPeriodical}
+            onEdit={() => onEdit(group.parent)}
+            onAdd={() => onAdd(group.parent)}
+            onOpen={() => onOpen(group.parent)}
+          />
+        ))}
+      </View>
     </View>
   );
 }
@@ -989,223 +1314,101 @@ function BudgetCategoryBlock({
 function BudgetLineCard({
   line,
   monthLines,
-  txns,
   currency,
-  carryBalance = 0,
+  childCount = 0,
   canManage,
   canEnter,
-  canRemoveTxn,
   spreadPeriodical,
-  nested,
-  childCount = 0,
-  groupOpen,
-  onToggleGroup,
-  canMoveUp,
-  canMoveDown,
-  onMove,
   onEdit,
   onAdd,
-  onAddSub,
-  onDeleteTxn,
+  onOpen,
 }: {
   line: FinanceBudgetLine;
   monthLines: FinanceBudgetLine[];
-  txns: FinanceBudgetTxn[];
   currency: string;
-  carryBalance?: number;
+  childCount?: number;
   canManage: boolean;
   canEnter: boolean;
-  canRemoveTxn: (id: string) => boolean;
   spreadPeriodical: boolean;
-  nested?: boolean;
-  childCount?: number;
-  groupOpen?: boolean;
-  onToggleGroup?: () => void;
-  canMoveUp?: boolean;
-  canMoveDown?: boolean;
-  onMove?: (direction: -1 | 1) => void;
   onEdit: () => void;
   onAdd: () => void;
-  onAddSub?: () => void;
-  onDeleteTxn: (id: string) => void;
+  onOpen: () => void;
 }) {
-  const [entriesOpen, setEntriesOpen] = useState(false);
   const grouped = childCount > 0;
-  const open = grouped ? Boolean(groupOpen) : entriesOpen;
-  const entries = useMemo(() => txnsForBudgetLine(txns, line.id), [line.id, txns]);
   const rolled = useMemo(() => rollupLine(line, monthLines), [line, monthLines]);
   const status = spendStatus(rolled.planned, rolled.spent);
   const capture = Boolean(line.captureSurplus);
   const expected = !grouped && variableBillExpected({ ...line, ...rolled });
-  const meta = grouped
-    ? `${childCount} ${childCount === 1 ? 'subcategory' : 'subcategories'} · ${open ? 'hide' : 'show'}`
-    : `${entries.length > 0 ? `${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}` : 'No entries'}${open ? ' · hide' : ' · show'}`;
+  const schedule = grouped
+    ? `${childCount} ${childCount === 1 ? 'subcategory' : 'subcategories'}`
+    : line.repeatCycle
+      ? repeatCycleLabel(line.repeatCycle)
+      : line.cadence === 'monthly'
+        ? ''
+        : spreadPeriodical
+          ? `${cadenceLabel(line.cadence)} · monthly`
+          : `${cadenceLabel(line.cadence)} · ${cadenceDueLabel(line.cadence, line.anchorMonth)}`;
   return (
-    <View style={[styles.line, nested && styles.lineNested]}>
-      <Pressable
-        onPress={() => (grouped ? onToggleGroup?.() : setEntriesOpen((value) => !value))}
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
-        style={styles.lineHead}>
-        <View style={styles.lineHeadRow}>
-          <View style={styles.previewCopy}>
-            <Text style={[styles.lineName, nested && styles.subName]}>{line.name}</Text>
-            <View style={styles.lineFigures}>
-              <Figure
-                label={capture ? 'Target' : expected ? 'Expected' : 'Budget'}
-                value={`${expected ? '≈ ' : ''}${formatMoney(status.budget, currency)}`}
-              />
-              <Figure label={capture ? 'Allocated' : 'Spent'} value={formatMoney(status.spent, currency)} good={capture && status.spent > 0} />
-              <Figure
-                label={
-                  capture
-                    ? status.over
-                      ? 'Above target'
-                      : status.budget > 0
-                        ? 'To target'
-                        : 'Leftover'
-                    : line.kind === 'income'
-                      ? status.over
-                        ? 'Over set'
-                        : 'To go'
-                      : status.over
-                        ? 'Over by'
-                        : 'Left'
-                }
-                value={formatMoney(status.over ? status.overBy : status.left, currency)}
-                danger={!capture && line.kind === 'expense' && status.over}
-                good={capture && status.over}
-              />
-            </View>
-            <Text style={styles.lineMeta}>
-              {capture ? 'Leftover after spending is allocated here · ' : line.autoApply ? 'Direct debit · ' : ''}
-              {line.cadence === 'monthly'
-                ? ''
-                : spreadPeriodical
-                  ? `${cadenceLabel(line.cadence)} · as monthly · `
-                  : `${cadenceLabel(line.cadence)} · due ${cadenceDueLabel(line.cadence, line.anchorMonth)} · `}
-              {meta}
-            </Text>
-            {carryBalance !== 0 ? (
-              <Text style={[styles.carryNote, carryBalance < 0 ? styles.carryNoteOver : styles.carryNoteUnder]}>
-                Running {formatCarryBalance(carryBalance, (n) => formatMoney(n, currency))}
-              </Text>
-            ) : null}
-          </View>
-          {grouped ? <Text style={styles.chevron}>{open ? '▾' : '▸'}</Text> : null}
+    <View style={styles.categoryCard}>
+      <Pressable onPress={onOpen} accessibilityRole="button" style={styles.categoryCardTap}>
+        <View style={styles.categoryCardHead}>
+          <Text style={styles.lineName}>{line.name}</Text>
+          {schedule ? <Text style={styles.lineMeta}>{schedule}</Text> : null}
+        </View>
+        <View style={styles.lineFigures}>
+          <Figure
+            label={
+              capture ? 'Target' : line.kind === 'income' || expected ? 'Expected' : 'Budget'
+            }
+            value={`${expected ? '≈ ' : ''}${formatBudgetMoney(status.budget, currency)}`}
+          />
+          <Figure
+            label={capture ? 'Allocated' : line.kind === 'income' ? 'Received' : 'Spent'}
+            value={formatBudgetMoney(status.spent, currency)}
+            good={(capture || line.kind === 'income') && status.spent > 0}
+          />
+          <Figure
+            label={
+              capture
+                ? status.over
+                  ? 'Above target'
+                  : status.budget > 0
+                    ? 'To target'
+                    : 'Leftover'
+                : line.kind === 'income'
+                  ? status.over
+                    ? 'Above'
+                    : 'To go'
+                  : status.over
+                    ? 'Over by'
+                    : 'Left'
+            }
+            value={formatBudgetMoney(status.over ? status.overBy : status.left, currency)}
+            danger={!capture && line.kind === 'expense' && status.over}
+            good={capture && status.over}
+          />
         </View>
       </Pressable>
-      <View style={styles.lineTrack}>
-        <View style={styles.lineBar}>
-          <MoneyBar progress={lineProgress(rolled)} over={!capture && status.over && line.kind === 'expense'} />
-        </View>
-        {canEnter ? (
-          <Pressable
-            onPress={(event) => {
-              event.stopPropagation?.();
-              onAdd();
-            }}
-            accessibilityRole="button"
-            accessibilityLabel={line.kind === 'income' ? `Add income to ${line.name}` : `Add expense to ${line.name}`}
-            style={({ pressed }) => [styles.addBtn, pressed && styles.addBtnPressed]}>
-            <Text style={styles.addBtnLabel}>Add</Text>
-          </Pressable>
-        ) : null}
-      </View>
-      {canManage ? (
-        <View style={styles.lineActions}>
-          {onMove ? (
-            <>
-              <Pressable
-                onPress={(event) => {
-                  event.stopPropagation?.();
-                  onMove(-1);
-                }}
-                disabled={!canMoveUp}
-                hitSlop={8}>
-                <Text style={[styles.edit, !canMoveUp && styles.moveDisabled]}>Up</Text>
-              </Pressable>
-              <Pressable
-                onPress={(event) => {
-                  event.stopPropagation?.();
-                  onMove(1);
-                }}
-                disabled={!canMoveDown}
-                hitSlop={8}>
-                <Text style={[styles.edit, !canMoveDown && styles.moveDisabled]}>Down</Text>
-              </Pressable>
-            </>
-          ) : null}
-          <Pressable
-            onPress={(event) => {
-              event.stopPropagation?.();
-              onEdit();
-            }}
-            hitSlop={8}>
-            <Text style={styles.edit}>Edit</Text>
-          </Pressable>
-          {onAddSub ? (
+      {canEnter || canManage ? (
+        <View style={styles.categoryActions}>
+          {canEnter ? (
             <Pressable
-              onPress={(event) => {
-                event.stopPropagation?.();
-                onAddSub();
-              }}
-              hitSlop={8}>
-              <Text style={styles.edit}>Add subcategory</Text>
+              onPress={onAdd}
+              accessibilityRole="button"
+              accessibilityLabel={`Add to ${line.name}`}
+              style={({ pressed }) => [styles.categoryActionPrimary, pressed && styles.categoryActionPressed]}>
+              <Text style={styles.categoryActionPrimaryLabel}>Add</Text>
             </Pressable>
           ) : null}
-        </View>
-      ) : null}
-      {open && !grouped ? (
-        entries.length === 0 ? (
-          <Text style={styles.lineMeta}>No entries this month.</Text>
-        ) : (
-          <View style={styles.entries}>
-            {entries.map((txn) => (
-              <View key={txn.id} style={styles.txnRow}>
-                <Text style={styles.txnDate}>{formatTxnDate(txn.date)}</Text>
-                <Text style={styles.txnDesc} numberOfLines={2}>
-                  {txn.description}
-                </Text>
-                <Text
-                  style={[
-                    styles.txnAmount,
-                    line.kind === 'expense' && txn.amount > 0 ? styles.txnReturn : null,
-                  ]}>
-                  {formatMoney(budgetTxnDisplayAmount(txn.amount, line.kind), currency)}
-                </Text>
-                {canRemoveTxn(txn.id) ? (
-                  <Pressable onPress={() => onDeleteTxn(txn.id)} hitSlop={8}>
-                    <Text style={styles.remove}>Remove</Text>
-                  </Pressable>
-                ) : null}
-              </View>
-            ))}
-          </View>
-        )
-      ) : null}
-      {open && grouped && entries.length > 0 ? (
-        <View style={styles.entries}>
-          {entries.map((txn) => (
-            <View key={txn.id} style={styles.txnRow}>
-              <Text style={styles.txnDate}>{formatTxnDate(txn.date)}</Text>
-              <Text style={styles.txnDesc} numberOfLines={2}>
-                {txn.description}
-              </Text>
-              <Text
-                style={[
-                  styles.txnAmount,
-                  line.kind === 'expense' && txn.amount > 0 ? styles.txnReturn : null,
-                ]}>
-                {formatMoney(budgetTxnDisplayAmount(txn.amount, line.kind), currency)}
-              </Text>
-              {canRemoveTxn(txn.id) ? (
-                <Pressable onPress={() => onDeleteTxn(txn.id)} hitSlop={8}>
-                  <Text style={styles.remove}>Remove</Text>
-                </Pressable>
-              ) : null}
-            </View>
-          ))}
+          {canManage ? (
+            <Pressable
+              onPress={onEdit}
+              accessibilityRole="button"
+              accessibilityLabel={`Edit ${line.name}`}
+              style={({ pressed }) => [styles.categoryActionSecondary, pressed && styles.categoryActionPressed]}>
+              <Text style={styles.categoryActionSecondaryLabel}>Edit</Text>
+            </Pressable>
+          ) : null}
         </View>
       ) : null}
     </View>
@@ -1253,7 +1456,7 @@ function PeriodicalSection({
                 <Text style={styles.lineName}>{linePathName(line, allLines)}</Text>
                 <Text style={styles.lineMeta}>
                   {line.kind === 'income' ? 'Income · ' : ''}
-                  {cadenceLabel(line.cadence)} · {formatMoney(line.planned, currency)}
+                  {cadenceLabel(line.cadence)} · {formatBudgetMoney(line.planned, currency)}
                   {line.autoApply ? ' · Direct debit' : ''}
                 </Text>
                 <View style={styles.monthChips}>
@@ -1278,6 +1481,90 @@ function PeriodicalSection({
   );
 }
 
+function IgnoredSection({
+  txns,
+  currency,
+  canEditTxn,
+  onReclassifyTxn,
+  onDeleteTxn,
+}: {
+  txns: FinanceBudgetTxn[];
+  currency: string;
+  canEditTxn: (id: string) => boolean;
+  onReclassifyTxn: (txn: FinanceBudgetTxn) => void;
+  onDeleteTxn: (id: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  if (txns.length === 0) return null;
+  return (
+    <View style={styles.group}>
+      <Pressable
+        onPress={() => setOpen((value) => !value)}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        style={styles.periodicalHead}>
+        <View style={styles.previewCopy}>
+          <Text style={styles.groupTitle}>Ignored / transfers</Text>
+          <Text style={styles.meta}>
+            {open ? 'Hide' : 'Show'} {txns.length} {txns.length === 1 ? 'entry' : 'entries'}
+          </Text>
+        </View>
+        <Text style={styles.chevron}>{open ? '▾' : '▸'}</Text>
+      </Pressable>
+      {open ? (
+        <View style={styles.entries}>
+          {txns.map((txn) => (
+            <BudgetTxnRow
+              key={txn.id}
+              txn={txn}
+              amount={formatBudgetMoney(txn.amount, currency)}
+              canEdit={canEditTxn(txn.id)}
+              onReclassify={() => onReclassifyTxn(txn)}
+              onDelete={() => onDeleteTxn(txn.id)}
+            />
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+function BudgetTxnRow({
+  txn,
+  amount,
+  returnStyle,
+  canEdit,
+  onReclassify,
+  onDelete,
+}: {
+  txn: FinanceBudgetTxn;
+  amount: string;
+  returnStyle?: boolean;
+  canEdit: boolean;
+  onReclassify: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <View style={styles.txnRow}>
+      <Text style={styles.txnDate}>{formatTxnDate(txn.date)}</Text>
+      <Text style={styles.txnDesc} numberOfLines={2}>
+        {txn.description}
+      </Text>
+      <Text style={[styles.txnAmount, returnStyle ? styles.txnReturn : null]}>{amount}</Text>
+      {canEdit ? (
+        <View style={styles.txnActions}>
+          <Pressable onPress={onReclassify} hitSlop={8} accessibilityRole="button" accessibilityLabel="Move category">
+            <Text style={styles.edit}>Move</Text>
+          </Pressable>
+          <Pressable onPress={onDelete} hitSlop={8}>
+            <Text style={styles.remove}>Remove</Text>
+          </Pressable>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 function formatTxnDate(iso: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
   if (!match) return iso;
@@ -1289,60 +1576,256 @@ function formatTxnDate(iso: string): string {
 
 const styles = StyleSheet.create({
   statusCard: {
-    backgroundColor: colors.bgCard,
+    backgroundColor: colors.bgElevated,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: radius.lg,
     padding: space.md,
-    gap: 12,
+    gap: 14,
+    zIndex: 1,
   },
   statusCardOver: {
-    borderColor: colors.danger,
-    backgroundColor: colors.dangerBg,
+    borderColor: 'rgba(240, 113, 120, 0.45)',
   },
   statusCardGood: {
+    borderColor: 'rgba(62, 207, 191, 0.4)',
+  },
+  figures: { flexDirection: 'row', gap: 8 },
+  figure: {
+    flex: 1,
+    minWidth: 0,
+    gap: 4,
+    backgroundColor: colors.bgHover,
+    borderRadius: radius.md,
+    paddingVertical: 10,
+    paddingHorizontal: 8,
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
+  figureEmphasisGood: {
+    backgroundColor: colors.accentSoft,
+    borderColor: 'rgba(62, 207, 191, 0.35)',
+  },
+  figureEmphasisDanger: {
+    backgroundColor: colors.dangerBg,
+    borderColor: 'rgba(240, 113, 120, 0.4)',
+  },
+  figureEmphasisMuted: {
+    backgroundColor: colors.bgCard,
+    borderColor: colors.border,
+  },
+  figureLabel: {
+    color: colors.textDim,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.9,
+    textTransform: 'uppercase',
+  },
+  figureLabelGood: { color: colors.accent },
+  figureLabelDanger: { color: colors.danger },
+  figureValue: {
+    color: colors.text,
+    fontSize: 15,
+    fontWeight: '800',
+    letterSpacing: -0.4,
+    fontVariant: ['tabular-nums'],
+  },
+  figureHint: { color: colors.accent, fontSize: 11, fontWeight: '700' },
+  figureDanger: { color: colors.danger },
+  figureGood: { color: colors.accent },
+  hudSpendBlock: { gap: 8 },
+  hudSpendHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 12 },
+  hudSpendAmount: { color: colors.text, fontSize: 13, fontWeight: '800' },
+  hudSpendOf: { color: colors.textMuted, fontWeight: '600' },
+  hudSpendPct: { color: colors.textMuted, fontSize: 12, fontWeight: '800', letterSpacing: 0.4 },
+  hudTrack: {
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: colors.bgHover,
+    overflow: 'hidden',
+  },
+  hudFill: {
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: colors.accent,
+  },
+  hudFillOver: {
+    backgroundColor: colors.danger,
+  },
+  hudDivider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.border,
+  },
+  hudSink: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  hudSinkLabel: {
+    color: colors.textDim,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+    textTransform: 'uppercase',
+  },
+  hudSinkValue: { color: colors.text, fontSize: 14, fontWeight: '800', letterSpacing: -0.2 },
+  hudSpread: {
+    flexDirection: 'row',
+    gap: 6,
+    backgroundColor: colors.bgHover,
+    borderRadius: radius.md,
+    padding: 4,
+  },
+  hudSpreadChip: {
+    flex: 1,
+    minHeight: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.sm,
+  },
+  hudSpreadChipOn: {
+    backgroundColor: colors.bgCard,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  hudSpreadLabel: { color: colors.textMuted, fontSize: 12, fontWeight: '700' },
+  hudSpreadLabelOn: { color: colors.text },
+  meta: { color: colors.textMuted, fontSize: 13 },
+  actionsHud: {
+    backgroundColor: colors.bgElevated,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.lg,
+    padding: space.md,
+    gap: 8,
+  },
+  actionsHudRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  addItemBtn: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.md,
+    backgroundColor: colors.accent,
+    paddingHorizontal: 14,
+  },
+  addItemBtnPressed: { opacity: 0.86 },
+  addItemBtnLabel: { color: colors.bg, fontSize: 14, fontWeight: '800' },
+  actionCue: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    minHeight: 44,
+    paddingHorizontal: 12,
+    borderRadius: radius.md,
+    borderWidth: 1,
+  },
+  actionCueBank: {
+    backgroundColor: colors.accentSoft,
+    borderColor: 'rgba(62, 207, 191, 0.35)',
+  },
+  actionCueCarry: {
+    backgroundColor: colors.bgHover,
+    borderColor: colors.border,
+  },
+  actionCuePressed: { opacity: 0.86 },
+  actionCueDisabled: { opacity: 0.45 },
+  actionCueLabel: { color: colors.text, fontSize: 14, fontWeight: '800', flex: 1, minWidth: 0 },
+  actionCueLabelBank: { color: colors.accent },
+  actionCueChevron: { color: colors.textMuted, fontSize: 18, fontWeight: '700' },
+  moreMenuBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 44,
+    paddingHorizontal: 14,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.bgCard,
+  },
+  moreMenuBtnOpen: {
     borderColor: colors.accent,
     backgroundColor: colors.accentSoft,
   },
-  figures: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
-  figure: { flex: 1, minWidth: 96, gap: 2 },
-  figureLabel: { color: colors.textMuted, fontSize: 11, fontWeight: '700', textTransform: 'uppercase' },
-  figureValue: { color: colors.text, fontSize: 18, fontWeight: '800' },
-  figureDanger: { color: colors.danger },
-  figureGood: { color: colors.accent },
-  statusCopy: { color: colors.text, fontSize: 14, lineHeight: 20, fontWeight: '600' },
-  statusCopyOver: { color: colors.danger },
-  statusCopyGood: { color: colors.accent },
-  meta: { color: colors.textMuted, fontSize: 13 },
-  toggleCard: {
-    backgroundColor: colors.bgCard,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.lg,
-    padding: space.md,
-    gap: 10,
-    overflow: 'visible',
-    zIndex: 1,
+  moreMenuBtnPressed: { opacity: 0.86 },
+  moreMenuBtnLabel: { color: colors.text, fontSize: 14, fontWeight: '800' },
+  moreMenuBtnCaret: { color: colors.textMuted, fontSize: 12, fontWeight: '800', marginTop: 1 },
+  moreList: { gap: 0 },
+  moreRow: {
+    paddingVertical: 14,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
   },
-  toggleCardOpen: { zIndex: 50, elevation: 50 },
-  toggleTitle: { color: colors.text, fontSize: 13, fontWeight: '800', textTransform: 'uppercase' },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  carryBanner: {
-    backgroundColor: colors.bgCard,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.lg,
-    padding: space.md,
-    gap: 4,
-  },
-  carryBannerTitle: { color: colors.text, fontSize: 14, fontWeight: '800' },
-  carryBannerMeta: { color: colors.textMuted, fontSize: 12, lineHeight: 18 },
-  carryNote: { fontSize: 12, fontWeight: '700' },
-  carryNoteOver: { color: colors.danger },
-  carryNoteUnder: { color: colors.accent },
+  moreRowPressed: { opacity: 0.7 },
+  moreRowLabel: { color: colors.text, fontSize: 16, fontWeight: '700' },
+  moreRowDanger: { color: colors.danger },
   monthNav: { gap: 10 },
   monthHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  monthTitleBtn: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: radius.sm,
+  },
+  monthTitleBtnPressed: { opacity: 0.75 },
   monthTitle: { color: colors.text, fontSize: 18, fontWeight: '800' },
+  monthTitleChev: { color: colors.textDim, fontSize: 12, fontWeight: '700' },
+  yearHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingBottom: space.sm,
+  },
+  yearBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.bgCard,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  yearBtnPressed: { opacity: 0.75 },
+  yearBtnLabel: { color: colors.accent, fontSize: 22, fontWeight: '700', lineHeight: 24 },
+  yearTitle: { color: colors.text, fontSize: 22, fontWeight: '800' },
+  monthGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  monthTile: {
+    flexGrow: 1,
+    flexBasis: '46%',
+    minHeight: 64,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.bgHover,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    justifyContent: 'center',
+    gap: 4,
+  },
+  monthTileSelected: {
+    borderColor: colors.accent,
+    backgroundColor: colors.accentSoft,
+  },
+  monthTilePressed: { opacity: 0.85 },
+  monthTileLabel: { color: colors.text, fontSize: 15, fontWeight: '800' },
+  monthTileLabelSelected: { color: colors.accent },
+  monthTileSpend: {
+    color: colors.textDim,
+    fontSize: 12,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  monthTileSpendSelected: { color: colors.accent },
   monthBtn: {
     borderWidth: 1,
     borderColor: colors.border,
@@ -1352,6 +1835,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   monthBtnLabel: { color: colors.accent, fontSize: 13, fontWeight: '700' },
+  groupSection: { gap: 10 },
   group: {
     backgroundColor: colors.bgCard,
     borderWidth: 1,
@@ -1361,34 +1845,62 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   groupTitle: { color: colors.text, fontSize: 16, fontWeight: '800' },
-  lineBlock: { gap: 0 },
-  line: { gap: 6, paddingVertical: 8, borderTopWidth: 1, borderTopColor: colors.border },
-  lineNested: { borderTopWidth: 0, paddingTop: 4 },
-  subLine: { paddingLeft: 16, borderLeftWidth: 2, borderLeftColor: colors.border, marginLeft: 4 },
-  subName: { fontSize: 15, fontWeight: '700' },
-  lineHead: { gap: 8 },
-  lineHeadRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 },
-  previewCopy: { flex: 1, minWidth: 0, gap: 8 },
+  cardList: { gap: 10 },
+  categoryCard: {
+    backgroundColor: colors.bgElevated,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.lg,
+    padding: space.md,
+    gap: 12,
+  },
+  categoryCardTap: { gap: 10 },
+  categoryCardHead: { gap: 2 },
   lineName: { color: colors.text, fontSize: 16, fontWeight: '800' },
-  lineFigures: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  lineFigures: { flexDirection: 'row', gap: 8 },
   lineMeta: { color: colors.textDim, fontSize: 12 },
-  lineTrack: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  lineBar: { flex: 1, minWidth: 0, justifyContent: 'center' },
-  addBtn: {
-    flexShrink: 0,
+  categoryActions: { flexDirection: 'row', gap: 8 },
+  categoryActionPrimary: {
+    flex: 1,
     minHeight: 44,
-    minWidth: 72,
-    paddingHorizontal: 18,
-    borderRadius: radius.md,
-    backgroundColor: colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
+    borderRadius: radius.md,
+    backgroundColor: colors.accent,
+    paddingHorizontal: 14,
   },
-  addBtnPressed: { opacity: 0.86 },
-  addBtnLabel: { color: colors.bg, fontSize: 16, fontWeight: '800' },
-  lineActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 16 },
+  categoryActionSecondary: {
+    flex: 1,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.bgHover,
+    paddingHorizontal: 14,
+  },
+  categoryActionPressed: { opacity: 0.86 },
+  categoryActionPrimaryLabel: { color: colors.bg, fontSize: 14, fontWeight: '800' },
+  categoryActionSecondaryLabel: { color: colors.text, fontSize: 14, fontWeight: '800' },
+  subPickList: { gap: 0 },
+  subPickRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 14,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
+  subPickRowPressed: { opacity: 0.7 },
+  subPickCopy: { flex: 1, minWidth: 0, gap: 2 },
+  subPickLabel: { color: colors.text, fontSize: 16, fontWeight: '700' },
+  subPickMeta: { color: colors.textDim, fontSize: 12, fontWeight: '600' },
+  subPickFigures: { alignItems: 'flex-end', gap: 2, flexShrink: 0 },
+  subPickTracking: { color: colors.text, fontSize: 13, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  subPickRemainder: { color: colors.textMuted, fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  subPickChevron: { color: colors.textMuted, fontSize: 18, fontWeight: '700' },
   edit: { color: colors.accent, fontSize: 12, fontWeight: '700' },
-  moveDisabled: { color: colors.textDim },
   remove: { color: colors.danger, fontSize: 12, fontWeight: '700' },
   entries: { gap: 4 },
   txnRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingVertical: 4 },
@@ -1396,8 +1908,10 @@ const styles = StyleSheet.create({
   txnDesc: { color: colors.text, fontSize: 13, flex: 1, minWidth: 0, lineHeight: 18 },
   txnAmount: { color: colors.text, fontSize: 12, fontWeight: '700', flexShrink: 0 },
   txnReturn: { color: colors.accent },
+  txnActions: { flexDirection: 'row', flexShrink: 0, gap: 10, alignItems: 'center' },
   periodicalHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   chevron: { color: colors.textMuted, fontSize: 18, fontWeight: '700' },
+  previewCopy: { flex: 1, minWidth: 0, gap: 8 },
   periodicalRow: { gap: 6, paddingVertical: 10, borderTopWidth: 1, borderTopColor: colors.border },
   monthChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   monthChip: {

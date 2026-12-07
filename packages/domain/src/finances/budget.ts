@@ -30,7 +30,9 @@ export const MONTH_LONG_NAMES = [
 
 export const MONTH_SHORT_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
 
-export const DEFAULT_INCOME_LINES = ['Salary', 'Other income'] as const;
+export const DEFAULT_INCOME_LINES = ['Salary', 'Sundry income'] as const;
+export const SUNDRY_INCOME_NAME = 'Sundry income';
+export const LEGACY_OTHER_INCOME_NAME = 'Other income';
 export const DEFAULT_EXPENSE_LINES = [
   'Housing',
   'Groceries',
@@ -41,11 +43,13 @@ export const DEFAULT_EXPENSE_LINES = [
   'Childcare',
   'Entertainment',
   'Subscriptions',
-  'Savings & Investments',
+  'Savings',
   'Other',
 ] as const;
 
-export const SURPLUS_CAPTURE_NAME = 'Savings & Investments';
+/** Default label for month leftover (not a funded savings category). */
+export const SURPLUS_CAPTURE_NAME = 'Leftover';
+export const LEGACY_SURPLUS_CAPTURE_NAMES = ['Savings & Investments', 'Savings and Investments', 'Buffer'] as const;
 
 export type DefaultBudgetSeed = {
   kind: FinanceBudgetLineKind;
@@ -60,8 +64,14 @@ export const DEFAULT_BUDGET_SEED: readonly DefaultBudgetSeed[] = [
     kind: 'expense' as const,
     name,
     position: DEFAULT_INCOME_LINES.length + index,
-    captureSurplus: name === SURPLUS_CAPTURE_NAME,
+    captureSurplus: false as const,
   })),
+  {
+    kind: 'expense' as const,
+    name: SURPLUS_CAPTURE_NAME,
+    position: DEFAULT_INCOME_LINES.length + DEFAULT_EXPENSE_LINES.length,
+    captureSurplus: true,
+  },
 ];
 
 const MONTH_START = /^(\d{4})-(\d{2})-01$/;
@@ -353,7 +363,62 @@ export const SURPLUS_ALLOCATE_MERCHANT_KEY = 'SURPLUS-ALLOCATION';
 
 export function looksLikeSurplusCaptureName(name: string): boolean {
   const value = name.trim().toLowerCase();
-  return value === 'savings' || value === 'savings & investments' || value === 'savings and investments';
+  return (
+    value === 'leftover' ||
+    value === 'buffer' ||
+    value === 'savings' ||
+    value === 'savings & investments' ||
+    value === 'savings and investments'
+  );
+}
+
+export function looksLikeSundryIncomeName(name: string): boolean {
+  const value = name.trim().toLowerCase();
+  return value === 'sundry income' || value === 'other income' || value === 'sundry';
+}
+
+/** Income used for month leftover: received money counts even when above the plan. */
+export function effectiveIncome(totals: Pick<{ incomePlanned: number; incomeSpent: number }, 'incomePlanned' | 'incomeSpent'>): number {
+  return roundMoney(Math.max(totals.incomePlanned, totals.incomeSpent));
+}
+
+/** Unspent cash this month after real category spend (capture line already excluded from totals). */
+export function monthUnspent(totals: {
+  incomePlanned: number;
+  incomeSpent: number;
+  expenseSpent: number;
+}): number {
+  return roundMoney(Math.max(0, effectiveIncome(totals) - Math.max(0, totals.expenseSpent)));
+}
+
+export function sundryIncomeLine<T extends { kind: FinanceBudgetLineKind; name: string }>(lines: readonly T[]): T | undefined {
+  return lines.find((line) => line.kind === 'income' && looksLikeSundryIncomeName(line.name));
+}
+
+export type EnsureNamedLineAction =
+  | { action: 'rename'; lineId: string; name: string }
+  | { action: 'insert'; name: string }
+  | null;
+
+/** Rename legacy Other income, or insert Sundry income when missing. */
+export function ensureSundryIncomeAction(
+  lines: readonly Pick<FinanceBudgetLine, 'id' | 'kind' | 'name'>[],
+): EnsureNamedLineAction {
+  const existing = sundryIncomeLine(lines);
+  if (!existing) return { action: 'insert', name: SUNDRY_INCOME_NAME };
+  if (existing.name !== SUNDRY_INCOME_NAME) return { action: 'rename', lineId: existing.id, name: SUNDRY_INCOME_NAME };
+  return null;
+}
+
+/** Rename legacy Savings & Investments capture lines to Leftover (Buffer label is kept). */
+export function ensureLeftoverCaptureAction(
+  lines: readonly Pick<FinanceBudgetLine, 'id' | 'kind' | 'name' | 'captureSurplus' | 'parentId'>[],
+): EnsureNamedLineAction {
+  const capture = lines.find((line) => isSurplusCaptureLine(line));
+  if (!capture) return { action: 'insert', name: SURPLUS_CAPTURE_NAME };
+  const name = capture.name.trim().toLowerCase();
+  if (name === 'leftover' || name === 'buffer') return null;
+  return { action: 'rename', lineId: capture.id, name: SURPLUS_CAPTURE_NAME };
 }
 
 export function isSurplusCaptureLine(line: Pick<FinanceBudgetLine, 'captureSurplus' | 'kind' | 'parentId'>): boolean {
@@ -500,18 +565,18 @@ export function budgetTotals(lines: readonly FinanceBudgetLine[]): FinanceBudget
   };
 }
 
+/** @deprecated Leftover is shown on the month card; kept for tests that compute the same figure. */
 export function surplusToAllocate(
   monthLines: readonly FinanceBudgetLine[],
   monthTxns: readonly FinanceBudgetTxn[],
   sinkId: string,
 ): number {
   const totals = budgetTotals(monthLines);
-  const income = Math.max(totals.incomeSpent, totals.incomePlanned);
   const otherSink = monthTxns.reduce((sum, txn) => {
     if (txn.ignored || txn.lineId !== sinkId || isSurplusAllocateTxn(txn)) return sum;
     return sum + Math.abs(txn.amount);
   }, 0);
-  return roundMoney(Math.max(0, income - totals.expenseSpent - otherSink));
+  return roundMoney(Math.max(0, effectiveIncome(totals) - totals.expenseSpent - otherSink));
 }
 
 export type SurplusAllocateAction = {
@@ -522,35 +587,27 @@ export type SurplusAllocateAction = {
   action: 'insert' | 'update' | 'delete';
 };
 
+/**
+ * Only deletes legacy auto “Surplus allocated” rows. Leftover is computed for the month card
+ * and must not be stored as a fake spend against Savings / Leftover.
+ */
 export function surplusAllocateActions(
   lines: readonly FinanceBudgetLine[],
   txns: readonly FinanceBudgetTxn[],
-  now: Date = new Date(),
+  _now: Date = new Date(),
 ): SurplusAllocateAction[] {
-  const sink = surplusCaptureLine(lines);
-  if (!sink) return [];
-  const current = monthStartIso(now);
-  const months = budgetMonthStarts(txns, now);
+  const sinkIds = new Set(lines.filter((line) => isSurplusCaptureLine(line)).map((line) => line.id));
   const actions: SurplusAllocateAction[] = [];
-  for (const monthStart of months) {
-    if (monthStart > current) continue;
-    const monthLines = linesForMonth(lines, txns, monthStart);
-    const monthTxns = txnsInMonth(txns, monthStart);
-    const existing = monthTxns.find((txn) => txn.lineId === sink.id && isSurplusAllocateTxn(txn));
-    const amount = surplusToAllocate(monthLines, monthTxns, sink.id);
-    if (amount <= 0) {
-      if (existing) {
-        actions.push({ lineId: sink.id, monthStart, amount: 0, txnId: existing.id, action: 'delete' });
-      }
-      continue;
-    }
-    if (existing) {
-      if (roundMoney(Math.abs(existing.amount)) !== amount) {
-        actions.push({ lineId: sink.id, monthStart, amount, txnId: existing.id, action: 'update' });
-      }
-      continue;
-    }
-    actions.push({ lineId: sink.id, monthStart, amount, action: 'insert' });
+  for (const txn of txns) {
+    if (!isSurplusAllocateTxn(txn)) continue;
+    if (txn.lineId && sinkIds.size > 0 && !sinkIds.has(txn.lineId)) continue;
+    actions.push({
+      lineId: txn.lineId ?? '',
+      monthStart: txn.date.length >= 7 ? `${txn.date.slice(0, 7)}-01` : monthStartIso(),
+      amount: 0,
+      txnId: txn.id,
+      action: 'delete',
+    });
   }
   return actions;
 }

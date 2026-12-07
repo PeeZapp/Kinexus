@@ -250,7 +250,7 @@ export async function syncFeed(
         .filter((txn): txn is NonNullable<typeof txn> => txn !== null);
       let storedQuery = admin
         .from('finance_bank_feed_txns')
-        .select('id, external_id, account_id, txn_date, amount, executed_at, status, budget_txn_id, reconciled_by, reconciled_at')
+        .select('id, external_id, account_id, txn_date, amount, executed_at, merchant_key, status, budget_txn_id, reconciled_by, reconciled_at')
         .eq('feed_id', feed.id)
         .eq('account_id', accountId)
         .eq('pending', true)
@@ -268,6 +268,7 @@ export async function syncFeed(
           date: row.txn_date as string,
           amount: Number(row.amount),
           executedAt: (row.executed_at as string | null) ?? null,
+          merchantKey: (row.merchant_key as string | null) ?? undefined,
         })),
       );
       const rows = plan.rows.map((txn) => ({

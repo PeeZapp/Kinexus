@@ -298,7 +298,7 @@ export function BudgetEditScreen({
         warn: over > 0,
       },
       { section: 'shops', icon: '🏪', title: 'Shops', status: `${rules.length} remembered · ${ignored} ignored` },
-      { section: 'leftover', icon: '🐷', title: 'Leftover', status: leftoverChoice(saved) === 'savings' ? 'Savings & investments' : 'Buffer' },
+      { section: 'leftover', icon: '🐷', title: 'Leftover', status: leftoverChoice(saved) === 'savings' ? 'Leftover' : 'Buffer' },
     ];
   }, [averages, currency, rules, saved]);
 

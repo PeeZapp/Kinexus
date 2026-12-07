@@ -40,6 +40,14 @@ export const supabase: SupabaseClient<Database> | null = isSupabaseConfigured
     })
   : null;
 
+/** Prefer this over React auth state for RLS writes that require created_by = auth.uid(). */
+export async function requireAuthUserId(): Promise<string> {
+  if (!supabase) throw new Error('Not ready');
+  const { data, error } = await supabase.auth.getUser();
+  if (error || !data.user?.id) throw new Error('Sign in to save');
+  return data.user.id;
+}
+
 if (supabase && Platform.OS !== 'web') {
   AppState.addEventListener('change', (state) => {
     if (state === 'active') {

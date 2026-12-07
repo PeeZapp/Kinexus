@@ -44,7 +44,7 @@ import { useAuth } from '@/src/lib/auth';
 import { useHousehold } from '@/src/lib/household';
 import { useOnline } from '@/src/lib/online';
 import { retainPostgresChannel } from '@/src/lib/realtime';
-import { supabase } from '@/src/lib/supabase';
+import { requireAuthUserId, supabase } from '@/src/lib/supabase';
 
 function productsKey(householdId: string) {
   return ['stash', 'products', householdId] as const;
@@ -83,6 +83,14 @@ export function actionErrorMessage(err: unknown, fallback = 'Could not save that
     return err.message;
   }
   return fallback;
+}
+
+function friendlyWriteError(err: unknown, fallback = 'Could not save that'): Error {
+  const message = actionErrorMessage(err, fallback);
+  if (/row-level security|permission denied|42501/i.test(message)) {
+    return new Error('Could not save that — try signing in again');
+  }
+  return new Error(message);
 }
 
 async function fetchProducts(householdId: string): Promise<StashProduct[]> {
@@ -377,6 +385,7 @@ export function useStashSync() {
       opts: { kind: StashListKind; parentListId?: string | null; emoji?: string; theme?: string },
     ) => {
       if (!householdId || !supabase) throw new Error('Not ready');
+      const actorId = await requireAuthUserId();
       const trimmed = name.trim();
       if (!trimmed) throw new Error('Give the list a name');
       const next = normalizeListShare(share.visibility === 'global' ? 'household' : share.visibility, share.personIds);
@@ -387,7 +396,7 @@ export function useStashSync() {
       const { error } = await supabase.from('stash_lists').insert({
         id,
         household_id: householdId,
-        created_by: userId,
+        created_by: actorId,
         name: trimmed,
         kind: opts.kind,
         visibility: next.visibility,
@@ -401,7 +410,7 @@ export function useStashSync() {
       await queryClient.invalidateQueries({ queryKey: listPeopleKey(householdId) });
       return id;
     },
-    [householdId, queryClient, replaceListPeople, userId],
+    [householdId, queryClient, replaceListPeople],
   );
 
   const renameList = useCallback(
@@ -594,6 +603,7 @@ export function useStashSync() {
   const createProduct = useCallback(
     async (draft: ProductDraft) => {
       if (!householdId || !supabase) throw new Error('Not ready');
+      const actorId = await requireAuthUserId();
       const title = draft.title.trim();
       if (!title) throw new Error('Give the item a name');
       const currentPrice = parseMoney(draft.currentPrice);
@@ -602,7 +612,7 @@ export function useStashSync() {
       const detailStatus = draft.detailStatus ?? detailStatusForSave(sourceUrl, currentPrice);
       const row: Database['public']['Tables']['stash_products']['Insert'] = {
         household_id: householdId,
-        created_by: userId,
+        created_by: actorId,
         title,
         source_url: sourceUrl,
         current_price: currentPrice,
@@ -619,16 +629,16 @@ export function useStashSync() {
         detail_attempts: 0,
       };
       const { data, error } = await supabase.from('stash_products').insert(row).select('*').single();
-      if (error) throw error;
+      if (error) throw friendlyWriteError(error);
       if (draft.listId && data) {
         const list = lists.find((item) => item.id === draft.listId);
         const join = await supabase.from('stash_list_products').insert({
           household_id: householdId,
           list_id: draft.listId,
           product_id: data.id,
-          added_by: userId,
+          added_by: actorId,
         });
-        if (join.error) throw join.error;
+        if (join.error) throw friendlyWriteError(join.error);
         if (list && list.visibility !== 'private') {
           try {
             await supabase.rpc(rpc.notifyHouseholdAlert, {
@@ -647,7 +657,7 @@ export function useStashSync() {
       await refreshAll();
       return productFromRow(data);
     },
-    [householdId, lists, refreshAll, userId],
+    [householdId, lists, refreshAll],
   );
 
   const updateProduct = useCallback(
@@ -816,6 +826,7 @@ export function useStashSync() {
   const createCollection = useCallback(
     async (name: string, share: ListShareDraft = { visibility: 'household', personIds: [] }) => {
       if (!householdId || !supabase) throw new Error('Not ready');
+      const actorId = await requireAuthUserId();
       const trimmed = name.trim();
       if (!trimmed) throw new Error('Give the collection a name');
       const next = normalizeListShare(share.visibility === 'global' ? 'household' : share.visibility, share.personIds);
@@ -826,18 +837,18 @@ export function useStashSync() {
       const { error } = await supabase.from('stash_link_collections').insert({
         id,
         household_id: householdId,
-        created_by: userId,
+        created_by: actorId,
         name: trimmed,
         visibility: next.visibility,
         position: collections.length,
       });
-      if (error) throw error;
+      if (error) throw friendlyWriteError(error);
       if (next.personIds.length > 0) await replaceCollectionPeople(id, next.personIds);
       await queryClient.invalidateQueries({ queryKey: collectionsKey(householdId) });
       await queryClient.invalidateQueries({ queryKey: ['stash', 'collection-people', householdId] });
       return id;
     },
-    [collections.length, householdId, queryClient, replaceCollectionPeople, userId],
+    [collections.length, householdId, queryClient, replaceCollectionPeople],
   );
 
   const renameCollection = useCallback(
@@ -916,15 +927,33 @@ export function useStashSync() {
   const createLink = useCallback(
     async (draft: LinkDraft) => {
       if (!householdId || !supabase) throw new Error('Not ready');
+      const actorId = await requireAuthUserId();
       const url = draft.url.trim();
       if (!url) throw new Error('Paste a URL');
       const canonical = canonicalizeUrl(url);
       const title = (draft.title?.trim() || canonical.replace(/^https?:\/\//, '')).slice(0, 200);
+      const collectionId = draft.collectionId ?? null;
+
+      // Add-only membership insert — never rewrite other collections the link is already in.
+      const addToCollection = async (linkId: string) => {
+        if (!collectionId) return;
+        const { error: joinError } = await supabase.from('stash_link_collection_items').insert({
+          household_id: householdId,
+          collection_id: collectionId,
+          link_id: linkId,
+        });
+        if (joinError) {
+          // Already in that collection is fine.
+          if (joinError.code !== '23505') throw joinError;
+        }
+        await queryClient.invalidateQueries({ queryKey: collectionItemsKey(householdId) });
+      };
+
       const { data, error } = await supabase
         .from('stash_links')
         .insert({
           household_id: householdId,
-          created_by: userId,
+          created_by: actorId,
           url,
           canonical_url: canonical,
           title,
@@ -937,15 +966,51 @@ export function useStashSync() {
         })
         .select('*')
         .single();
+
       if (error) {
-        if (error.code === '23505') throw new Error('That link is already saved');
-        throw error;
+        if (error.code !== '23505') throw friendlyWriteError(error);
+
+        // Already saved by this user — still honor "save into this collection".
+        const { data: existing, error: existingError } = await supabase
+          .from('stash_links')
+          .select('*')
+          .eq('household_id', householdId)
+          .eq('created_by', actorId)
+          .eq('canonical_url', canonical)
+          .maybeSingle();
+        if (existingError) throw friendlyWriteError(existingError);
+        if (!existing) throw new Error('That link is already saved');
+
+        const { data: memberships, error: membershipError } = await supabase
+          .from('stash_link_collection_items')
+          .select('collection_id')
+          .eq('link_id', existing.id);
+        if (membershipError) throw friendlyWriteError(membershipError);
+        const currentIds = (memberships ?? []).map((row) => row.collection_id);
+        if (!collectionId) throw new Error('That link is already saved');
+        try {
+          await addToCollection(existing.id);
+          const nextIds = currentIds.includes(collectionId) ? currentIds : [...currentIds, collectionId];
+          await queryClient.invalidateQueries({ queryKey: linksKey(householdId) });
+          return linkFromRow(existing, nextIds);
+        } catch (attachError) {
+          throw friendlyWriteError(attachError, 'Could not add that link to the collection');
+        }
       }
-      if (draft.collectionId) await setLinkCollections(data.id, [draft.collectionId]);
+
+      if (collectionId) {
+        try {
+          await addToCollection(data.id);
+        } catch (attachError) {
+          await supabase.from('stash_links').delete().eq('id', data.id);
+          throw friendlyWriteError(attachError, 'Could not add that link to the collection');
+        }
+      }
+
       await queryClient.invalidateQueries({ queryKey: linksKey(householdId) });
-      return linkFromRow(data, draft.collectionId ? [draft.collectionId] : []);
+      return linkFromRow(data, collectionId ? [collectionId] : []);
     },
-    [householdId, queryClient, setLinkCollections, userId],
+    [householdId, queryClient],
   );
 
   const updateLink = useCallback(

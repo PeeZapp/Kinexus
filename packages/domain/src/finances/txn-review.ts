@@ -195,6 +195,19 @@ export function chooseTxnPrefill(input: {
   return { prefill: { source: 'none' }, assignment: null };
 }
 
+/** Pending + posted twins from the same bank feed sync (matcher missed them). */
+function hasPostedFeedTwin(txn: ReviewTxnInput, batch: readonly ReviewTxnInput[]): boolean {
+  if (!txn.pending || !txn.sourceId) return false;
+  return batch.some(
+    (other) =>
+      Boolean(other.sourceId) &&
+      !other.pending &&
+      other.amount === txn.amount &&
+      other.merchantKey === txn.merchantKey &&
+      withinDays(other.date, txn.date, 3),
+  );
+}
+
 export function buildTxnReview(input: BuildTxnReviewInput): {
   rows: ReviewTxnRow[];
   alreadyAddedCount: number;
@@ -213,7 +226,7 @@ export function buildTxnReview(input: BuildTxnReviewInput): {
   for (const txn of unique) {
     const matchedExisting = findExistingTxnMatch(txn, input.existing);
     const alreadyAdded = matchedExisting?.reason === 'merchant';
-    const possibleDuplicate = matchedExisting?.reason === 'amount';
+    const possibleDuplicate = matchedExisting?.reason === 'amount' || hasPostedFeedTwin(txn, unique);
     if (alreadyAdded || possibleDuplicate) alreadyAddedCount += 1;
     const { prefill, assignment } = chooseTxnPrefill({
       merchantKey: txn.merchantKey,
@@ -223,15 +236,16 @@ export function buildTxnReview(input: BuildTxnReviewInput): {
       lines: input.lines,
       aiGuess: guessByMerchant.get(txn.merchantKey) ?? null,
     });
-    // Bank feed pending charges are swapped for the posted version later, so they can be filed now.
-    const pending = Boolean(txn.pending) && !txn.sourceId;
+    // Statement pending stays unticked. Bank-feed pending can be filed early (sync swaps it),
+    // unless this batch already has the posted twin — prefer that one.
+    const statementPending = Boolean(txn.pending) && !txn.sourceId;
     rows.push({
       ...txn,
       id: `review-${index++}`,
       alreadyAdded,
       possibleDuplicate,
       matchedExisting,
-      selected: !alreadyAdded && !possibleDuplicate && !pending,
+      selected: !alreadyAdded && !possibleDuplicate && !statementPending,
       prefill,
       assignment: alreadyAdded || possibleDuplicate ? null : assignment,
     });

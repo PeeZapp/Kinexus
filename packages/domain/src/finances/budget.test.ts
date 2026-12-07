@@ -32,6 +32,7 @@ import {
   deferredPeriodicalLines,
   surplusToAllocate,
   surplusAllocateActions,
+  monthUnspent,
   budgetLineGroups,
   rollupLine,
   linePathName,
@@ -123,6 +124,25 @@ describe('finance budget', () => {
         { id: '1', householdId: 'h1', budgetId: 'b1', lineId: '1', date: '2026-09-02', description: 'Woolworths', merchantKey: 'WOOLWORTHS', amount: -50, ignored: false },
       ]),
     ).toBe(true);
+  });
+
+  it('nets a return on clothing without raising the planned amount', () => {
+    const clothing = line({ id: 'c', kind: 'expense', name: 'Clothing', planned: 350, spent: 0 });
+    const onlyReturn = [
+      {
+        id: '1',
+        householdId: 'h1',
+        budgetId: 'b1',
+        lineId: 'c',
+        date: '2026-12-05',
+        description: 'Uniqlo return',
+        merchantKey: 'UNIQLO',
+        amount: 300,
+        ignored: false,
+      },
+    ];
+    // Gift/return credit nets spend; planned stays 350 (use Sundry income for gifts).
+    expect(linesForMonth([clothing], onlyReturn, '2026-12-01')[0]).toMatchObject({ planned: 350, spent: -300 });
   });
 
   it('keeps spend and over/under per calendar month', () => {
@@ -328,14 +348,14 @@ describe('finance budget', () => {
     expect(missingAutoApplyTxns([{ ...water, autoApply: true }], [], '2026-01-01', new Date(2026, 0, 4))[0]?.amount).toBe(200);
   });
 
-  it('allocates leftover after actual spending into savings and investments', () => {
+  it('computes unspent leftover without writing fake savings allocations', () => {
     const salary = line({ id: 's', kind: 'income', name: 'Salary', planned: 8000, spent: 0 });
     const groceries = line({ id: 'g', kind: 'expense', name: 'Groceries', planned: 200, spent: 0 });
-    const savings = line({
-      id: 'save',
+    const leftover = line({
+      id: 'left',
       kind: 'expense',
-      name: 'Savings & Investments',
-      planned: 500,
+      name: 'Leftover',
+      planned: 0,
       spent: 0,
       captureSurplus: true,
     });
@@ -363,27 +383,27 @@ describe('finance budget', () => {
         ignored: false,
       },
     ];
-    const monthLines = linesForMonth([salary, groceries, savings], txns, '2026-09-01');
+    const monthLines = linesForMonth([salary, groceries, leftover], txns, '2026-09-01');
     expect(budgetTotals(monthLines)).toMatchObject({
       incomePlanned: 8000,
       expensePlanned: 200,
       leftoverPlanned: 7800,
       leftoverActual: 7850,
     });
-    expect(surplusToAllocate(monthLines, txns, 'save')).toBe(7850);
-    expect(surplusAllocateActions([salary, groceries, savings], txns, new Date(2026, 8, 21))).toEqual([
-      { lineId: 'save', monthStart: '2026-09-01', amount: 7850, action: 'insert' },
-    ]);
+    expect(surplusToAllocate(monthLines, txns, 'left')).toBe(7850);
+    expect(monthUnspent(budgetTotals(monthLines))).toBe(7850);
+    // No new fake allocations — only deletes of legacy surplus rows.
+    expect(surplusAllocateActions([salary, groceries, leftover], txns, new Date(2026, 8, 21))).toEqual([]);
     expect(
       surplusAllocateActions(
-        [salary, groceries, savings],
+        [salary, groceries, leftover],
         [
           ...txns,
           {
             id: 't1',
             householdId: 'h1',
             budgetId: 'b1',
-            lineId: 'save',
+            lineId: 'left',
             date: '2026-09-01',
             description: 'Surplus allocated',
             merchantKey: 'SURPLUS-ALLOCATION',
@@ -394,22 +414,6 @@ describe('finance budget', () => {
         ],
         new Date(2026, 8, 21),
       ),
-    ).toEqual([]);
-    expect(
-      surplusToAllocate(monthLines, [
-        ...txns,
-        {
-          id: 'm1',
-          householdId: 'h1',
-          budgetId: 'b1',
-          lineId: 'save',
-          date: '2026-09-04',
-          description: 'Emergency fund',
-          merchantKey: 'EMERGENCY FUND',
-          amount: -200,
-          ignored: false,
-        },
-      ], 'save'),
-    ).toBe(7650);
+    ).toEqual([{ lineId: 'left', monthStart: '2026-09-01', amount: 0, txnId: 't1', action: 'delete' }]);
   });
 });

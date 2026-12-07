@@ -25,12 +25,12 @@ import {
   missingAutoApplyTxns,
   monthStartIso,
   movedBudgetLinePositions,
-  looksLikeSurplusCaptureName,
   surplusAllocateActions,
-  surplusCaptureLine,
-  SURPLUS_ALLOCATE_DESCRIPTION,
+  ensureSundryIncomeAction,
+  ensureLeftoverCaptureAction,
   SURPLUS_ALLOCATE_MERCHANT_KEY,
   SURPLUS_CAPTURE_NAME,
+  SUNDRY_INCOME_NAME,
   appliedCarryByLine,
   carryAccrueActions,
   clampApplyAmount,
@@ -179,11 +179,18 @@ function cadenceColumns(draft: Pick<BudgetLineDraft, 'cadence' | 'anchorMonth'>)
 
 function lineWriteColumns(draft: BudgetLineDraft) {
   const captureSurplus = Boolean(draft.captureSurplus) && draft.kind === 'expense' && !draft.parentId;
+  const repeat =
+    draft.repeatCycle === undefined
+      ? {}
+      : draft.repeatCycle && draft.repeatAnchorDate
+        ? { repeat_cycle: draft.repeatCycle, repeat_anchor_date: draft.repeatAnchorDate }
+        : { repeat_cycle: null, repeat_anchor_date: null };
   return {
     ...cadenceColumns(draft),
     parent_id: captureSurplus ? null : draft.parentId ?? null,
     auto_apply: captureSurplus ? false : Boolean(draft.autoApply),
     capture_surplus: captureSurplus,
+    ...repeat,
   };
 }
 
@@ -633,7 +640,7 @@ export function useFinancesSync() {
       const current = lines.find((line) => line.id === id);
       if (!current) throw new Error('That line is gone');
       const removing = [current, ...lines.filter((line) => line.parentId === id)];
-      const leftoverName = current.kind === 'income' ? 'Other income' : 'Other';
+      const leftoverName = current.kind === 'income' ? SUNDRY_INCOME_NAME : 'Other';
       const isFallback = current.name.trim().toLowerCase() === leftoverName.toLowerCase() && !current.parentId;
       const remaining = lines.filter((line) => !removing.some((item) => item.id === line.id));
       for (const item of removing) {
@@ -1998,39 +2005,44 @@ export function useFinancesSync() {
       let lines = [...(linesQuery.data ?? [])];
       const txns = txnsQuery.data ?? [];
       if (!isBudgetSet(lines, txns, budgetQuery.data.setupCompletedAt)) return;
-      let sink = surplusCaptureLine(lines);
-      if (!sink) {
-        const named = lines.find(
-          (line) => line.kind === 'expense' && !line.parentId && looksLikeSurplusCaptureName(line.name),
+      let changed = false;
+
+      // Ensure Leftover capture line (rename legacy Savings & Investments / Buffer).
+      const leftoverAction = ensureLeftoverCaptureAction(lines);
+      if (leftoverAction?.action === 'rename') {
+        const { error } = await supabase
+          .from('finance_budget_lines')
+          .update({ name: leftoverAction.name, capture_surplus: true, auto_apply: false, parent_id: null })
+          .eq('id', leftoverAction.lineId);
+        throwIfError(error);
+        lines = lines.map((line) =>
+          line.id === leftoverAction.lineId
+            ? { ...line, name: leftoverAction.name, captureSurplus: true, autoApply: false, parentId: null }
+            : line,
         );
-        if (named) {
-          const { error } = await supabase
-            .from('finance_budget_lines')
-            .update({ capture_surplus: true, auto_apply: false, parent_id: null })
-            .eq('id', named.id);
-          throwIfError(error);
-          sink = { ...named, captureSurplus: true, autoApply: false, parentId: null };
-          lines = lines.map((line) => (line.id === named.id ? sink! : { ...line, captureSurplus: false }));
-        } else {
-          const id = Crypto.randomUUID();
-          const position = nextLinePosition(lines, 'expense');
-          const { error } = await supabase.from('finance_budget_lines').insert({
-            id,
-            household_id: householdId,
-            budget_id: budgetQuery.data.id,
-            kind: 'expense',
-            name: SURPLUS_CAPTURE_NAME,
-            planned: 0,
-            spent: 0,
-            position,
-            cadence: 'monthly',
-            anchor_month: 1,
-            parent_id: null,
-            auto_apply: false,
-            capture_surplus: true,
-          });
-          throwIfError(error);
-          sink = asLine({
+        changed = true;
+      } else if (leftoverAction?.action === 'insert') {
+        const id = Crypto.randomUUID();
+        const position = nextLinePosition(lines, 'expense');
+        const { error } = await supabase.from('finance_budget_lines').insert({
+          id,
+          household_id: householdId,
+          budget_id: budgetQuery.data.id,
+          kind: 'expense',
+          name: SURPLUS_CAPTURE_NAME,
+          planned: 0,
+          spent: 0,
+          position,
+          cadence: 'monthly',
+          anchor_month: 1,
+          parent_id: null,
+          auto_apply: false,
+          capture_surplus: true,
+        });
+        throwIfError(error);
+        lines = [
+          ...lines,
+          asLine({
             id,
             householdId,
             budgetId: budgetQuery.data.id,
@@ -2038,49 +2050,65 @@ export function useFinancesSync() {
             name: SURPLUS_CAPTURE_NAME,
             position,
             captureSurplus: true,
-          });
-          lines = [...lines, sink];
-        }
+          }),
+        ];
+        changed = true;
       }
+
+      // Ensure Sundry income exists for gifts / one-offs.
+      const sundryAction = ensureSundryIncomeAction(lines);
+      if (sundryAction?.action === 'rename') {
+        const { error } = await supabase
+          .from('finance_budget_lines')
+          .update({ name: sundryAction.name })
+          .eq('id', sundryAction.lineId);
+        throwIfError(error);
+        lines = lines.map((line) => (line.id === sundryAction.lineId ? { ...line, name: sundryAction.name } : line));
+        changed = true;
+      } else if (sundryAction?.action === 'insert') {
+        const id = Crypto.randomUUID();
+        const position = nextLinePosition(lines, 'income');
+        const { error } = await supabase.from('finance_budget_lines').insert({
+          id,
+          household_id: householdId,
+          budget_id: budgetQuery.data.id,
+          kind: 'income',
+          name: SUNDRY_INCOME_NAME,
+          planned: 0,
+          spent: 0,
+          position,
+          cadence: 'monthly',
+          anchor_month: 1,
+          parent_id: null,
+          auto_apply: false,
+          capture_surplus: false,
+        });
+        throwIfError(error);
+        lines = [
+          ...lines,
+          asLine({
+            id,
+            householdId,
+            budgetId: budgetQuery.data.id,
+            kind: 'income',
+            name: SUNDRY_INCOME_NAME,
+            position,
+          }),
+        ];
+        changed = true;
+      }
+
+      // Delete legacy fake “Surplus allocated” balancing rows.
       const actions = surplusAllocateActions(lines, txns);
-      if (actions.length === 0) return;
       for (const action of actions) {
-        if (action.action === 'insert') {
-          const { error } = await supabase.from('finance_budget_txns').insert({
-            id: Crypto.randomUUID(),
-            household_id: householdId,
-            budget_id: budgetQuery.data.id,
-            line_id: action.lineId,
-            txn_date: action.monthStart,
-            description: SURPLUS_ALLOCATE_DESCRIPTION,
-            merchant_key: SURPLUS_ALLOCATE_MERCHANT_KEY,
-            amount: -action.amount,
-            ignored: false,
-            source: 'auto',
-          });
-          if (error && error.code === '23505') continue;
-          throwIfError(error);
-          continue;
-        }
-        if (action.action === 'update' && action.txnId) {
-          const { error } = await supabase
-            .from('finance_budget_txns')
-            .update({
-              amount: -action.amount,
-              description: SURPLUS_ALLOCATE_DESCRIPTION,
-              merchant_key: SURPLUS_ALLOCATE_MERCHANT_KEY,
-              ignored: false,
-              source: 'auto',
-            })
-            .eq('id', action.txnId);
-          throwIfError(error);
-          continue;
-        }
         if (action.action === 'delete' && action.txnId) {
           const { error } = await supabase.from('finance_budget_txns').delete().eq('id', action.txnId);
           throwIfError(error);
+          changed = true;
         }
       }
+
+      if (!changed) return;
       await queryClient.invalidateQueries({ queryKey: linesKey(householdId) });
       await queryClient.invalidateQueries({ queryKey: txnsKey(householdId) });
     },
@@ -2094,7 +2122,10 @@ export function useFinancesSync() {
     const txns = txnsQuery.data;
     if (!isBudgetSet(lines, txns, budgetQuery.data.setupCompletedAt)) return;
     const needsDebit = missingAutoApplyTxns(lines, txns, monthStartIso(), new Date(), { bankFeedActive }).length > 0;
-    const needsSurplus = !surplusCaptureLine(lines) || surplusAllocateActions(lines, txns).length > 0;
+    const needsSurplus =
+      Boolean(ensureSundryIncomeAction(lines)) ||
+      Boolean(ensureLeftoverCaptureAction(lines)) ||
+      surplusAllocateActions(lines, txns).length > 0;
     if (!needsDebit && !needsSurplus) return;
     autoApplyBusy.current = true;
     void (async () => {

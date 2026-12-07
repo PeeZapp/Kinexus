@@ -70,7 +70,7 @@ describe('standardCategories', () => {
     expect(names).not.toContain('Rent');
     expect(names).not.toContain('Pets');
     expect(cats.find((cat) => cat.name === 'Insurance')?.children).toEqual(['Home & contents', 'Car', 'Health']);
-    expect(cats.at(-1)).toMatchObject({ name: 'Savings & Investments', captureSurplus: true });
+    expect(cats.at(-1)).toMatchObject({ name: 'Leftover', captureSurplus: true });
   });
 
   it('renters get rent, contents and no rates', () => {

@@ -357,13 +357,13 @@ export function AmountsScreen({
 export function LeftoverScreen({ state, update }: { state: SetupState; update: Update }) {
   return (
     <>
-      <Title>Where should leftover money go?</Title>
+      <Title>What should we call unspent money?</Title>
       <Tiles>
         <Tile
           row
           radio
           icon="🐷"
-          label="Savings & investments"
+          label="Leftover"
           on={state.leftover === 'savings'}
           onPress={() => update((current) => ({ ...current, leftover: 'savings' }))}
         />
@@ -371,7 +371,7 @@ export function LeftoverScreen({ state, update }: { state: SetupState; update: U
           row
           radio
           icon="🛟"
-          label="Keep as a buffer"
+          label="Buffer"
           on={state.leftover === 'buffer'}
           onPress={() => update((current) => ({ ...current, leftover: 'buffer' }))}
         />
@@ -395,7 +395,7 @@ export function SummaryScreen({ state, currency }: { state: SetupState; currency
         <Stat
           wide
           warn={left < 0}
-          label={`Left over → ${state.leftover === 'buffer' ? 'Buffer' : 'Savings'}`}
+          label={`Unspent → ${state.leftover === 'buffer' ? 'Buffer' : 'Leftover'}`}
           value={money(left, currency)}
         />
       </View>

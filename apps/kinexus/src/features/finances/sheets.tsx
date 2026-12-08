@@ -64,6 +64,7 @@ import {
 } from '@kinexus/domain';
 
 import { BudgetCategoryTreePicker } from '@/src/features/finances/budget/BudgetCategoryTreePicker';
+import { OptionTiles } from '@/src/features/household/option-tiles';
 import { Btn, Field, Pill } from '@/src/features/household/ui';
 import { Sheet } from '@/src/features/meals/meals-kit';
 import type { AccountDraft, BudgetEntryDraft, BudgetLineDraft, CollectibleDraft, CryptoHoldingDraft, HoldingDraft, MetalHoldingDraft, PortfolioDraft } from '@/src/features/finances/use-finances-sync';
@@ -76,6 +77,7 @@ export function AccountSheet({
   onClose,
   onSave,
   onDelete,
+  onOpenBankFeed,
   busy,
   error,
   readOnly,
@@ -85,6 +87,8 @@ export function AccountSheet({
   onClose: () => void;
   onSave: (draft: AccountDraft) => Promise<void>;
   onDelete?: () => Promise<void>;
+  /** Opens the Assets bank-feed sheet so savings can sync onto the books. */
+  onOpenBankFeed?: () => void;
   busy?: boolean;
   error?: string | null;
   readOnly?: boolean;
@@ -94,6 +98,7 @@ export function AccountSheet({
   const [institution, setInstitution] = useState('');
   const [value, setValue] = useState('');
   const [notes, setNotes] = useState('');
+  const showBankFeedLink = Boolean(onOpenBankFeed) && (kind === 'bank' || kind === 'cash' || kind === 'credit');
 
   useEffect(() => {
     if (!visible) return;
@@ -108,18 +113,26 @@ export function AccountSheet({
     <Sheet visible={visible} title={account ? 'Edit account' : 'Add account'} onClose={onClose}>
       <View style={styles.stack}>
         <Field label="Name" value={name} onChangeText={setName} placeholder="Offset saver" autoCapitalize="words" editable={!readOnly} />
-        <Text style={styles.label}>What you own</Text>
-        <View style={styles.wrap}>
-          {ASSET_KINDS.map((item) => (
-            <Pill key={item} label={accountKindLabel(item)} active={kind === item} onPress={readOnly ? undefined : () => setKind(item)} />
-          ))}
-        </View>
-        <Text style={styles.label}>What you owe</Text>
-        <View style={styles.wrap}>
-          {LIABILITY_KINDS.map((item) => (
-            <Pill key={item} label={accountKindLabel(item)} active={kind === item} onPress={readOnly ? undefined : () => setKind(item)} />
-          ))}
-        </View>
+        <OptionTiles
+          label="What you own"
+          rows={ASSET_KINDS.map((item) => ({
+            key: item,
+            label: accountKindLabel(item),
+            active: kind === item,
+            disabled: readOnly,
+            onPress: readOnly ? undefined : () => setKind(item),
+          }))}
+        />
+        <OptionTiles
+          label="What you owe"
+          rows={LIABILITY_KINDS.map((item) => ({
+            key: item,
+            label: accountKindLabel(item),
+            active: kind === item,
+            disabled: readOnly,
+            onPress: readOnly ? undefined : () => setKind(item),
+          }))}
+        />
         <Field label="Institution" value={institution} onChangeText={setInstitution} placeholder="Optional bank or lender" editable={!readOnly} />
         <Field
           label="Current value"
@@ -130,6 +143,14 @@ export function AccountSheet({
           editable={!readOnly}
         />
         <Field label="Notes" value={notes} onChangeText={setNotes} placeholder="Optional" editable={!readOnly} />
+        {showBankFeedLink ? (
+          <>
+            <Text style={styles.hint}>
+              Connect your bank and turn on a savings account to track its balance on Assets.
+            </Text>
+            <Btn label="Bank balances" variant="secondary" onPress={onOpenBankFeed} />
+          </>
+        ) : null}
         {error ? <Text style={styles.error}>{error}</Text> : null}
         {readOnly ? (
           <Text style={styles.hint}>Only household admins can change accounts.</Text>
@@ -1048,17 +1069,16 @@ export function MetalHoldingSheet({
   return (
     <Sheet visible={visible} title={holding ? 'Edit metal' : 'Add metal'} onClose={onClose}>
       <View style={styles.stack}>
-        <Text style={styles.label}>Metal</Text>
-        <View style={styles.wrap}>
-          {METAL_KINDS.map((item) => (
-            <Pill
-              key={item}
-              label={metalKindLabel(item)}
-              active={metal === item}
-              onPress={readOnly ? undefined : () => setMetal(item)}
-            />
-          ))}
-        </View>
+        <OptionTiles
+          label="Metal"
+          rows={METAL_KINDS.map((item) => ({
+            key: item,
+            label: metalKindLabel(item),
+            active: metal === item,
+            disabled: readOnly,
+            onPress: readOnly ? undefined : () => setMetal(item),
+          }))}
+        />
         <Field
           label="Label"
           value={name}
@@ -1066,17 +1086,16 @@ export function MetalHoldingSheet({
           placeholder="1oz proof silver coin"
           editable={!readOnly}
         />
-        <Text style={styles.label}>Weight unit</Text>
-        <View style={styles.wrap}>
-          {METAL_UNITS.map((item) => (
-            <Pill
-              key={item}
-              label={metalUnitLabel(item)}
-              active={unit === item}
-              onPress={() => chooseUnit(item)}
-            />
-          ))}
-        </View>
+        <OptionTiles
+          label="Weight unit"
+          rows={METAL_UNITS.map((item) => ({
+            key: item,
+            label: metalUnitLabel(item),
+            active: unit === item,
+            disabled: readOnly,
+            onPress: readOnly ? undefined : () => chooseUnit(item),
+          }))}
+        />
         <Field
           label="Weight each"
           value={weight}
@@ -1401,25 +1420,22 @@ export function CollectibleSheet({
   return (
     <Sheet visible={visible} title={collectible ? 'Edit collectible' : 'Add collectible'} onClose={onClose}>
       <View style={styles.stack}>
-        <Text style={styles.label}>Type</Text>
-        <View style={styles.wrap}>
-          {COLLECTIBLE_KINDS.map((item) => (
-            <Pill
-              key={item}
-              label={collectibleKindLabel(item)}
-              active={kind === item}
-              onPress={
-                readOnly
-                  ? undefined
-                  : () => {
-                      setKind(item);
-                      setSource(sourceForKind(item));
-                      setHits([]);
-                    }
-              }
-            />
-          ))}
-        </View>
+        <OptionTiles
+          label="Type"
+          rows={COLLECTIBLE_KINDS.map((item) => ({
+            key: item,
+            label: collectibleKindLabel(item),
+            active: kind === item,
+            disabled: readOnly,
+            onPress: readOnly
+              ? undefined
+              : () => {
+                  setKind(item);
+                  setSource(sourceForKind(item));
+                  setHits([]);
+                },
+          }))}
+        />
         {readOnly ? null : (
           <>
             <Field
@@ -1450,17 +1466,16 @@ export function CollectibleSheet({
           </>
         )}
         <Field label="Name" value={name} onChangeText={setName} placeholder="Millennium Falcon" autoCapitalize="words" editable={!readOnly} />
-        <Text style={styles.label}>Condition</Text>
-        <View style={styles.wrap}>
-          {(['new', 'used'] as const).map((item) => (
-            <Pill
-              key={item}
-              label={collectibleConditionLabel(item)}
-              active={condition === item}
-              onPress={readOnly ? undefined : () => setCondition(item)}
-            />
-          ))}
-        </View>
+        <OptionTiles
+          label="Condition"
+          rows={(['new', 'used'] as const).map((item) => ({
+            key: item,
+            label: collectibleConditionLabel(item),
+            active: condition === item,
+            disabled: readOnly,
+            onPress: readOnly ? undefined : () => setCondition(item),
+          }))}
+        />
         <Field label="Quantity" value={quantity} onChangeText={setQuantity} placeholder="1" keyboardType="number-pad" editable={!readOnly} />
         <Field
           label="Market value each"

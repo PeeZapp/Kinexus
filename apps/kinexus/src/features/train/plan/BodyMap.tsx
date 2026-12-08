@@ -7,7 +7,7 @@ type Region = 'shoulders' | 'torso' | 'arms' | 'core' | 'glutes' | 'legs';
 const REGION_GROUPS: Record<Region, readonly string[]> = {
   shoulders: ['Shoulders', 'Full Body'],
   torso: ['Chest', 'Back', 'Full Body'],
-  arms: ['Biceps', 'Triceps', 'Full Body'],
+  arms: ['Biceps', 'Triceps', 'Forearms', 'Full Body'],
   core: ['Core', 'Full Body', 'Mobility'],
   glutes: ['Glutes', 'Full Body'],
   legs: ['Legs', 'Glutes', 'Cardio', 'Plyometrics', 'Full Body'],

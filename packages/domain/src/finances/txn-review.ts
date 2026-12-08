@@ -19,12 +19,16 @@ export type ReviewPrefill =
   | { source: 'ignore' };
 
 export type ExistingTxnMatch = {
+  /** Budget txn id when available — used to upgrade a pending auth to the posted charge. */
+  id?: string;
   date: string;
   description: string;
   amount: number;
   merchantKey: string;
   lineId: string | null;
   reason: 'merchant' | 'amount';
+  /** Existing row looks like a pending auth that this bank row supersedes. */
+  pendingTwin?: boolean;
 };
 
 export type ReviewTxnRow = ReviewTxnInput & {
@@ -50,11 +54,54 @@ export type BuildTxnReviewInput = {
   incoming: readonly ReviewTxnInput[];
   existing: readonly Pick<
     FinanceBudgetTxn,
-    'date' | 'amount' | 'merchantKey' | 'lineId' | 'ignored' | 'description'
+    'id' | 'date' | 'amount' | 'merchantKey' | 'lineId' | 'ignored' | 'description'
   >[];
   lines: readonly Pick<FinanceBudgetLine, 'id' | 'kind' | 'name'>[];
   aiGuesses?: readonly AiMerchantPrefill[];
 };
+
+/** Status / location words that flip between pending auth and posted merchant keys. */
+const MERCHANT_MATCH_NOISE = new Set([
+  'PENDING',
+  'AUTH',
+  'HOLD',
+  'AUTHORISATION',
+  'AUTHORIZATION',
+  'HELP',
+  'SYDNEY',
+  'MELBOURNE',
+  'BRISBANE',
+  'PERTH',
+  'ADELAIDE',
+  'AUS',
+  'AUSTRALIA',
+]);
+
+function merchantCoreTokens(key: string): string[] {
+  return key
+    .toUpperCase()
+    .split(/\s+/)
+    .filter((word) => word.length > 1 && !MERCHANT_MATCH_NOISE.has(word) && !/^\d+$/.test(word));
+}
+
+/** True when keys are the same charge under different pending/posted wording (UBER EATS PENDING ↔ EATS HELP UBER). */
+export function merchantsLikelySame(a: string, b: string): boolean {
+  if (a === b) return true;
+  const left = new Set(merchantCoreTokens(a));
+  const right = new Set(merchantCoreTokens(b));
+  if (left.size === 0 || right.size === 0) return false;
+  if (left.size === right.size && [...left].every((token) => right.has(token))) return true;
+  let shared = 0;
+  for (const token of left) if (right.has(token)) shared += 1;
+  const smaller = Math.min(left.size, right.size);
+  return shared >= 2 && shared >= smaller;
+}
+
+export function looksLikePendingBudgetTxn(
+  txn: Pick<FinanceBudgetTxn, 'description' | 'merchantKey'>,
+): boolean {
+  return /\bPENDING\b/i.test(txn.description) || /\bPENDING\b/i.test(txn.merchantKey);
+}
 
 function dayOffset(iso: string, days: number): string {
   const [y, m, d] = iso.split('-').map(Number);
@@ -96,8 +143,24 @@ export function matchesExistingTxn(
   existing: Pick<FinanceBudgetTxn, 'date' | 'amount' | 'merchantKey'>,
 ): boolean {
   if (incoming.amount !== existing.amount) return false;
-  if (incoming.merchantKey !== existing.merchantKey) return false;
+  if (!merchantsLikelySame(incoming.merchantKey, existing.merchantKey)) return false;
   return withinDays(incoming.date, existing.date, 1);
+}
+
+function toExistingMatch(
+  txn: Pick<FinanceBudgetTxn, 'id' | 'date' | 'amount' | 'merchantKey' | 'lineId' | 'description'>,
+  reason: ExistingTxnMatch['reason'],
+): ExistingTxnMatch {
+  return {
+    id: txn.id,
+    date: txn.date,
+    description: txn.description,
+    amount: txn.amount,
+    merchantKey: txn.merchantKey,
+    lineId: txn.lineId,
+    reason,
+    pendingTwin: looksLikePendingBudgetTxn(txn),
+  };
 }
 
 /** Prefer merchant+amount match; fall back to exact amount within ±3 days. */
@@ -105,32 +168,18 @@ export function findExistingTxnMatch(
   incoming: Pick<ReviewTxnInput, 'date' | 'amount' | 'merchantKey'>,
   existing: readonly Pick<
     FinanceBudgetTxn,
-    'date' | 'amount' | 'merchantKey' | 'lineId' | 'ignored' | 'description'
+    'id' | 'date' | 'amount' | 'merchantKey' | 'lineId' | 'ignored' | 'description'
   >[],
 ): ExistingTxnMatch | null {
   let amountOnly: ExistingTxnMatch | null = null;
   for (const txn of existing) {
     if (txn.ignored) continue;
     if (txn.amount !== incoming.amount) continue;
-    if (txn.merchantKey === incoming.merchantKey && withinDays(incoming.date, txn.date, 1)) {
-      return {
-        date: txn.date,
-        description: txn.description,
-        amount: txn.amount,
-        merchantKey: txn.merchantKey,
-        lineId: txn.lineId,
-        reason: 'merchant',
-      };
+    if (merchantsLikelySame(incoming.merchantKey, txn.merchantKey) && withinDays(incoming.date, txn.date, 1)) {
+      return toExistingMatch(txn, 'merchant');
     }
     if (!amountOnly && withinDays(incoming.date, txn.date, 3)) {
-      amountOnly = {
-        date: txn.date,
-        description: txn.description,
-        amount: txn.amount,
-        merchantKey: txn.merchantKey,
-        lineId: txn.lineId,
-        reason: 'amount',
-      };
+      amountOnly = toExistingMatch(txn, 'amount');
     }
   }
   return amountOnly;

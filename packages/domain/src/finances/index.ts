@@ -190,6 +190,8 @@ export {
   bankFeedStartDateError,
   bankFeedSyncFrom,
   isCardAccount,
+  financeKindForFeedAccount,
+  financeValueFromFeedBalance,
   ownTransferIds,
   reconcilePendingFeedTxns,
   TRANSFER_MATCH_DAYS,
@@ -368,7 +370,9 @@ export {
   findExistingTxnMatch,
   findRememberedLineId,
   groupReviewRowsByDate,
+  looksLikePendingBudgetTxn,
   matchesExistingTxn,
+  merchantsLikelySame,
 } from './txn-review';
 export type {
   AiMerchantPrefill,

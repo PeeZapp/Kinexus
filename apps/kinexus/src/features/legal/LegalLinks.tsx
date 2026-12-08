@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { colors } from '@/src/features/shell/theme';
 
-/** Compact Privacy / Terms links for Settings and sign-in. */
+/** Compact Privacy / Terms / Data deletion links for Settings and sign-in. */
 export function LegalLinks() {
   return (
     <View style={styles.row}>
@@ -13,6 +13,10 @@ export function LegalLinks() {
       <Text style={styles.dot}>·</Text>
       <Link href="/terms">
         <Text style={styles.link}>Terms</Text>
+      </Link>
+      <Text style={styles.dot}>·</Text>
+      <Link href="/data-deletion">
+        <Text style={styles.link}>Data deletion</Text>
       </Link>
     </View>
   );

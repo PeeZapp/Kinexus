@@ -12,6 +12,8 @@ import {
   defaultBankFeedStartDate,
   reconcilePendingFeedTxns,
   type MappedFeedTxn,
+  financeKindForFeedAccount,
+  financeValueFromFeedBalance,
   isCardAccount,
   mapOpenFeedTxn,
   openFeedTxnDate,
@@ -178,6 +180,10 @@ describe('own transfers', () => {
   it('spots card accounts', () => {
     expect(isCardAccount('CRED_AND_CHRG_CARDS')).toBe(true);
     expect(isCardAccount('TRANS_AND_SAVINGS_ACCOUNTS')).toBe(false);
+    expect(financeKindForFeedAccount('CRED_AND_CHRG_CARDS')).toBe('credit');
+    expect(financeKindForFeedAccount('TRANS_AND_SAVINGS_ACCOUNTS')).toBe('bank');
+    expect(financeValueFromFeedBalance(-412.5)).toBe(412.5);
+    expect(financeValueFromFeedBalance(1500)).toBe(1500);
   });
 });
 

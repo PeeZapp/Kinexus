@@ -12,7 +12,8 @@ import {
 
 import { EVENT_COLOR } from '@/src/features/calendar/colors';
 import { IsoDatePicker } from '@/src/features/household/IsoDatePicker';
-import { Btn, ErrorText, Field, Pill } from '@/src/features/household/ui';
+import { OptionTiles } from '@/src/features/household/option-tiles';
+import { Btn, ErrorText, Field } from '@/src/features/household/ui';
 import { Sheet } from '@/src/features/meals/meals-kit';
 import { colors, radius, space } from '@/src/features/shell/theme';
 
@@ -104,13 +105,23 @@ export function EventSheet({
           autoCorrect
         />
 
-        <View style={styles.block}>
-          <Text style={styles.label}>When</Text>
-          <View style={styles.wrap}>
-            <Pill label="All day" active={draft.allDay} onPress={() => set({ allDay: true })} />
-            <Pill label="Timed" active={!draft.allDay} onPress={() => set({ allDay: false })} />
-          </View>
-        </View>
+        <OptionTiles
+          label="When"
+          rows={[
+            {
+              key: 'all-day',
+              label: 'All day',
+              active: draft.allDay,
+              onPress: () => set({ allDay: true }),
+            },
+            {
+              key: 'timed',
+              label: 'Timed',
+              active: !draft.allDay,
+              onPress: () => set({ allDay: false }),
+            },
+          ]}
+        />
 
         <IsoDatePicker
           label="Starts"
@@ -137,21 +148,19 @@ export function EventSheet({
 
         {!draft.allDay ? (
           <View style={styles.block}>
-            <Text style={styles.label}>Time</Text>
-            <View style={styles.wrap}>
-              {START_PRESETS.map((time) => (
-                <Pill
-                  key={time}
-                  label={time}
-                  active={draft.startTime === time}
-                  onPress={() => {
-                    const [h, m] = time.split(':').map(Number);
-                    const endH = String(((h ?? 0) + 1) % 24).padStart(2, '0');
-                    set({ startTime: time, endTime: `${endH}:${String(m ?? 0).padStart(2, '0')}` });
-                  }}
-                />
-              ))}
-            </View>
+            <OptionTiles
+              label="Time"
+              rows={START_PRESETS.map((time) => ({
+                key: time,
+                label: time,
+                active: draft.startTime === time,
+                onPress: () => {
+                  const [h, m] = time.split(':').map(Number);
+                  const endH = String(((h ?? 0) + 1) % 24).padStart(2, '0');
+                  set({ startTime: time, endTime: `${endH}:${String(m ?? 0).padStart(2, '0')}` });
+                },
+              }))}
+            />
             <View style={styles.row}>
               <View style={styles.half}>
                 <Field
@@ -176,22 +185,19 @@ export function EventSheet({
         ) : null}
 
         <View style={styles.block}>
-          <Text style={styles.label}>Repeat</Text>
-          <View style={styles.wrap}>
-            {CALENDAR_RECURRENCES.map((option) => (
-              <Pill
-                key={option.id}
-                label={option.label}
-                active={draft.recurrence === option.id}
-                onPress={() =>
-                  set({
-                    recurrence: option.id,
-                    untilOn: option.id === 'none' ? null : draft.untilOn,
-                  })
-                }
-              />
-            ))}
-          </View>
+          <OptionTiles
+            label="Repeat"
+            rows={CALENDAR_RECURRENCES.map((option) => ({
+              key: option.id,
+              label: option.label,
+              active: draft.recurrence === option.id,
+              onPress: () =>
+                set({
+                  recurrence: option.id,
+                  untilOn: option.id === 'none' ? null : draft.untilOn,
+                }),
+            }))}
+          />
           {draft.recurrence !== 'none' ? (
             <>
               <Text style={styles.hint}>Edits and delete apply to the whole series.</Text>
@@ -227,34 +233,26 @@ export function EventSheet({
           </View>
         </View>
 
-        <View style={styles.block}>
-          <Text style={styles.label}>Remind</Text>
-          <View style={styles.wrap}>
-            {REMIND_OPTIONS.map((option) => (
-              <Pill
-                key={String(option.minutes)}
-                label={option.label}
-                active={draft.remindMinutes === option.minutes}
-                onPress={() => set({ remindMinutes: option.minutes })}
-              />
-            ))}
-          </View>
-        </View>
+        <OptionTiles
+          label="Remind"
+          rows={REMIND_OPTIONS.map((option) => ({
+            key: String(option.minutes),
+            label: option.label,
+            active: draft.remindMinutes === option.minutes,
+            onPress: () => set({ remindMinutes: option.minutes }),
+          }))}
+        />
 
         {people.length > 0 ? (
-          <View style={styles.block}>
-            <Text style={styles.label}>Who</Text>
-            <View style={styles.wrap}>
-              {people.map((person) => (
-                <Pill
-                  key={person.id}
-                  label={person.name}
-                  active={draft.personIds.includes(person.id)}
-                  onPress={() => togglePerson(person.id)}
-                />
-              ))}
-            </View>
-          </View>
+          <OptionTiles
+            label="Who"
+            rows={people.map((person) => ({
+              key: person.id,
+              label: person.name,
+              active: draft.personIds.includes(person.id),
+              onPress: () => togglePerson(person.id),
+            }))}
+          />
         ) : null}
 
         <Field
@@ -300,7 +298,6 @@ const styles = StyleSheet.create({
     letterSpacing: 0.4,
     textTransform: 'uppercase',
   },
-  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
   hint: { color: colors.textDim, fontSize: 13, lineHeight: 18 },
   row: { flexDirection: 'row', gap: space.sm },
   half: { flex: 1, minWidth: 0 },

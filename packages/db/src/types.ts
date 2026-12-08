@@ -2930,6 +2930,9 @@ export type Database = {
           masked_number: string | null;
           product_category: string | null;
           enabled: boolean;
+          finance_account_id: string | null;
+          balance: number | null;
+          balance_updated_at: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -2943,6 +2946,9 @@ export type Database = {
           masked_number?: string | null;
           product_category?: string | null;
           enabled?: boolean;
+          finance_account_id?: string | null;
+          balance?: number | null;
+          balance_updated_at?: string | null;
         };
         Update: {
           enabled?: boolean;
@@ -2950,6 +2956,9 @@ export type Database = {
           provider_name?: string | null;
           masked_number?: string | null;
           product_category?: string | null;
+          finance_account_id?: string | null;
+          balance?: number | null;
+          balance_updated_at?: string | null;
         };
         Relationships: [];
       };

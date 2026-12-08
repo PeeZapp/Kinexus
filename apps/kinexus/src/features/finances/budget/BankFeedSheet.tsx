@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
@@ -9,6 +9,7 @@ import {
   bankFeedStatusLabel,
   defaultBankFeedStartDate,
   formatBankFeedDate,
+  isCardAccount,
   type BankFeed,
   type BankFeedAccount,
 } from '@kinexus/domain';
@@ -27,6 +28,7 @@ export function BankFeedSheet({
   canManage,
   busy,
   error,
+  purpose = 'budget',
   onClose,
   onConnect,
   onSync,
@@ -43,20 +45,28 @@ export function BankFeedSheet({
   canManage: boolean;
   busy?: boolean;
   error?: string | null;
+  /** Assets: savings balances only. Budget: transactions, pull, and allocate. */
+  purpose?: 'budget' | 'assets';
   onClose: () => void;
   /** startDate is only sent for a new connection or a reconnect, not for changing shared accounts. */
   onConnect: (startDate?: string) => Promise<void>;
   onSync: () => Promise<void>;
-  /** Resolves true when the pull worked (the form then closes). */
-  onPull: (from: string, to: string) => Promise<boolean>;
+  /** Resolves true when the pull worked (the form then closes). Budget only. */
+  onPull?: (from: string, to: string) => Promise<boolean>;
   onDisconnect: (feed: BankFeed) => Promise<void>;
   onToggleAccount: (account: BankFeedAccount) => Promise<void>;
-  onReview: () => void;
+  /** Budget only — open the txn inbox. */
+  onReview?: () => void;
 }) {
+  const forAssets = purpose === 'assets';
   const myFeed = feeds.find((feed) => feed.connectedBy === userId) ?? null;
   const anyActive = feeds.some((feed) => feed.status === 'active');
   const thisYear = new Date().getFullYear();
   const minYear = thisYear - BANK_FEED_MAX_YEARS_BACK;
+  const visibleAccounts = useMemo(
+    () => (forAssets ? accounts.filter((account) => !isCardAccount(account.productCategory)) : accounts),
+    [accounts, forAssets],
+  );
 
   const [mode, setMode] = useState<'idle' | 'connect' | 'pull'>('idle');
   const [startDate, setStartDate] = useState<string | null>(null);
@@ -72,6 +82,10 @@ export function BankFeedSheet({
   }, [visible]);
 
   const openConnect = () => {
+    if (forAssets) {
+      void onConnect(defaultBankFeedStartDate());
+      return;
+    }
     setStartDate(myFeed?.syncStartDate ?? defaultBankFeedStartDate());
     setFormError(null);
     setMode('connect');
@@ -96,6 +110,7 @@ export function BankFeedSheet({
   };
 
   const submitPull = async () => {
+    if (!onPull) return;
     const problem = bankFeedRangeError(pullFrom, pullTo);
     if (problem || !pullFrom || !pullTo) {
       setFormError(problem ?? 'Pick both dates');
@@ -105,7 +120,7 @@ export function BankFeedSheet({
     if (await onPull(pullFrom, pullTo)) setMode('idle');
   };
 
-  if (mode === 'connect') {
+  if (!forAssets && mode === 'connect') {
     return (
       <Sheet visible={visible} title="Connect my bank" onClose={onClose}>
         <View style={styles.stack}>
@@ -135,7 +150,7 @@ export function BankFeedSheet({
     );
   }
 
-  if (mode === 'pull') {
+  if (!forAssets && mode === 'pull') {
     return (
       <Sheet visible={visible} title="Pull transactions" onClose={onClose}>
         <View style={styles.stack}>
@@ -172,21 +187,23 @@ export function BankFeedSheet({
   }
 
   return (
-    <Sheet visible={visible} title="Bank feed" onClose={onClose}>
+    <Sheet visible={visible} title={forAssets ? 'Bank balances' : 'Bank feed'} onClose={onClose}>
       <View style={styles.stack}>
         <Text style={styles.copy}>
-          Connect your bank through OpenFeed (Australia’s Consumer Data Right). New transactions arrive about every 4
-          hours for you to sort into budget categories. Kinexus only gets read access — it can’t move money.
+          {forAssets
+            ? 'Connect your bank once. Turn on a savings account to track it on Assets — balances refresh automatically each day. Read-only; Kinexus can’t move money.'
+            : 'Connect your bank through OpenFeed (Australia’s Consumer Data Right). New transactions arrive about every 4 hours for you to sort into budget categories. Kinexus only gets read access — it can’t move money.'}
         </Text>
 
-        {inboxCount > 0 ? (
+        {!forAssets && inboxCount > 0 && onReview ? (
           <Pressable style={styles.inbox} onPress={onReview}>
             <Text style={styles.inboxTitle}>
               {inboxCount} bank transaction{inboxCount === 1 ? '' : 's'} to sort
             </Text>
             <Text style={styles.inboxMeta}>Review and pick a category for each</Text>
           </Pressable>
-        ) : anyActive ? (
+        ) : null}
+        {!forAssets && inboxCount === 0 && anyActive ? (
           <Text style={styles.meta}>All caught up — nothing waiting to sort.</Text>
         ) : null}
 
@@ -194,7 +211,7 @@ export function BankFeedSheet({
 
         {feeds.map((feed) => {
           const mine = feed.connectedBy === userId;
-          const feedAccounts = accounts.filter((account) => account.feedId === feed.id);
+          const feedAccounts = visibleAccounts.filter((account) => account.feedId === feed.id);
           const problem = feed.status !== 'active' && feed.status !== 'pending';
           return (
             <View key={feed.id} style={[styles.card, problem && styles.cardWarn]}>
@@ -203,7 +220,7 @@ export function BankFeedSheet({
                 <Text style={[styles.status, problem && styles.statusWarn]}>{bankFeedStatusLabel(feed.status)}</Text>
               </View>
               {feed.status === 'active' ? <Text style={styles.meta}>{bankFeedFreshness(feed.lastSyncedAt)}</Text> : null}
-              {feed.syncStartDate ? (
+              {!forAssets && feed.syncStartDate ? (
                 <Text style={styles.meta}>Transactions from {formatBankFeedDate(feed.syncStartDate)}</Text>
               ) : null}
               {feed.statusDetail ? <Text style={styles.meta}>{feed.statusDetail}</Text> : null}
@@ -223,10 +240,27 @@ export function BankFeedSheet({
                         {account.maskedNumber ? ` ${account.maskedNumber}` : ''}
                       </Text>
                       {account.providerName ? <Text style={styles.meta}>{account.providerName}</Text> : null}
+                      {forAssets && account.enabled ? (
+                        <Text style={styles.meta}>
+                          {account.balance != null
+                            ? `On Assets · ${account.balance.toLocaleString('en-AU', { style: 'currency', currency: 'AUD' })}`
+                            : account.financeAccountId
+                              ? 'On Assets · waiting for balance'
+                              : 'Will show on Assets'}
+                        </Text>
+                      ) : null}
                     </Pressable>
                   ))}
-                  {canManage ? <Text style={styles.meta}>Tap an account to include or skip it.</Text> : null}
+                  {canManage ? (
+                    <Text style={styles.meta}>
+                      {forAssets
+                        ? 'Tap a savings account to track its balance on Assets.'
+                        : 'Tap an account to include or skip it.'}
+                    </Text>
+                  ) : null}
                 </View>
+              ) : forAssets && anyActive ? (
+                <Text style={styles.meta}>No savings accounts shared yet. Change shared accounts at your bank.</Text>
               ) : null}
 
               <View style={styles.actions}>
@@ -247,16 +281,22 @@ export function BankFeedSheet({
         <View style={styles.actions}>
           {!myFeed ? <Btn label="Connect my bank" onPress={openConnect} busy={busy} /> : null}
           {anyActive ? (
-            <Btn label="Check for new transactions" variant="secondary" onPress={() => void onSync()} busy={busy} />
+            <Btn
+              label={forAssets ? 'Refresh balances' : 'Check for new transactions'}
+              variant="secondary"
+              onPress={() => void onSync()}
+              busy={busy}
+            />
           ) : null}
-          {anyActive && canManage ? (
+          {!forAssets && anyActive && canManage && onPull ? (
             <Btn label="Pull transactions" variant="secondary" onPress={openPull} busy={busy} />
           ) : null}
         </View>
         {anyActive ? (
           <Text style={styles.meta}>
-            Banks share data with OpenFeed about every 4 hours, so very recent purchases can take a while to appear.
-            Pending transactions show up once they’ve cleared.
+            {forAssets
+              ? 'Balances refresh from your bank about every day. Tap Refresh if you need the latest figure now.'
+              : 'Banks share data with OpenFeed about every 4 hours, so very recent purchases can take a while to appear. Pending transactions show up once they’ve cleared.'}
           </Text>
         ) : null}
       </View>

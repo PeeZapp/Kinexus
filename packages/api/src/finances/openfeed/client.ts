@@ -28,6 +28,7 @@ export class OpenFeedError extends Error {
       | 'credit_exhausted'
       | 'grant_revoked'
       | 'enforcement_failure'
+      | 'balance_unavailable'
       | 'rate_limited'
       | 'oauth_error'
       | 'http_error',
@@ -388,6 +389,9 @@ async function sharingGet<T>(pathOrUrl: string, accessToken: string): Promise<En
       if (body?.code === 'disclosure_grant_required') {
         throw new OpenFeedError('grant_revoked', body.message ?? 'Bank sharing was stopped', 403);
       }
+      if (body?.code === 'balance_unavailable') {
+        throw new OpenFeedError('balance_unavailable', body.message ?? 'Balance temporarily unavailable', 403);
+      }
       throw new OpenFeedError('enforcement_failure', body?.message ?? 'OpenFeed rejected the request', 403);
     case 404:
       return null;
@@ -422,6 +426,45 @@ export type OpenFeedAccount = {
 
 export function listAccounts(accessToken: string): Promise<OpenFeedAccount[]> {
   return fetchAllPages<OpenFeedAccount>('/v1/banking/accounts?limit=1000', accessToken);
+}
+
+export type OpenFeedBalance = {
+  currentBalance: number | null;
+  availableBalance: number | null;
+  currency: string | null;
+};
+
+function parseBalanceAmount(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && value.trim()) {
+    const n = Number(value);
+    return Number.isFinite(n) ? n : null;
+  }
+  if (value && typeof value === 'object' && 'amount' in value) {
+    return parseBalanceAmount((value as { amount?: unknown }).amount);
+  }
+  return null;
+}
+
+/** Live balance (~15 min cache). Returns null when the holder is temporarily unreachable. */
+export async function getAccountBalance(accessToken: string, accountId: string): Promise<OpenFeedBalance | null> {
+  const safeId = encodeURIComponent(accountId).replace(/%3D/gi, '=');
+  try {
+    const env = await sharingGet<{
+      currentBalance?: unknown;
+      availableBalance?: unknown;
+      currency?: string | null;
+    }>(`/v1/banking/accounts/${safeId}/balance`, accessToken);
+    if (!env?.data) return null;
+    return {
+      currentBalance: parseBalanceAmount(env.data.currentBalance),
+      availableBalance: parseBalanceAmount(env.data.availableBalance),
+      currency: env.data.currency ?? null,
+    };
+  } catch (err) {
+    if (err instanceof OpenFeedError && err.code === 'balance_unavailable') return null;
+    throw err;
+  }
 }
 
 export function listTransactions<T>(

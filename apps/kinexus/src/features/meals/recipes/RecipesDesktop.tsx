@@ -3,6 +3,7 @@ import { Platform, StyleSheet, View } from 'react-native';
 
 import type { Recipe } from '@kinexus/domain';
 
+import { Btn } from '@/src/features/household/ui';
 import { RecipeCard, RecipesChrome } from '@/src/features/meals/recipes/RecipesShared';
 import type { RecipeLibraryFilter, RecipeMealFilter, RecipeSort, SortDir } from '@/src/features/meals/recipes/filters';
 import { EmptyState } from '@/src/features/shell/states';
@@ -45,8 +46,9 @@ export function RecipesDesktop(props: {
   showNotForFamily?: boolean;
   setShowNotForFamily?: (v: boolean) => void;
   showFlag?: boolean;
-  showImport?: boolean;
+  emptyTitle?: string;
   emptyBody?: string;
+  onImport?: () => void;
   allergenAlertFor?: (recipe: Recipe) => string | null;
   onOpen: (id: string) => void;
 }) {
@@ -71,16 +73,19 @@ export function RecipesDesktop(props: {
       loading={props.loading}
       libraryChoices={props.libraryChoices}
       showNotForFamily={props.showNotForFamily}
-      setShowNotForFamily={props.setShowNotForFamily}
-      showImport={props.showImport}>
+      setShowNotForFamily={props.setShowNotForFamily}>
       {props.recipes.length === 0 ? (
         <EmptyState
-          title="No recipes match"
-          body={
-            props.emptyBody ??
-            'Try another filter or search. Catalog recipes are read-only; import saves a copy to this household.'
-          }
-        />
+          title={props.emptyTitle ?? 'No recipes match'}
+          body={props.emptyBody ?? 'Try another filter or search.'}>
+          {props.onImport ? (
+            <Btn
+              label={props.online ? 'Import recipe' : 'Import (needs connection)'}
+              onPress={props.onImport}
+              disabled={!props.online}
+            />
+          ) : null}
+        </EmptyState>
       ) : (
         <RecipeGrid>
           {props.recipes.map((recipe) => (

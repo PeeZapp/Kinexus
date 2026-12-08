@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import {
   bankFeedHistoryMonthsError,
   bankFeedHistoryRange,
@@ -9,6 +11,8 @@ import {
   canEnterBudgetAmounts,
   canManageBudgetPlan,
   defaultBankFeedStartDate,
+  financeKindForFeedAccount,
+  financeValueFromFeedBalance,
   isCardAccount,
   mapOpenFeedTxn,
   ownTransferIds,
@@ -27,6 +31,7 @@ import {
   discovery,
   encryptSecret,
   exchangeCode,
+  getAccountBalance,
   listAccounts,
   listTransactions,
   openFeedConfigured,
@@ -231,13 +236,16 @@ export async function syncFeed(
 
     const { data: accountRows, error: accountsError } = await admin
       .from('finance_bank_feed_accounts')
-      .select('account_id, enabled')
+      .select(
+        'id, account_id, enabled, display_name, provider_name, product_category, finance_account_id, household_id',
+      )
       .eq('feed_id', feed.id);
     if (accountsError) throw accountsError;
     const shared = new Set(accounts.filter((a) => (a.status ?? 'OPEN') !== 'CLOSED').map((a) => a.accountId));
-    const enabled = (accountRows ?? [])
-      .filter((row) => row.enabled && shared.has(row.account_id as string))
-      .map((row) => row.account_id as string);
+    const enabledRows = (accountRows ?? []).filter(
+      (row) => row.enabled && shared.has(row.account_id as string),
+    );
+    const enabled = enabledRows.map((row) => row.account_id as string);
 
     const oldest =
       range?.from ??
@@ -306,6 +314,7 @@ export async function syncFeed(
     if (promoteError) throw promoteError;
 
     await clearOwnTransfers(admin, feed.household_id);
+    await syncFeedAccountAssets(admin, feed.household_id, feed.connected_by, accessToken, enabledRows);
 
     await updateFeed(
       admin,
@@ -334,6 +343,85 @@ export async function syncFeed(
     const message = err instanceof Error ? err.message : 'Sync failed';
     await updateFeed(admin, feed.id, { last_sync_error: message.slice(0, 300) }).catch(() => undefined);
     return { feedId: feed.id, added: 0, error: message };
+  }
+}
+
+type FeedAccountAssetRow = {
+  id: unknown;
+  account_id: unknown;
+  display_name: unknown;
+  provider_name: unknown;
+  product_category: unknown;
+  finance_account_id: unknown;
+  household_id: unknown;
+};
+
+/**
+ * Pull live balances for enabled shared accounts and mirror them onto Assets
+ * (create a finance_accounts row the first time, then keep value in sync).
+ */
+async function syncFeedAccountAssets(
+  admin: SupabaseClient,
+  householdId: string,
+  createdBy: string,
+  accessToken: string,
+  rows: FeedAccountAssetRow[],
+): Promise<void> {
+  for (const row of rows) {
+    const rowId = row.id as string;
+    const accountId = row.account_id as string;
+    const displayName = ((row.display_name as string) || 'Account').trim() || 'Account';
+    const providerName = ((row.provider_name as string | null) ?? null)?.trim() || null;
+    const productCategory = (row.product_category as string | null) ?? null;
+    // Cards stay on the budget feed for transactions; Assets only tracks savings/trans balances.
+    if (isCardAccount(productCategory)) continue;
+
+    const kind = financeKindForFeedAccount(productCategory);
+
+    let balance: number | null = null;
+    try {
+      const live = await getAccountBalance(accessToken, accountId);
+      balance = live?.currentBalance ?? live?.availableBalance ?? null;
+    } catch {
+      // Balance is best-effort; don't fail the whole txn sync for one account.
+      balance = null;
+    }
+
+    const value = balance == null ? null : financeValueFromFeedBalance(balance);
+    const now = new Date().toISOString();
+    let financeAccountId = (row.finance_account_id as string | null) ?? null;
+
+    if (!financeAccountId) {
+      financeAccountId = randomUUID();
+      const { error: insertError } = await admin.from('finance_accounts').insert({
+        id: financeAccountId,
+        household_id: householdId,
+        created_by: createdBy,
+        name: displayName,
+        kind,
+        institution: providerName,
+        value: value ?? 0,
+        notes: null,
+      });
+      if (insertError) throw insertError;
+    } else if (value != null) {
+      const { error: updateError } = await admin
+        .from('finance_accounts')
+        .update({ value, institution: providerName })
+        .eq('id', financeAccountId)
+        .eq('household_id', householdId);
+      if (updateError) throw updateError;
+    }
+
+    const { error: linkError } = await admin
+      .from('finance_bank_feed_accounts')
+      .update({
+        finance_account_id: financeAccountId,
+        balance,
+        balance_updated_at: balance == null ? null : now,
+      })
+      .eq('id', rowId);
+    if (linkError) throw linkError;
   }
 }
 

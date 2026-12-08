@@ -12,6 +12,7 @@ import { BackLink, Btn, Card, ErrorText, Field } from '@/src/features/household/
 import { useHouseholdFoodPrefs } from '@/src/features/meals/food/food-prefs';
 import { IngredientSwapSlot } from '@/src/features/meals/IngredientSwapSlot';
 import { creatorProfileHref } from '@/src/features/creators/creators-api';
+import { useRecipeChrome } from '@/src/features/meals/RecipeChromeContext';
 import { recipeEditHref, recipeHref, recipeParam } from '@/src/features/meals/recipe-href';
 import { printRecipe } from '@/src/features/meals/recipes/print-recipe';
 import { RecipeImageDisclaimer } from '@/src/features/meals/RecipeImageDisclaimer';
@@ -50,6 +51,7 @@ export function RecipeDetailScreen() {
   const { user } = useAuth();
   const { activeHousehold } = useHousehold();
   const foodPrefsQuery = useHouseholdFoodPrefs(activeHousehold?.id);
+  const { cookMode, setCookMode } = useRecipeChrome();
   const listed = recipeId ? meals.recipes.find((r) => r.id === recipeId) : undefined;
   const detailQuery = useQuery({
     queryKey: ['meals', 'recipe', recipeId, meals.market.country, meals.market.currency],
@@ -70,7 +72,6 @@ export function RecipeDetailScreen() {
   const [notes, setNotes] = useState(recipe?.notes ?? '');
   const [error, setError] = useState<string | null>(null);
   const [printing, setPrinting] = useState(false);
-  const [cookMode, setCookMode] = useState(false);
   const [viewServings, setViewServings] = useState<number | null>(null);
   const [showAmountsInSteps, setShowAmountsInSteps] = useState(false);
   const [publishing, setPublishing] = useState(false);
@@ -181,7 +182,7 @@ export function RecipeDetailScreen() {
   return (
     <>
     <ScrollView style={styles.root} contentContainerStyle={[styles.content, desktop && styles.contentDesktop]}>
-      <BackLink label={back.label} onPress={back.onPress} />
+      {desktop ? <BackLink label={back.label} onPress={back.onPress} /> : null}
       <View style={[styles.hero, desktop && styles.heroDesktop]}>
         <RecipePhoto uri={recipe.imageUrl} emoji={recipe.emoji} size="fill" radius={0} />
         {canRemoveFromCatalog ? (
@@ -294,11 +295,13 @@ export function RecipeDetailScreen() {
         )}
       </Card>
       <View style={styles.row}>
-        <Btn
-          label={cookMode ? 'Cook mode on' : 'Cook mode'}
-          variant={cookMode ? 'secondary' : 'primary'}
-          onPress={() => setCookMode((on) => !on)}
-        />
+        {desktop ? (
+          <Btn
+            label={cookMode ? 'Cook mode on' : 'Cook mode'}
+            variant={cookMode ? 'secondary' : 'primary'}
+            onPress={() => setCookMode((on) => !on)}
+          />
+        ) : null}
         <Btn
           label="Edit"
           disabled={!meals.online}

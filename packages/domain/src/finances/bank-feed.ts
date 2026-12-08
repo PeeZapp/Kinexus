@@ -127,6 +127,10 @@ export type BankFeedAccount = {
   maskedNumber: string | null;
   productCategory: string | null;
   enabled: boolean;
+  /** Linked Assets row when this feed account is tracked on the books. */
+  financeAccountId: string | null;
+  balance: number | null;
+  balanceUpdatedAt: string | null;
 };
 
 /** 'history' = pulled only to learn from during setup; never in the inbox or the budget. */
@@ -412,4 +416,17 @@ export function ownTransferIds(
 /** Card accounts by their OpenFeed product category. */
 export function isCardAccount(productCategory: string | null | undefined): boolean {
   return (productCategory ?? '').toUpperCase().includes('CRED');
+}
+
+/** Map a shared bank account into an Assets kind (savings/trans → bank, cards → credit). */
+export function financeKindForFeedAccount(
+  productCategory: string | null | undefined,
+): 'bank' | 'credit' {
+  return isCardAccount(productCategory) ? 'credit' : 'bank';
+}
+
+/** Assets stores positive amounts; liabilities are still positive “what you owe”. */
+export function financeValueFromFeedBalance(balance: number): number {
+  const n = Number.isFinite(balance) ? balance : 0;
+  return Math.round(Math.abs(n) * 100) / 100;
 }

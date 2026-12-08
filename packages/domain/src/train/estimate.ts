@@ -10,6 +10,7 @@ const MET: Record<RemixCategory, number> = {
   Triceps: 5,
   Back: 6,
   Biceps: 5,
+  Forearms: 4,
   Legs: 7,
   Glutes: 6,
   Shoulders: 5,

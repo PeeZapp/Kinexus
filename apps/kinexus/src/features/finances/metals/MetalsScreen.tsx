@@ -17,8 +17,8 @@ import {
   type MetalValueBasis,
 } from '@kinexus/domain';
 
+import { OptionTiles } from '@/src/features/household/option-tiles';
 import { Btn, ErrorText } from '@/src/features/household/ui';
-import { FilterBar, FilterDropdown, useFilterMenus } from '@/src/features/shell/FilterMenu';
 import { FinancesChrome } from '@/src/features/finances/FinancesShared';
 import { MetalHoldingSheet } from '@/src/features/finances/sheets';
 import {
@@ -43,7 +43,6 @@ export function MetalsScreen() {
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [basis, setBasis] = useState<MetalValueBasis>('premium');
-  const { openMenu, toggleMenu, pick } = useFilterMenus();
 
   const totals = useMemo(
     () => metalPortfolioTotals(finances.metalHoldings, basis),
@@ -82,27 +81,25 @@ export function MetalsScreen() {
       <FinancesChrome desktop={desktop} kicker="Bullion" title="Metals">
         <ErrorText message={finances.error ? actionErrorMessage(finances.error) : actionError} />
         <View style={styles.summary}>
-          <View style={styles.summaryHead}>
-            <Text style={styles.summaryLabel}>{basis === 'spot' ? 'Value at spot' : 'Value with premiums'}</Text>
-            {finances.metalHoldings.length > 0 ? (
-              <FilterBar>
-                <FilterDropdown<MetalValueBasis>
-                  id="value"
-                  label="Value"
-                  value={basis}
-                  valueLabel={basis === 'spot' ? 'Spot' : 'Premium'}
-                  active={basis !== 'premium'}
-                  open={openMenu === 'value'}
-                  options={[
-                    { value: 'premium', label: 'Premium' },
-                    { value: 'spot', label: 'Spot' },
-                  ]}
-                  onToggle={toggleMenu}
-                  onSelect={pick(setBasis)}
-                />
-              </FilterBar>
-            ) : null}
-          </View>
+          <Text style={styles.summaryLabel}>{basis === 'spot' ? 'Value at spot' : 'Value with premiums'}</Text>
+          {finances.metalHoldings.length > 0 ? (
+            <OptionTiles
+              rows={[
+                {
+                  key: 'premium',
+                  label: 'Premium',
+                  active: basis === 'premium',
+                  onPress: () => setBasis('premium'),
+                },
+                {
+                  key: 'spot',
+                  label: 'Spot',
+                  active: basis === 'spot',
+                  onPress: () => setBasis('spot'),
+                },
+              ]}
+            />
+          ) : null}
           <Text style={styles.summaryValue}>{formatMoney(totals.marketValue, finances.currency)}</Text>
           <Text style={styles.meta}>
             Cost {formatMoney(totals.cost, finances.currency)}
@@ -228,10 +225,9 @@ const styles = StyleSheet.create({
     borderColor: colors.accentMuted,
     borderRadius: radius.lg,
     padding: space.md,
-    gap: 4,
+    gap: 8,
   },
   summaryLabel: { color: colors.accent, fontSize: 12, fontWeight: '800', letterSpacing: 1.2, textTransform: 'uppercase' },
-  summaryHead: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   summaryValue: { color: colors.text, fontSize: 28, fontWeight: '800' },
   meta: { color: colors.textDim, fontSize: 12 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

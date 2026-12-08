@@ -5,6 +5,7 @@ import {
   chooseTxnPrefill,
   collapseBatchDuplicates,
   matchesExistingTxn,
+  merchantsLikelySame,
 } from './txn-review';
 
 const line = { id: 'groceries', kind: 'expense' as const, name: 'Groceries' };
@@ -17,6 +18,14 @@ describe('collapseBatchDuplicates', () => {
       { date: '2026-11-09', description: 'COLES', amount: -12, merchantKey: 'COLES' },
     ]);
     expect(rows).toHaveLength(2);
+  });
+});
+
+describe('merchantsLikelySame', () => {
+  it('treats pending Uber Eats wording as the same merchant', () => {
+    expect(merchantsLikelySame('EATS HELP UBER', 'UBER EATS PENDING')).toBe(true);
+    expect(merchantsLikelySame('COLES', 'WOOLWORTHS')).toBe(false);
+    expect(merchantsLikelySame('UBER', 'UBER EATS')).toBe(false);
   });
 });
 
@@ -38,6 +47,15 @@ describe('matchesExistingTxn', () => {
     expect(
       matchesExistingTxn(incoming, { date: '2026-11-10', amount: -21, merchantKey: 'UBER' }),
     ).toBe(false);
+  });
+
+  it('matches posted Uber Eats against a pending budget row', () => {
+    expect(
+      matchesExistingTxn(
+        { date: '2026-12-07', amount: -93.07, merchantKey: 'EATS HELP UBER' },
+        { date: '2026-12-06', amount: -93.07, merchantKey: 'UBER EATS PENDING' },
+      ),
+    ).toBe(true);
   });
 });
 
@@ -107,11 +125,13 @@ describe('buildTxnReview', () => {
       ],
       existing: [
         {
+          id: 'txn-coles',
           date: '2026-11-10',
           amount: -40,
           merchantKey: 'COLES',
           lineId: 'groceries',
           ignored: false,
+          description: 'COLES',
         },
       ],
       lines: [line],
@@ -123,6 +143,38 @@ describe('buildTxnReview', () => {
     expect(fresh?.selected).toBe(true);
     expect(pending?.selected).toBe(false);
     expect(duplicate?.selected).toBe(false);
+  });
+
+  it('flags posted bank feed Uber Eats as already added when pending is in the budget', () => {
+    const { rows, alreadyAddedCount } = buildTxnReview({
+      incoming: [
+        {
+          date: '2026-12-07',
+          description: 'EATS HELP UBER',
+          amount: -93.07,
+          merchantKey: 'EATS HELP UBER',
+          sourceId: 'feed-posted',
+        },
+      ],
+      existing: [
+        {
+          id: 'txn-pending',
+          date: '2026-12-06',
+          amount: -93.07,
+          merchantKey: 'UBER EATS PENDING',
+          lineId: 'groceries',
+          ignored: false,
+          description: 'UBER * EATS PENDING Sydney AUS',
+        },
+      ],
+      lines: [line],
+    });
+    expect(alreadyAddedCount).toBe(1);
+    const row = rows[0];
+    expect(row?.alreadyAdded).toBe(true);
+    expect(row?.selected).toBe(false);
+    expect(row?.matchedExisting?.pendingTwin).toBe(true);
+    expect(row?.matchedExisting?.id).toBe('txn-pending');
   });
 
   it('leaves bank-feed pending unticked when the posted twin is in the same batch', () => {

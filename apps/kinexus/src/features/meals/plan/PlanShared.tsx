@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
@@ -23,6 +23,7 @@ import {
   type SwapRecipeFilters,
 } from '@kinexus/domain';
 
+import { OptionTiles } from '@/src/features/household/option-tiles';
 import { Chip, Sheet } from '@/src/features/meals/meals-kit';
 import { SwapRecipePicker } from '@/src/features/meals/SwapRecipePicker';
 import { RecipePhoto } from '@/src/features/meals/RecipePhoto';
@@ -439,47 +440,59 @@ export function AllocateMealSheet({
 
   return (
     <Sheet visible={visible} title="Allocate" onClose={onClose} desktopMaxWidth={420}>
-      <ChoiceBlock label="Meal">
-        {slotOptions.length === 0 ? (
-          <Text style={styles.choiceEmpty}>Every family meal on this day is filled.</Text>
-        ) : (
-          slotOptions.map((key) => (
-            <Chip key={key} label={slotTitle(key)} active={slot === key} onPress={() => setSlot(key)} />
-          ))
-        )}
-      </ChoiceBlock>
-      <ChoiceBlock label="Who picks">
-        <Chip label="Anyone" active={pickerId === null} onPress={() => setPickerId(null)} />
-        {people.map((person) => (
-          <Chip
-            key={person.id}
-            label={person.name}
-            active={pickerId === person.id}
-            onPress={() => setPickerId(person.id)}
-          />
-        ))}
-      </ChoiceBlock>
-      <ChoiceBlock label="Who eats">
-        <Chip
-          label="Family"
-          active={family}
-          onPress={() => {
-            setEaterId(null);
-            setSlot(null);
-          }}
+      {slotOptions.length === 0 ? (
+        <Text style={styles.choiceEmpty}>Every family meal on this day is filled.</Text>
+      ) : (
+        <OptionTiles
+          label="Meal"
+          rows={slotOptions.map((key) => ({
+            key,
+            label: slotTitle(key),
+            active: slot === key,
+            onPress: () => setSlot(key),
+          }))}
         />
-        {people.map((person) => (
-          <Chip
-            key={person.id}
-            label={person.name}
-            active={eaterId === person.id}
-            onPress={() => {
+      )}
+      <OptionTiles
+        label="Who picks"
+        rows={[
+          {
+            key: 'anyone',
+            label: 'Anyone',
+            active: pickerId === null,
+            onPress: () => setPickerId(null),
+          },
+          ...people.map((person) => ({
+            key: person.id,
+            label: person.name,
+            active: pickerId === person.id,
+            onPress: () => setPickerId(person.id),
+          })),
+        ]}
+      />
+      <OptionTiles
+        label="Who eats"
+        rows={[
+          {
+            key: 'family',
+            label: 'Family',
+            active: family,
+            onPress: () => {
+              setEaterId(null);
+              setSlot(null);
+            },
+          },
+          ...people.map((person) => ({
+            key: person.id,
+            label: person.name,
+            active: eaterId === person.id,
+            onPress: () => {
               setEaterId(person.id);
               setSlot(null);
-            }}
-          />
-        ))}
-      </ChoiceBlock>
+            },
+          })),
+        ]}
+      />
       {error ? <Text style={styles.sheetError}>{error}</Text> : null}
       <Pressable
         onPress={() => {
@@ -534,19 +547,18 @@ export function PickMealSheet({
 
   return (
     <Sheet visible={visible} title="Pick a meal" onClose={onClose} desktopMaxWidth={560}>
-      <ChoiceBlock label="Meal">
-        {options.map((key) => (
-          <Chip
-            key={key}
-            label={slotTitle(key)}
-            active={slot === key}
-            onPress={() => {
-              setSlot(key);
-              setViewing(null);
-            }}
-          />
-        ))}
-      </ChoiceBlock>
+      <OptionTiles
+        label="Meal"
+        rows={options.map((key) => ({
+          key,
+          label: slotTitle(key),
+          active: slot === key,
+          onPress: () => {
+            setSlot(key);
+            setViewing(null);
+          },
+        }))}
+      />
       {slot ? (
         <SwapRecipePicker
           recipes={pool}
@@ -602,17 +614,27 @@ export function EatForSheet({
       <Text style={styles.eatRecipe} numberOfLines={2}>
         {recipeName}
       </Text>
-      <ChoiceBlock label="For">
-        {familyBlocked ? null : <Chip label="Family" active={family} onPress={() => setEaterId(null)} />}
-        {people.map((person) => (
-          <Chip
-            key={person.id}
-            label={person.name}
-            active={eaterId === person.id}
-            onPress={() => setEaterId(person.id)}
-          />
-        ))}
-      </ChoiceBlock>
+      <OptionTiles
+        label="For"
+        rows={[
+          ...(familyBlocked
+            ? []
+            : [
+                {
+                  key: 'family',
+                  label: 'Family',
+                  active: family,
+                  onPress: () => setEaterId(null),
+                },
+              ]),
+          ...people.map((person) => ({
+            key: person.id,
+            label: person.name,
+            active: eaterId === person.id,
+            onPress: () => setEaterId(person.id),
+          })),
+        ]}
+      />
       {familyBlocked ? <Text style={styles.choiceEmpty}>That family meal is already filled.</Text> : null}
       {error ? <Text style={styles.sheetError}>{error}</Text> : null}
       <Pressable
@@ -627,15 +649,6 @@ export function EatForSheet({
         <Text style={styles.sheetSubmitLabel}>{busy ? 'Saving…' : 'Add meal'}</Text>
       </Pressable>
     </Sheet>
-  );
-}
-
-function ChoiceBlock({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <View style={styles.choiceBlock}>
-      <Text style={styles.choiceLabel}>{label}</Text>
-      <View style={styles.choiceChips}>{children}</View>
-    </View>
   );
 }
 
@@ -762,16 +775,6 @@ const styles = StyleSheet.create({
   actionRule: { width: StyleSheet.hairlineWidth, backgroundColor: colors.border },
   actionLabel: { color: colors.text, fontSize: 16, fontWeight: '700', letterSpacing: -0.2 },
   actionLabelPick: { color: colors.accent },
-  choiceBlock: { marginBottom: 16 },
-  choiceLabel: {
-    color: colors.textMuted,
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.6,
-    textTransform: 'uppercase',
-    marginBottom: 8,
-  },
-  choiceChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   choiceEmpty: { color: colors.textMuted, fontSize: 13, lineHeight: 18, marginBottom: 8 },
   eatRecipe: { color: colors.text, fontSize: 18, fontWeight: '700', lineHeight: 24, marginBottom: 16 },
   sheetError: { color: colors.danger, fontSize: 13, lineHeight: 18, marginBottom: 8 },

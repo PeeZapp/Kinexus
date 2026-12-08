@@ -8,6 +8,7 @@ import {
   isCompoundExercise,
   normalizeRemixSliderWeights,
   parseRemixSplit,
+  REMIX_CATEGORIES,
   remixCategoryOf,
   remixExerciseCount,
   nextSimilarExercise,
@@ -171,7 +172,7 @@ describe('remix categories', () => {
         targetMuscle: 'forearms',
         category: 'Chest',
       }),
-    ).toBeNull();
+    ).toBe('Forearms');
     expect(
       remixCategoryOf({
         id: '6',
@@ -202,6 +203,25 @@ describe('remix categories', () => {
         category: 'Chest',
       }),
     ).toBe('Legs');
+  });
+
+  it('classifies wrist and grip work as Forearms', () => {
+    expect(remixCategoryOf(exercise('w', 'dumbbell over bench wrist curl', 'forearms', 'forearms'))).toBe(
+      'Forearms',
+    );
+    expect(
+      remixCategoryOf({
+        id: 'chest-forearms',
+        name: 'Some press',
+        bodyPart: 'forearms',
+        equipment: 'barbell',
+        targetMuscle: 'forearms',
+        category: 'Chest',
+      }),
+    ).toBe('Forearms');
+    expect(remixCategoryOf(exercise('h', 'Hammer curl', 'biceps', 'biceps'))).toBe('Biceps');
+    const bicepsIndex = REMIX_CATEGORIES.indexOf('Biceps');
+    expect(REMIX_CATEGORIES[bicepsIndex + 1]).toBe('Forearms');
   });
 
   it('honours explicit category on custom exercises', () => {

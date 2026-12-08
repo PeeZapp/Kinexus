@@ -21,7 +21,7 @@ export function LegalPage({
   title: string;
   updated: string;
   sections: LegalSection[];
-  otherHref: '/privacy' | '/terms';
+  otherHref: '/privacy' | '/terms' | '/data-deletion';
   otherLabel: string;
 }) {
   const insets = useSafeAreaInsets();

@@ -40,6 +40,7 @@ export default function RootLayout() {
                     <Stack.Screen name="oauth/consent" />
                     <Stack.Screen name="privacy" />
                     <Stack.Screen name="terms" />
+                    <Stack.Screen name="data-deletion" />
                     <Stack.Screen name="invite/[token]" />
                     <Stack.Screen name="share" />
                     <Stack.Screen name="u/[key]" />

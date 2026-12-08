@@ -16,6 +16,8 @@ import {
   markerDotDates,
   markerKindLabel,
   markersForDay,
+  MONTH_SHORT_NAMES,
+  calendarMonthStartIso,
   monthGrid,
   occurrenceKey,
   shiftCalendarMonth,
@@ -41,6 +43,7 @@ import {
   updateHouseholdEvent,
 } from '@/src/features/calendar/store';
 import { Btn } from '@/src/features/household/ui';
+import { Sheet } from '@/src/features/meals/meals-kit';
 import { EmptyState, ErrorBanner, LoadingState } from '@/src/features/shell/states';
 import { colors, radius, space } from '@/src/features/shell/theme';
 import { useAuth } from '@/src/lib/auth';
@@ -71,6 +74,9 @@ export function CalendarScreen() {
   const [formError, setFormError] = useState<string | null>(null);
   const [pendingOpen, setPendingOpen] = useState<CalendarOpenRequest | null>(null);
   const [detail, setDetail] = useState<CalendarEvent | null>(null);
+  const [monthPickerOpen, setMonthPickerOpen] = useState(false);
+  const [pickerYear, setPickerYear] = useState(() => yearOfMonth(monthCursor));
+  const [monthCollapsed, setMonthCollapsed] = useState(false);
 
   const rangeFrom = addDaysIso(monthCursor.slice(0, 7) + '-01', -7);
   const rangeTo = addDaysIso(shiftCalendarMonth(monthCursor, 1).slice(0, 7) + '-01', 41);
@@ -255,10 +261,35 @@ export function CalendarScreen() {
     );
   }
 
+  const showMonthGrid = desktop || !monthCollapsed;
+
   const monthPane = (
-        <View style={[styles.hero, desktop && styles.heroDesktop]}>
+        <View style={[styles.hero, desktop && styles.heroDesktop, !desktop && monthCollapsed && styles.heroCollapsed]}>
           {desktop ? <Text style={styles.kicker}>Family calendar</Text> : null}
-          <Text style={styles.title}>{formatMonthHeading(monthCursor)}</Text>
+          <View style={styles.monthTitleRow}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Choose month"
+              accessibilityState={{ expanded: monthPickerOpen }}
+              onPress={() => {
+                setPickerYear(yearOfMonth(monthCursor));
+                setMonthPickerOpen(true);
+              }}
+              style={({ pressed }) => [styles.monthTitleBtn, pressed && styles.monthTitleBtnPressed]}>
+              <Text style={styles.title}>{formatMonthHeading(monthCursor)}</Text>
+              <Text style={styles.monthTitleChev}>▾</Text>
+            </Pressable>
+            {!desktop ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={monthCollapsed ? 'Expand calendar' : 'Collapse calendar'}
+                accessibilityState={{ expanded: !monthCollapsed }}
+                onPress={() => setMonthCollapsed((value) => !value)}
+                style={({ pressed }) => [styles.collapseBtn, pressed && styles.collapseBtnPressed]}>
+                <Text style={styles.collapseBtnLabel}>{monthCollapsed ? '▾' : '▴'}</Text>
+              </Pressable>
+            ) : null}
+          </View>
           <View style={styles.monthNav}>
             <Pressable
               accessibilityRole="button"
@@ -285,56 +316,58 @@ export function CalendarScreen() {
             </Pressable>
           </View>
 
-          <View style={desktop ? styles.gridFrameDesktop : undefined}>
-            <View style={[styles.weekRow, desktop && styles.weekRowDesktop]}>
-              {WEEKDAYS.map((day) => (
-                <Text key={day} style={styles.weekday}>
-                  {day}
-                </Text>
-              ))}
-            </View>
-            <View style={styles.grid}>
-            {cells.map((cell, index) => {
-              const selectedDay = cell.date === selected;
-              const hasEvents = eventDots.has(cell.date);
-              const hasMarkers = markerDots.has(cell.date);
-              return (
-                <Pressable
-                  key={cell.date}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: selectedDay }}
-                  onPress={() => {
-                    setSelected(cell.date);
-                    setMonthCursor(cell.date);
-                  }}
-                  style={[
-                    styles.cell,
-                    desktop ? styles.cellDesktop : styles.cellSquare,
-                    desktop && index % 7 === 6 && styles.cellEdgeRight,
-                    desktop && index >= cells.length - 7 && styles.cellEdgeBottom,
-                    !desktop && !cell.inMonth && styles.cellMuted,
-                    cell.isToday && styles.cellToday,
-                    selectedDay && styles.cellSelected,
-                  ]}>
-                  <Text
-                    style={[
-                      styles.cellLabel,
-                      !cell.inMonth && styles.cellLabelMuted,
-                      selectedDay && styles.cellLabelSelected,
-                    ]}>
-                    {Number(cell.date.slice(8, 10))}
+          {showMonthGrid ? (
+            <View style={desktop ? styles.gridFrameDesktop : undefined}>
+              <View style={[styles.weekRow, desktop && styles.weekRowDesktop]}>
+                {WEEKDAYS.map((day) => (
+                  <Text key={day} style={styles.weekday}>
+                    {day}
                   </Text>
-                  <View style={styles.dotRow}>
-                    <View style={[styles.dot, hasEvents && styles.dotOn, selectedDay && styles.dotSelected]} />
-                    <View
-                      style={[styles.dot, hasMarkers && styles.dotMarker, selectedDay && hasMarkers && styles.dotSelected]}
-                    />
-                  </View>
-                </Pressable>
-              );
-            })}
+                ))}
+              </View>
+              <View style={styles.grid}>
+              {cells.map((cell, index) => {
+                const selectedDay = cell.date === selected;
+                const hasEvents = eventDots.has(cell.date);
+                const hasMarkers = markerDots.has(cell.date);
+                return (
+                  <Pressable
+                    key={cell.date}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: selectedDay }}
+                    onPress={() => {
+                      setSelected(cell.date);
+                      setMonthCursor(cell.date);
+                    }}
+                    style={[
+                      styles.cell,
+                      desktop ? styles.cellDesktop : styles.cellSquare,
+                      desktop && index % 7 === 6 && styles.cellEdgeRight,
+                      desktop && index >= cells.length - 7 && styles.cellEdgeBottom,
+                      !desktop && !cell.inMonth && styles.cellMuted,
+                      cell.isToday && styles.cellToday,
+                      selectedDay && styles.cellSelected,
+                    ]}>
+                    <Text
+                      style={[
+                        styles.cellLabel,
+                        !cell.inMonth && styles.cellLabelMuted,
+                        selectedDay && styles.cellLabelSelected,
+                      ]}>
+                      {Number(cell.date.slice(8, 10))}
+                    </Text>
+                    <View style={styles.dotRow}>
+                      <View style={[styles.dot, hasEvents && styles.dotOn, selectedDay && styles.dotSelected]} />
+                      <View
+                        style={[styles.dot, hasMarkers && styles.dotMarker, selectedDay && hasMarkers && styles.dotSelected]}
+                      />
+                    </View>
+                  </Pressable>
+                );
+              })}
+              </View>
             </View>
-          </View>
+          ) : null}
         </View>
   );
 
@@ -470,8 +503,66 @@ export function CalendarScreen() {
           onDelete={editing ? () => void remove() : undefined}
         />
       ) : null}
+
+      <Sheet
+        visible={monthPickerOpen}
+        title=""
+        onClose={() => setMonthPickerOpen(false)}
+        header={
+          <View style={styles.yearHead}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Previous year"
+              hitSlop={8}
+              onPress={() => setPickerYear((year) => year - 1)}
+              style={({ pressed }) => [styles.yearBtn, pressed && styles.yearBtnPressed]}>
+              <Text style={styles.yearBtnLabel}>‹</Text>
+            </Pressable>
+            <Text style={styles.yearTitle}>{pickerYear}</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Next year"
+              hitSlop={8}
+              onPress={() => setPickerYear((year) => year + 1)}
+              style={({ pressed }) => [styles.yearBtn, pressed && styles.yearBtnPressed]}>
+              <Text style={styles.yearBtnLabel}>›</Text>
+            </Pressable>
+          </View>
+        }>
+        <View style={styles.monthGrid}>
+          {MONTH_SHORT_NAMES.map((label, index) => {
+            const monthStart = `${pickerYear}-${String(index + 1).padStart(2, '0')}-01`;
+            const selectedMonth = calendarMonthStartIso(monthCursor) === monthStart;
+            return (
+              <Pressable
+                key={monthStart}
+                accessibilityRole="button"
+                accessibilityState={{ selected: selectedMonth }}
+                onPress={() => {
+                  setMonthCursor(monthStart);
+                  setSelected(today.slice(0, 7) === monthStart.slice(0, 7) ? today : monthStart);
+                  setMonthPickerOpen(false);
+                }}
+                style={({ pressed }) => [
+                  styles.monthTile,
+                  selectedMonth && styles.monthTileSelected,
+                  pressed && styles.monthTilePressed,
+                ]}>
+                <Text style={[styles.monthTileLabel, selectedMonth && styles.monthTileLabelSelected]} numberOfLines={1}>
+                  {label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </Sheet>
     </View>
   );
+}
+
+function yearOfMonth(monthDate: string): number {
+  const year = Number(monthDate.slice(0, 4));
+  return Number.isFinite(year) ? year : new Date().getFullYear();
 }
 
 const styles = StyleSheet.create({
@@ -514,6 +605,78 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
   },
   title: { color: colors.text, fontSize: 28, fontWeight: '800', letterSpacing: -0.5 },
+  heroCollapsed: { gap: space.xs },
+  monthTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: space.sm,
+  },
+  monthTitleBtn: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 2,
+    borderRadius: radius.sm,
+  },
+  monthTitleBtnPressed: { opacity: 0.75 },
+  monthTitleChev: { color: colors.textDim, fontSize: 14, fontWeight: '700', marginTop: 4 },
+  collapseBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.bgHover,
+  },
+  collapseBtnPressed: { opacity: 0.75 },
+  collapseBtnLabel: { color: colors.text, fontSize: 18, fontWeight: '700', lineHeight: 20 },
+  yearHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingBottom: space.sm,
+  },
+  yearBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.bgCard,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  yearBtnPressed: { opacity: 0.75 },
+  yearBtnLabel: { color: colors.accent, fontSize: 22, fontWeight: '700', lineHeight: 24 },
+  yearTitle: { color: colors.text, fontSize: 22, fontWeight: '800' },
+  monthGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  monthTile: {
+    flexGrow: 1,
+    flexBasis: '46%',
+    minHeight: 48,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.bgHover,
+    paddingHorizontal: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  monthTileSelected: {
+    borderColor: colors.accent,
+    backgroundColor: colors.accentSoft,
+  },
+  monthTilePressed: { opacity: 0.85 },
+  monthTileLabel: { color: colors.text, fontSize: 15, fontWeight: '800' },
+  monthTileLabelSelected: { color: colors.accent },
   monthNav: {
     flexDirection: 'row',
     alignItems: 'center',

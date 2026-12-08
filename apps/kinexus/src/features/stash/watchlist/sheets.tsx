@@ -25,6 +25,7 @@ import {
 
 import type { HouseholdPerson } from '@kinexus/domain';
 
+import { OptionTiles } from '@/src/features/household/option-tiles';
 import { Btn, Field, Pill } from '@/src/features/household/ui';
 import { SharePicker } from '@/src/features/stash/sheets';
 import type { ListShareDraft } from '@/src/features/stash/use-stash-sync';
@@ -504,28 +505,27 @@ export function AddTitleSheet({
             ) : null}
             <ProviderChips providers={resolved?.providers ?? []} />
             {lists.length > 0 ? (
-              <>
-                <Text style={styles.label}>Add to</Text>
-                <View style={styles.wrap}>
-                  {lists.map((list) => (
-                    <Pill
-                      key={list.id}
-                      label={`${list.name} (${watchlistVisibilityLabel(list.visibility)})`}
-                      active={listId === list.id}
-                      onPress={() => setListId(list.id)}
-                    />
-                  ))}
-                </View>
-              </>
+              <OptionTiles
+                label="Add to"
+                rows={lists.map((list) => ({
+                  key: list.id,
+                  label: `${list.name} (${watchlistVisibilityLabel(list.visibility)})`,
+                  active: listId === list.id,
+                  onPress: () => setListId(list.id),
+                }))}
+              />
             ) : (
               <Text style={styles.hint}>Create a watchlist first, then add titles to it.</Text>
             )}
-            <Text style={styles.label}>Status</Text>
-            <View style={styles.wrap}>
-              {WATCHLIST_ITEM_STATUSES.map((item) => (
-                <Pill key={item} label={itemStatusLabel(item)} active={status === item} onPress={() => setStatus(item)} />
-              ))}
-            </View>
+            <OptionTiles
+              label="Status"
+              rows={WATCHLIST_ITEM_STATUSES.map((item) => ({
+                key: item,
+                label: itemStatusLabel(item),
+                active: status === item,
+                onPress: () => setStatus(item),
+              }))}
+            />
           </View>
         ) : null}
         {localError || error ? <Text style={styles.error}>{localError ?? error}</Text> : null}

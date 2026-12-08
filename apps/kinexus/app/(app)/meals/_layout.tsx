@@ -5,6 +5,7 @@ import { AiBlockedBanner } from '@/src/features/ai/AiBlockedBanner';
 import { AiChatConnectNudge } from '@/src/features/connectors/AiChatConnectNudge';
 import { HouseholdGate } from '@/src/features/household/HouseholdGate';
 import { MealsSubnav } from '@/src/features/meals/MealsSubnav';
+import { RecipeChromeProvider } from '@/src/features/meals/RecipeChromeContext';
 import { MealsWeekProvider } from '@/src/features/meals/MealsWeekContext';
 import { colors } from '@/src/features/shell/theme';
 
@@ -12,14 +13,16 @@ export default function MealsLayout() {
   return (
     <HouseholdGate module="Meals">
       <MealsWeekProvider>
-        <View style={styles.root}>
-          <MealsSubnav />
-          <AiBlockedBanner />
-          <AiChatConnectNudge section="meals" />
-          <View style={styles.body}>
-            <Slot />
+        <RecipeChromeProvider>
+          <View style={styles.root}>
+            <MealsSubnav />
+            <AiBlockedBanner />
+            <AiChatConnectNudge section="meals" />
+            <View style={styles.body}>
+              <Slot />
+            </View>
           </View>
-        </View>
+        </RecipeChromeProvider>
       </MealsWeekProvider>
     </HouseholdGate>
   );

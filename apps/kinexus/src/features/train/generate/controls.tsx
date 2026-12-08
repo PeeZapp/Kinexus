@@ -2,7 +2,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { DAYS, REMIX_DURATIONS } from '@kinexus/domain';
 
-import { Chip } from '@/src/features/meals/meals-kit';
+import { OptionTiles } from '@/src/features/household/option-tiles';
 import { DayPicker, Section } from '@/src/features/shell/generate-controls';
 import { TRAIN_GENERATE_PRESETS } from '@/src/features/train/generate/presets';
 import {
@@ -25,12 +25,34 @@ export function TrainGenerateAudiencePicker({
 }) {
   return (
     <Section label="Share plan">
-      <View style={styles.row}>
-        <Chip label="Private" active={audience === 'me'} onPress={() => onChangeAudience('me')} />
-        <Chip label="Family" active={audience === 'household'} onPress={() => onChangeAudience('household')} />
-        <Chip label="Buddies" active={audience === 'buddies'} onPress={() => onChangeAudience('buddies')} />
-        <Chip label="Both" active={audience === 'both'} onPress={() => onChangeAudience('both')} />
-      </View>
+      <OptionTiles
+        rows={[
+          {
+            key: 'me',
+            label: 'Private',
+            active: audience === 'me',
+            onPress: () => onChangeAudience('me'),
+          },
+          {
+            key: 'household',
+            label: 'Family',
+            active: audience === 'household',
+            onPress: () => onChangeAudience('household'),
+          },
+          {
+            key: 'buddies',
+            label: 'Buddies',
+            active: audience === 'buddies',
+            onPress: () => onChangeAudience('buddies'),
+          },
+          {
+            key: 'both',
+            label: 'Both',
+            active: audience === 'both',
+            onPress: () => onChangeAudience('both'),
+          },
+        ]}
+      />
     </Section>
   );
 }
@@ -51,11 +73,14 @@ export function TrainGenerateControls({
   return (
     <View style={styles.stack}>
       <Section label="Week style">
-        <View style={styles.row}>
-          {TRAIN_GENERATE_PRESETS.map((preset) => (
-            <Chip key={preset.id} label={preset.name} active={false} onPress={() => onApplyPreset(preset.id)} />
-          ))}
-        </View>
+        <OptionTiles
+          rows={TRAIN_GENERATE_PRESETS.map((preset) => ({
+            key: preset.id,
+            label: preset.name,
+            active: false,
+            onPress: () => onApplyPreset(preset.id),
+          }))}
+        />
       </Section>
 
       <DayPicker
@@ -74,44 +99,44 @@ export function TrainGenerateControls({
       />
 
       <Section label="Session length">
-        <View style={styles.row}>
-          {LENGTHS.map((value) => (
-            <Chip
-              key={value}
-              label={`${value}m`}
-              active={prefs.durationMin === value}
-              onPress={() => onChange({ durationMin: value })}
-            />
-          ))}
-        </View>
+        <OptionTiles
+          rows={LENGTHS.map((value) => ({
+            key: String(value),
+            label: `${value}m`,
+            active: prefs.durationMin === value,
+            onPress: () => onChange({ durationMin: value }),
+          }))}
+        />
       </Section>
 
       <Section label="Split">
-        <View style={styles.row}>
-          {TRAIN_SPLIT_STYLE_OPTIONS.map((option) => (
-            <Chip
-              key={option.id}
-              label={option.label}
-              active={prefs.splitStyle === option.id}
-              onPress={() => onChange({ splitStyle: option.id })}
-            />
-          ))}
-        </View>
+        <OptionTiles
+          rows={TRAIN_SPLIT_STYLE_OPTIONS.map((option) => ({
+            key: option.id,
+            label: option.label,
+            active: prefs.splitStyle === option.id,
+            onPress: () => onChange({ splitStyle: option.id }),
+          }))}
+        />
       </Section>
 
       <Section label="Workouts" last>
-        <View style={styles.row}>
-          <Chip
-            label="Intents only"
-            active={!prefs.fillWorkouts}
-            onPress={() => onChange({ fillWorkouts: false })}
-          />
-          <Chip
-            label="Fill workouts"
-            active={prefs.fillWorkouts}
-            onPress={() => onChange({ fillWorkouts: true })}
-          />
-        </View>
+        <OptionTiles
+          rows={[
+            {
+              key: 'intents',
+              label: 'Intents only',
+              active: !prefs.fillWorkouts,
+              onPress: () => onChange({ fillWorkouts: false }),
+            },
+            {
+              key: 'fill',
+              label: 'Fill workouts',
+              active: prefs.fillWorkouts,
+              onPress: () => onChange({ fillWorkouts: true }),
+            },
+          ]}
+        />
       </Section>
     </View>
   );
@@ -119,5 +144,4 @@ export function TrainGenerateControls({
 
 const styles = StyleSheet.create({
   stack: { gap: 0 },
-  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
 });

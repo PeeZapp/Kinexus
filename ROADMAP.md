@@ -163,6 +163,18 @@ Broader launch once product, legal, and monetisation direction are set.
 
 ---
 
+## Later — creator polish
+
+Not essential household OS. Only after a creator program is real.
+
+### 17. TikTok photo on profiles
+Luxury profile enrichment for creators.
+
+- Show a TikTok profile photo on user profiles when linked
+- Skip until creator surfaces exist; do not block core product work
+
+---
+
 ## Out of scope for this roadmap
 
 Not planned: full chat/messaging, smart-home device control (lights, locks, thermostats), deals/coupons, social discovery, pets, vehicles, garden, or generic habit-streak products. Revisit only if real household demand is loud.
@@ -188,4 +200,5 @@ Voice list capture is planned above (Alexa skill + Google phone assistant). Nest
 13. Expand Grok Bot capabilities  
 14. Monetisation planning & fundraising  
 15. App Store Optimisation  
-16. Release 
+16. Release  
+17. TikTok photo on profiles (creator program luxury)

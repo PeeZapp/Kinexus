@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import {
   EXERCISE_DIFFICULTIES,
@@ -10,7 +10,8 @@ import {
   type RemixCategory,
 } from '@kinexus/domain';
 
-import { Chip, Sheet } from '@/src/features/meals/meals-kit';
+import { Sheet } from '@/src/features/meals/meals-kit';
+import { OptionTiles } from '@/src/features/household/option-tiles';
 import { Btn, ErrorText, Field } from '@/src/features/household/ui';
 import { colors, radius, space } from '@/src/features/shell/theme';
 import {
@@ -24,8 +25,8 @@ import {
   type ExerciseGroup,
 } from '@/src/features/train/custom-exercises-api';
 import type { LibraryExercise } from '@/src/features/train/api';
-import { Choice, TrainButton } from '@/src/features/train/ui';
-import { exerciseTitle } from '@/src/features/train/format';
+import { TrainButton } from '@/src/features/train/ui';
+import { exerciseTitle, prettyLabel } from '@/src/features/train/format';
 import { useCreator } from '@/src/features/creators/use-creator';
 import { useExperienceMode } from '@/src/lib/experience-mode';
 
@@ -412,74 +413,63 @@ export function CustomExerciseForm({
           </View>
         ) : null}
 
-        <Text style={styles.label}>Category</Text>
-        <View style={styles.chips}>
-          {REMIX_CATEGORIES.map((category) => (
-            <Chip
-              key={category}
-              label={category}
-              active={draft.category === category}
-              onPress={() => patch({ category })}
-            />
-          ))}
-        </View>
+        <OptionTiles
+          label="Category"
+          rows={REMIX_CATEGORIES.map((category) => ({
+            key: category,
+            label: category,
+            active: draft.category === category,
+            onPress: () => patch({ category }),
+          }))}
+        />
 
-        <Text style={styles.label}>Body part</Text>
-        <View style={styles.chips}>
-          {BODY_PARTS.map((part) => (
-            <Chip
-              key={part}
-              label={part}
-              active={draft.bodyPart === part}
-              onPress={() => patch({ bodyPart: part })}
-            />
-          ))}
-        </View>
+        <OptionTiles
+          label="Body part"
+          rows={BODY_PARTS.map((part) => ({
+            key: part,
+            label: prettyLabel(part) || part,
+            active: draft.bodyPart === part,
+            onPress: () => patch({ bodyPart: part }),
+          }))}
+        />
 
-        <Text style={styles.label}>Equipment</Text>
-        <View style={styles.chips}>
-          {EQUIPMENT.map((item) => (
-            <Chip
-              key={item}
-              label={item}
-              active={draft.equipment === item}
-              onPress={() => patch({ equipment: item })}
-            />
-          ))}
-        </View>
+        <OptionTiles
+          label="Equipment"
+          rows={EQUIPMENT.map((item) => ({
+            key: item,
+            label: prettyLabel(item) || item,
+            active: draft.equipment === item,
+            onPress: () => patch({ equipment: item }),
+          }))}
+        />
 
-        <Text style={styles.label}>Target muscle</Text>
-        <View style={styles.chips}>
-          {MUSCLES.map((muscle) => (
-            <Chip
-              key={muscle}
-              label={muscle}
-              active={draft.targetMuscle === muscle}
-              onPress={() => patch({ targetMuscle: muscle })}
-            />
-          ))}
-        </View>
+        <OptionTiles
+          label="Target muscle"
+          rows={MUSCLES.map((muscle) => ({
+            key: muscle,
+            label: prettyLabel(muscle) || muscle,
+            active: draft.targetMuscle === muscle,
+            onPress: () => patch({ targetMuscle: muscle }),
+          }))}
+        />
 
-        <Text style={styles.label}>Secondary muscles</Text>
-        <View style={styles.chips}>
-          {MUSCLES.map((muscle) => {
+        <OptionTiles
+          label="Secondary muscles"
+          rows={MUSCLES.map((muscle) => {
             const active = draft.secondaryMuscles.includes(muscle);
-            return (
-              <Chip
-                key={muscle}
-                label={muscle}
-                active={active}
-                onPress={() =>
-                  patch({
-                    secondaryMuscles: active
-                      ? draft.secondaryMuscles.filter((item) => item !== muscle)
-                      : [...draft.secondaryMuscles, muscle],
-                  })
-                }
-              />
-            );
+            return {
+              key: muscle,
+              label: prettyLabel(muscle) || muscle,
+              active,
+              onPress: () =>
+                patch({
+                  secondaryMuscles: active
+                    ? draft.secondaryMuscles.filter((item) => item !== muscle)
+                    : [...draft.secondaryMuscles, muscle],
+                }),
+            };
           })}
-        </View>
+        />
 
         <Text style={styles.label}>Instructions</Text>
         <TextInput
@@ -505,74 +495,85 @@ export function CustomExerciseForm({
           />
         ) : null}
 
-        <Text style={styles.label}>Difficulty</Text>
-        <View style={styles.chips}>
-          {EXERCISE_DIFFICULTIES.map((level) => (
-            <Chip
-              key={level}
-              label={level}
-              active={draft.difficulty === level}
-              onPress={() => patch({ difficulty: level })}
-            />
-          ))}
-        </View>
+        <OptionTiles
+          label="Difficulty"
+          rows={EXERCISE_DIFFICULTIES.map((level) => ({
+            key: level,
+            label: prettyLabel(level) || level,
+            active: draft.difficulty === level,
+            onPress: () => patch({ difficulty: level }),
+          }))}
+        />
 
-        <Text style={styles.label}>Movement</Text>
-        <View style={styles.row}>
-          <Choice
-            label="Compound"
-            active={draft.isCompound === true}
-            onPress={() => patch({ isCompound: true })}
-          />
-          <Choice
-            label="Isolation"
-            active={draft.isCompound === false}
-            onPress={() => patch({ isCompound: false })}
-          />
-        </View>
+        <OptionTiles
+          label="Movement"
+          rows={[
+            {
+              key: 'compound',
+              label: 'Compound',
+              active: draft.isCompound === true,
+              onPress: () => patch({ isCompound: true }),
+            },
+            {
+              key: 'isolation',
+              label: 'Isolation',
+              active: draft.isCompound === false,
+              onPress: () => patch({ isCompound: false }),
+            },
+          ]}
+        />
 
-        <Text style={styles.label}>Who can see this</Text>
-        <View style={styles.chips}>
-          <Chip
-            label="Only me"
-            active={draft.visibility === 'private'}
-            onPress={() => patch({ visibility: 'private', groupId: null })}
-          />
-          <Chip
-            label="My family"
-            active={draft.visibility === 'household'}
-            onPress={() => patch({ visibility: 'household', groupId: null })}
-          />
-          <Chip
-            label="A buddy group"
-            active={draft.visibility === 'group'}
-            onPress={() =>
-              patch({
-                visibility: 'group',
-                groupId: draft.groupId ?? groups[0]?.id ?? null,
-              })
-            }
-          />
-          {showEveryone ? (
-            <Chip
-              label="Everyone"
-              active={draft.visibility === 'everyone'}
-              onPress={() => patch({ visibility: 'everyone', groupId: null })}
-            />
-          ) : null}
-        </View>
+        <OptionTiles
+          label="Who can see this"
+          rows={[
+            {
+              key: 'private',
+              label: 'Only me',
+              active: draft.visibility === 'private',
+              onPress: () => patch({ visibility: 'private', groupId: null }),
+            },
+            {
+              key: 'household',
+              label: 'My family',
+              active: draft.visibility === 'household',
+              onPress: () => patch({ visibility: 'household', groupId: null }),
+            },
+            {
+              key: 'group',
+              label: 'A buddy group',
+              active: draft.visibility === 'group',
+              onPress: () =>
+                patch({
+                  visibility: 'group',
+                  groupId: draft.groupId ?? groups[0]?.id ?? null,
+                }),
+            },
+            ...(showEveryone
+              ? [
+                  {
+                    key: 'everyone',
+                    label: 'Everyone',
+                    active: draft.visibility === 'everyone',
+                    onPress: () => patch({ visibility: 'everyone', groupId: null }),
+                  },
+                ]
+              : []),
+          ]}
+        />
         {draft.visibility === 'group' ? (
-          <View style={styles.chips}>
-            {groups.length === 0 ? <Text style={styles.hint}>Create a buddy group first</Text> : null}
-            {groups.map((group) => (
-              <Chip
-                key={group.id}
-                label={group.name}
-                active={draft.groupId === group.id}
-                onPress={() => patch({ groupId: group.id })}
-              />
-            ))}
-          </View>
+          groups.length === 0 ? (
+            <Text style={styles.hint}>Create a buddy group first</Text>
+          ) : (
+            <OptionTiles
+              label="Buddy group"
+              rows={groups.map((group) => ({
+                key: group.id,
+                label: group.name,
+                active: draft.groupId === group.id,
+                onPress: () => patch({ groupId: group.id }),
+              }))}
+            />
+          )
         ) : null}
 
         <ErrorText message={error} />
@@ -609,8 +610,6 @@ export function CustomExerciseForm({
 const styles = StyleSheet.create({
   form: { gap: space.md, paddingBottom: space.xl },
   label: { color: colors.textMuted, fontSize: 13, fontWeight: '700' },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   area: {
     minHeight: 110,
     borderWidth: 1,

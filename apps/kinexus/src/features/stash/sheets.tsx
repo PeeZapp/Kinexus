@@ -30,7 +30,8 @@ import {
 } from '@kinexus/domain';
 
 import { IsoDatePicker } from '@/src/features/household/IsoDatePicker';
-import { Btn, Field, Pill } from '@/src/features/household/ui';
+import { OptionTiles } from '@/src/features/household/option-tiles';
+import { Btn, Field } from '@/src/features/household/ui';
 import { Sheet } from '@/src/features/meals/meals-kit';
 import { StashPhoto } from '@/src/features/stash/StashShared';
 import type { ChecklistItemDraft, LinkDraft, ListIdentityDraft, ListShareDraft, ProductDraft } from '@/src/features/stash/use-stash-sync';
@@ -68,29 +69,52 @@ export function SharePicker({
   }
   return (
     <View style={styles.stackInner}>
-      <Text style={styles.label}>Who can see this</Text>
-      <View style={styles.wrap}>
-        <Pill label="Whole family" active={share.visibility === 'household'} onPress={() => setVisibility('household')} />
-        <Pill label="Private" active={share.visibility === 'private'} onPress={() => setVisibility('private')} />
-        <Pill label="Specific people" active={share.visibility === 'people'} onPress={() => setVisibility('people')} />
-        {allowGlobal ? (
-          <Pill label="Everyone" active={share.visibility === 'global'} onPress={() => setVisibility('global')} />
-        ) : null}
-      </View>
+      <OptionTiles
+        label="Who can see this"
+        rows={[
+          {
+            key: 'household',
+            label: 'Whole family',
+            active: share.visibility === 'household',
+            onPress: () => setVisibility('household'),
+          },
+          {
+            key: 'private',
+            label: 'Private',
+            active: share.visibility === 'private',
+            onPress: () => setVisibility('private'),
+          },
+          {
+            key: 'people',
+            label: 'Specific people',
+            active: share.visibility === 'people',
+            onPress: () => setVisibility('people'),
+          },
+          ...(allowGlobal
+            ? [
+                {
+                  key: 'global',
+                  label: 'Everyone',
+                  active: share.visibility === 'global',
+                  onPress: () => setVisibility('global'),
+                },
+              ]
+            : []),
+        ]}
+      />
       {share.visibility === 'people' ? (
         people.length === 0 ? (
           <Text style={styles.meta}>Add people in Settings first, then share a list with them.</Text>
         ) : (
-          <View style={styles.wrap}>
-            {people.map((person) => (
-              <Pill
-                key={person.id}
-                label={person.name}
-                active={share.personIds.includes(person.id)}
-                onPress={() => togglePerson(person.id)}
-              />
-            ))}
-          </View>
+          <OptionTiles
+            label="People"
+            rows={people.map((person) => ({
+              key: person.id,
+              label: person.name,
+              active: share.personIds.includes(person.id),
+              onPress: () => togglePerson(person.id),
+            }))}
+          />
         )
       ) : null}
       {share.visibility === 'private' ? (
@@ -343,13 +367,20 @@ export function ChecklistItemSheet({
           multiline
           numberOfLines={4}
         />
-        <Text style={styles.label}>Due</Text>
-        <View style={styles.wrap}>
-          {presets.map((preset) => (
-            <Pill key={preset.id} label={preset.label} active={dueOn === preset.dueOn} onPress={() => chooseDue(preset.dueOn)} />
-          ))}
-          {dueOn && !presetMatch ? <Pill label={dueOn} active /> : null}
-        </View>
+        <OptionTiles
+          label="Due"
+          rows={[
+            ...presets.map((preset) => ({
+              key: preset.id,
+              label: preset.label,
+              active: dueOn === preset.dueOn,
+              onPress: () => chooseDue(preset.dueOn),
+            })),
+            ...(dueOn && !presetMatch
+              ? [{ key: `custom-${dueOn}`, label: dueOn, active: true as const, onPress: undefined }]
+              : []),
+          ]}
+        />
         <IsoDatePicker
           label="Specific date"
           value={dueOn}
@@ -359,56 +390,73 @@ export function ChecklistItemSheet({
           maxYear={DUE_YEAR_MAX}
           yearOrder="asc"
         />
-        <Text style={styles.label}>Repeat</Text>
-        <View style={styles.wrap}>
-          {CHECKLIST_RECURRENCES.map((entry) => (
-            <Pill key={entry.id} label={entry.label} active={recurrence === entry.id} onPress={() => setRecurrence(entry.id)} />
-          ))}
-        </View>
-        <Text style={styles.label}>Assigned to</Text>
-        <View style={styles.wrap}>
-          <Pill label="Anyone" active={!assignedPersonId} onPress={() => setAssignedPersonId(null)} />
-          {people.map((person) => (
-            <Pill
-              key={person.id}
-              label={person.name}
-              active={assignedPersonId === person.id}
-              onPress={() => setAssignedPersonId(person.id)}
-            />
-          ))}
-        </View>
+        <OptionTiles
+          label="Repeat"
+          rows={CHECKLIST_RECURRENCES.map((entry) => ({
+            key: entry.id,
+            label: entry.label,
+            active: recurrence === entry.id,
+            onPress: () => setRecurrence(entry.id),
+          }))}
+        />
+        <OptionTiles
+          label="Assigned to"
+          rows={[
+            {
+              key: 'anyone',
+              label: 'Anyone',
+              active: !assignedPersonId,
+              onPress: () => setAssignedPersonId(null),
+            },
+            ...people.map((person) => ({
+              key: person.id,
+              label: person.name,
+              active: assignedPersonId === person.id,
+              onPress: () => setAssignedPersonId(person.id),
+            })),
+          ]}
+        />
         {people.length === 0 ? <Text style={styles.meta}>Add people in Settings to assign chores.</Text> : null}
-        <Text style={styles.label}>Category</Text>
-        <View style={styles.wrap}>
-          <Pill label="None" active={!category} onPress={() => setCategory(null)} />
-          {CHECKLIST_CATEGORIES.map((entry) => (
-            <Pill key={entry.id} label={entry.label} active={category === entry.id} onPress={() => setCategory(entry.id)} />
-          ))}
-        </View>
-        <Text style={styles.label}>Priority</Text>
-        <View style={styles.wrap}>
-          {CHECKLIST_PRIORITIES.map((entry) => (
-            <Pill key={entry.id} label={entry.label} active={priority === entry.id} onPress={() => setPriority(entry.id)} />
-          ))}
-        </View>
+        <OptionTiles
+          label="Category"
+          rows={[
+            {
+              key: 'none',
+              label: 'None',
+              active: !category,
+              onPress: () => setCategory(null),
+            },
+            ...CHECKLIST_CATEGORIES.map((entry) => ({
+              key: entry.id,
+              label: entry.label,
+              active: category === entry.id,
+              onPress: () => setCategory(entry.id),
+            })),
+          ]}
+        />
+        <OptionTiles
+          label="Priority"
+          rows={CHECKLIST_PRIORITIES.map((entry) => ({
+            key: entry.id,
+            label: entry.label,
+            active: priority === entry.id,
+            onPress: () => setPriority(entry.id),
+          }))}
+        />
         {chooseList && !item ? (
-          <>
-            <Text style={styles.label}>Add to list</Text>
-            {listChoices.length === 0 ? (
-              <Text style={styles.meta}>Create a list first, then you can add items to it.</Text>
-            ) : (
-              <View style={styles.wrap}>
-                {listChoices.map((list) => (
-                  <Pill
-                    key={list.id}
-                    label={`${normalizeListEmoji(list.emoji)} ${formatListLabel(list, listChoices)}`}
-                    active={listId === list.id}
-                    onPress={() => setListId(list.id)}
-                  />
-                ))}
-              </View>
-            )}
-          </>
+          listChoices.length === 0 ? (
+            <Text style={styles.meta}>Create a list first, then you can add items to it.</Text>
+          ) : (
+            <OptionTiles
+              label="Add to list"
+              rows={listChoices.map((list) => ({
+                key: list.id,
+                label: `${normalizeListEmoji(list.emoji)} ${formatListLabel(list, listChoices)}`,
+                active: listId === list.id,
+                onPress: () => setListId(list.id),
+              }))}
+            />
+          )
         ) : null}
         {localError || error ? <Text style={styles.error}>{localError ?? error}</Text> : null}
         <Btn
@@ -553,12 +601,23 @@ export function AddProductSheet({
         <Field label="Image URL" value={imageUrl} onChangeText={setImageUrl} placeholder="Optional" autoCapitalize="none" />
         <Field label="Notes" value={notes} onChangeText={setNotes} placeholder="Size, colour, who it’s for" />
         {lists.length > 0 ? (
-          <View style={styles.wrap}>
-            <Pill label="No list" active={!listId} onPress={() => setListId(null)} />
-            {lists.map((list) => (
-              <Pill key={list.id} label={formatListLabel(list, lists)} active={listId === list.id} onPress={() => setListId(list.id)} />
-            ))}
-          </View>
+          <OptionTiles
+            label="List"
+            rows={[
+              {
+                key: 'none',
+                label: 'No list',
+                active: !listId,
+                onPress: () => setListId(null),
+              },
+              ...lists.map((list) => ({
+                key: list.id,
+                label: formatListLabel(list, lists),
+                active: listId === list.id,
+                onPress: () => setListId(list.id),
+              })),
+            ]}
+          />
         ) : null}
         {priceDeferred && !price.trim() ? <Text style={styles.note}>{detailNote('pending', 0)}</Text> : null}
         {localError || error ? <Text style={styles.error}>{localError ?? error}</Text> : null}
@@ -654,12 +713,20 @@ export function ProductSheet({
           <Field label="Original price" value={original} onChangeText={setOriginal} keyboardType="decimal-pad" />
           <Field label="Store" value={store} onChangeText={setStore} />
           <Field label="Notes" value={notes} onChangeText={setNotes} />
-          <View style={styles.wrap}>
-            {lists.map((list) => {
-              const on = membershipIds.includes(list.id);
-              return <Pill key={list.id} label={formatListLabel(list, lists)} active={on} onPress={() => void onToggleList(list.id, !on)} />;
-            })}
-          </View>
+          {lists.length > 0 ? (
+            <OptionTiles
+              label="Lists"
+              rows={lists.map((list) => {
+                const on = membershipIds.includes(list.id);
+                return {
+                  key: list.id,
+                  label: formatListLabel(list, lists),
+                  active: on,
+                  onPress: () => void onToggleList(list.id, !on),
+                };
+              })}
+            />
+          ) : null}
           {error ? <Text style={styles.error}>{error}</Text> : null}
           <Btn
             label="Save changes"
@@ -847,17 +914,23 @@ export function AddLinkSheet({
         <Field label="Title" value={title} onChangeText={setTitle} placeholder="Optional — we’ll fill this in" />
         <Field label="Notes" value={notes} onChangeText={setNotes} placeholder="Why you saved it" />
         {collections.length > 0 ? (
-          <View style={styles.wrap}>
-            <Pill label="No collection" active={!collectionId} onPress={() => setCollectionId(null)} />
-            {collections.map((collection) => (
-              <Pill
-                key={collection.id}
-                label={collection.name}
-                active={collectionId === collection.id}
-                onPress={() => setCollectionId(collection.id)}
-              />
-            ))}
-          </View>
+          <OptionTiles
+            label="Collection"
+            rows={[
+              {
+                key: 'none',
+                label: 'No collection',
+                active: !collectionId,
+                onPress: () => setCollectionId(null),
+              },
+              ...collections.map((collection) => ({
+                key: collection.id,
+                label: collection.name,
+                active: collectionId === collection.id,
+                onPress: () => setCollectionId(collection.id),
+              })),
+            ]}
+          />
         ) : null}
         {localError || error ? <Text style={styles.error}>{localError ?? error}</Text> : null}
         <Btn label="Save link" onPress={() => void submit()} busy={busy || scrapeBusy} disabled={!url.trim()} />
@@ -906,39 +979,41 @@ export function LinkSheet({
           </Text>
           <Field label="Title" value={title} onChangeText={setTitle} />
           <Field label="Notes" value={notes} onChangeText={setNotes} />
-          <Text style={styles.label}>Status</Text>
-          <View style={styles.wrap}>
-            {SAVED_LINK_STATUSES.map((status) => (
-              <Pill key={status.id} label={status.label} active={link.status === status.id} onPress={() => void onSave({ status: status.id })} />
-            ))}
-          </View>
-          <Text style={styles.label}>Type</Text>
-          <View style={styles.wrap}>
-            {SAVED_LINK_TYPES.map((type) => (
-              <Pill key={type.id} label={type.label} active={link.linkType === type.id} onPress={() => void onSave({ linkType: type.id })} />
-            ))}
-          </View>
+          <OptionTiles
+            label="Status"
+            rows={SAVED_LINK_STATUSES.map((status) => ({
+              key: status.id,
+              label: status.label,
+              active: link.status === status.id,
+              onPress: () => void onSave({ status: status.id }),
+            }))}
+          />
+          <OptionTiles
+            label="Type"
+            rows={SAVED_LINK_TYPES.map((type) => ({
+              key: type.id,
+              label: type.label,
+              active: link.linkType === type.id,
+              onPress: () => void onSave({ linkType: type.id }),
+            }))}
+          />
           {collections.length > 0 ? (
-            <>
-              <Text style={styles.label}>Collections</Text>
-              <View style={styles.wrap}>
-                {collections.map((collection) => {
-                  const on = collectionIds.includes(collection.id);
-                  return (
-                    <Pill
-                      key={collection.id}
-                      label={collection.name}
-                      active={on}
-                      onPress={() => {
-                        const next = on ? collectionIds.filter((id) => id !== collection.id) : [...collectionIds, collection.id];
-                        setCollectionIds(next);
-                        void onSave({ collectionIds: next });
-                      }}
-                    />
-                  );
-                })}
-              </View>
-            </>
+            <OptionTiles
+              label="Collections"
+              rows={collections.map((collection) => {
+                const on = collectionIds.includes(collection.id);
+                return {
+                  key: collection.id,
+                  label: collection.name,
+                  active: on,
+                  onPress: () => {
+                    const next = on ? collectionIds.filter((id) => id !== collection.id) : [...collectionIds, collection.id];
+                    setCollectionIds(next);
+                    void onSave({ collectionIds: next });
+                  },
+                };
+              })}
+            />
           ) : null}
           {error ? <Text style={styles.error}>{error}</Text> : null}
           {canEdit ? <Btn label="Save" onPress={() => void onSave({ title, notes })} busy={busy} /> : null}

@@ -51,6 +51,9 @@ function accountFromRow(row: AccountRow): BankFeedAccount {
     maskedNumber: row.masked_number,
     productCategory: row.product_category,
     enabled: row.enabled,
+    financeAccountId: row.finance_account_id ?? null,
+    balance: row.balance == null ? null : Number(row.balance),
+    balanceUpdatedAt: row.balance_updated_at ?? null,
   };
 }
 
@@ -137,6 +140,7 @@ export function useBankFeed() {
       queryClient.invalidateQueries({ queryKey: feedsKey(householdId) }),
       queryClient.invalidateQueries({ queryKey: accountsKey(householdId) }),
       queryClient.invalidateQueries({ queryKey: inboxKey(householdId) }),
+      queryClient.invalidateQueries({ queryKey: ['finances', 'accounts', householdId] }),
     ]);
   }, [householdId, queryClient]);
 
@@ -147,6 +151,11 @@ export function useBankFeed() {
     return retainPostgresChannel(client, `bank-feed:${householdId}`, (channel) =>
       channel
         .on('postgres_changes', { event: '*', schema: 'public', table: 'finance_bank_feeds', filter: `household_id=eq.${householdId}` }, onChange)
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'finance_bank_feed_accounts', filter: `household_id=eq.${householdId}` },
+          onChange,
+        )
         .on('postgres_changes', { event: '*', schema: 'public', table: 'finance_bank_feed_txns', filter: `household_id=eq.${householdId}` }, onChange),
     );
   }, [householdId, invalidate, online]);
@@ -195,8 +204,17 @@ export function useBankFeed() {
       const { error } = await supabase.from('finance_bank_feed_accounts').update({ enabled }).eq('id', accountRowId);
       throwIfError(error);
       await invalidate();
+      // Enabling a shared account should land it on Assets with a live balance.
+      if (enabled && householdId) {
+        try {
+          await syncBankFeeds(householdId);
+          await invalidate();
+        } catch {
+          // Toggle already saved; balance sync can catch up on the next check.
+        }
+      }
     },
-    [invalidate],
+    [householdId, invalidate],
   );
 
   /** Mark inbox rows as reconciled (imported into the budget) or dismissed. */

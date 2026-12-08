@@ -6,6 +6,7 @@ export const REMIX_CATEGORIES = [
   'Triceps',
   'Back',
   'Biceps',
+  'Forearms',
   'Legs',
   'Glutes',
   'Shoulders',
@@ -25,6 +26,7 @@ export const REMIX_CATEGORY_COLOR: Record<RemixCategory, string> = {
   Triceps: '#FF7070',
   Back: '#FF8C00',
   Biceps: '#FFB347',
+  Forearms: '#84CC16',
   Legs: '#A855F7',
   Glutes: '#DB2777',
   Shoulders: '#00D4AA',
@@ -40,6 +42,7 @@ const CATEGORY_DEFAULTS: Record<RemixCategory, { sets: number; reps: string; min
   Triceps: { sets: 4, reps: '10', minPerExercise: 7 },
   Back: { sets: 4, reps: '10', minPerExercise: 7 },
   Biceps: { sets: 4, reps: '10', minPerExercise: 7 },
+  Forearms: { sets: 3, reps: '12-15', minPerExercise: 5 },
   Legs: { sets: 4, reps: '12', minPerExercise: 8 },
   Glutes: { sets: 4, reps: '12-15', minPerExercise: 7 },
   Shoulders: { sets: 4, reps: '12', minPerExercise: 7 },
@@ -55,6 +58,7 @@ const BODY_PART_CATEGORY: Record<string, RemixCategory> = {
   triceps: 'Triceps',
   back: 'Back',
   biceps: 'Biceps',
+  forearms: 'Forearms',
   shoulders: 'Shoulders',
   core: 'Core',
   cardio: 'Cardio',
@@ -66,6 +70,7 @@ const FULL_BODY_NAME = /\bfull body\b|\bthrusters?\b|\bsnatches?\b|\bclean and\b
 
 /** Unambiguous name → category; wins over a wrong explicit `category` stamp. */
 const NAME_CATEGORY_CORRECTIONS: readonly [RegExp, RemixCategory][] = [
+  [/\b(wrist\s+(curls?|extensions?|rollers?|circles?)|wrist\s+roller|reverse\s+wrist|grippers?|plate\s+pinch|hand\s+squeeze|pronation|supination)\b/i, 'Forearms'],
   [/\b(reverse\s+flye?s?|rear\s+(delt\s+)?flye?s?|rear\s+fly|back\s+flye?s?)\b/i, 'Shoulders'],
   [/\brear\s+delt\b/i, 'Shoulders'],
   [/\b(face\s*pulls?|upright\s+rows?|pull[\s-]*aparts?|handstand\s+push)\b/i, 'Shoulders'],
@@ -79,12 +84,12 @@ const NAME_CATEGORY_CORRECTIONS: readonly [RegExp, RemixCategory][] = [
 ];
 
 /** Name matches that must not fill any remix category (catalog noise). */
-const NAME_CATEGORY_EXCLUSIONS: readonly RegExp[] = [/\bwrist\s+curls?\b/i];
+const NAME_CATEGORY_EXCLUSIONS: readonly RegExp[] = [];
 
 /**
  * "Bench" in the name often stamped these Chest; body part is the reliable signal.
  * Do not include `triceps` — many real chest presses are mis-bodied that way.
- * `forearms` / `neck` fall through exclusions / name rules instead of staying Chest.
+ * `forearms` returns Forearms; `neck` falls through name rules instead of staying Chest.
  */
 const CHEST_STAMP_BODY_OVERRIDE: Record<string, RemixCategory> = {
   core: 'Core',
@@ -112,6 +117,7 @@ const UNTAGGED_CATEGORY: readonly [RegExp, RemixCategory][] = [
   [/\b(glute|hip thrust)\b/i, 'Glutes'],
   [/\b(squat|lunge|hamstring|quad|calf|leg press)\b/i, 'Legs'],
   [/\b(tricep|push-?down|pushdown|skull crusher|kickback)\b/i, 'Triceps'],
+  [/\b(wrist\s+(curl|extension|roller|circle)|wrist\s+roller|reverse\s+wrist|gripper|plate\s+pinch|hand\s+squeeze|pronation|supination)\b/i, 'Forearms'],
   [/\b(bicep|curl|chin-?up)\b/i, 'Biceps'],
   // Rear/reverse flies before the generic fly → Chest rule.
   [/\b(reverse\s+flye?s?|rear\s+(delt\s+)?flye?s?|rear\s+fly|back\s+flye?s?|rear\s+delt)\b/i, 'Shoulders'],
@@ -142,7 +148,8 @@ export function remixCategoryOf(exercise: CatalogExercise): RemixCategory | null
   }
   if (exercise.category === 'Chest') {
     const body = exercise.bodyPart.trim().toLowerCase();
-    if (body === 'forearms' || body === 'neck') return null;
+    if (body === 'forearms') return 'Forearms';
+    if (body === 'neck') return null;
     // Push-up variants often get a secondary body_part (legs/core); keep them Chest.
     if (body === 'legs' && /\bpush-?ups?\b/i.test(exercise.name)) {
       // fall through to explicit Chest stamp below

@@ -1,12 +1,10 @@
 import { type ReactNode, useEffect, useRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
-import { useRouter } from 'expo-router';
-import type { Href } from 'expo-router';
 
 import { formatCostPerServe, type Recipe } from '@kinexus/domain';
 
 import { CreatorSearchHits } from '@/src/features/creators/CreatorSearchHits';
-import { Btn, Field } from '@/src/features/household/ui';
+import { Field } from '@/src/features/household/ui';
 import { OfflineBanner } from '@/src/features/meals/meals-kit';
 import { RecipePhoto } from '@/src/features/meals/RecipePhoto';
 import {
@@ -56,7 +54,6 @@ export function RecipesChrome({
   libraryChoices = LIBRARY_FILTERS,
   showNotForFamily = false,
   setShowNotForFamily,
-  showImport = true,
   children,
 }: {
   desktop: boolean;
@@ -79,10 +76,8 @@ export function RecipesChrome({
   libraryChoices?: { id: RecipeLibraryFilter; label: string }[];
   showNotForFamily?: boolean;
   setShowNotForFamily?: (v: boolean) => void;
-  showImport?: boolean;
   children: ReactNode;
 }) {
-  const router = useRouter();
   const { openMenu, toggleMenu, pick } = useFilterMenus();
   const mealLabel = MEAL_FILTERS.find((item) => item.id === meal)?.label ?? 'All';
   const libraryLabel = libraryChoices.find((item) => item.id === library)?.label ?? 'All';
@@ -121,13 +116,6 @@ export function RecipesChrome({
       onScroll={onScroll}
       onContentSizeChange={restoreScroll}>
       <OfflineBanner online={online} pendingCount={pendingCount} extra={extra} />
-      {showImport ? (
-        <Btn
-          label={online ? 'Import recipe' : 'Import (needs connection)'}
-          onPress={() => router.push('/meals/recipes/import' as Href)}
-          disabled={!online}
-        />
-      ) : null}
       <View style={styles.searchRow}>
         <View style={styles.searchField}>
           <Field label="Search" value={query} onChangeText={setQuery} placeholder="Name or cuisine" />

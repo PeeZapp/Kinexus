@@ -3,9 +3,9 @@ import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text
 import type { Href } from 'expo-router';
 import { ALLERGEN_OPTIONS, CUISINE_SUGGESTIONS, DIETARY_OPTIONS, EQUIPMENT_OPTIONS, MEAL_SLOTS, RECIPE_CLASSES, type RecipeClass } from '@kinexus/domain';
 
+import { OptionTiles } from '@/src/features/household/option-tiles';
 import { BackLink, Btn, Card, ErrorText, Field } from '@/src/features/household/ui';
 import { OptionTagEditor, StringTagEditor } from '@/src/features/meals/food/tag-editors';
-import { Chip } from '@/src/features/meals/meals-kit';
 import { RecipePhoto } from '@/src/features/meals/RecipePhoto';
 import { IngredientEditor, MethodEditor } from '@/src/features/meals/recipes/recipe-editors';
 import { RecipeCoverPicker } from '@/src/features/meals/recipes/RecipeCoverPicker';
@@ -348,38 +348,33 @@ export function ImportFieldsCard({
         </Split>
       </Card>
       <Card>
-        <Text style={styles.section}>Class</Text>
-        <View style={styles.chips}>
-          {RECIPE_CLASSES.map((item) => (
-            <Chip
-              key={item.key}
-              label={item.label}
-              active={form.recipeClass === item.key}
-              onPress={() =>
-                setForm({
-                  recipeClass: (form.recipeClass === item.key ? null : item.key) as RecipeClass | null,
-                })
-              }
-            />
-          ))}
-        </View>
-        <Text style={styles.section}>Meal slots</Text>
-        <View style={styles.chips}>
-          {MEAL_SLOTS.map((slot) => (
-            <Chip
-              key={slot.key}
-              label={slot.label}
-              active={form.slots.includes(slot.key)}
-              onPress={() =>
-                setForm({
-                  slots: form.slots.includes(slot.key)
-                    ? form.slots.filter((entry) => entry !== slot.key)
-                    : [...form.slots, slot.key],
-                })
-              }
-            />
-          ))}
-        </View>
+        <OptionTiles
+          label="Class"
+          rows={RECIPE_CLASSES.map((item) => ({
+            key: item.key,
+            label: item.label,
+            active: form.recipeClass === item.key,
+            onPress: () =>
+              setForm({
+                recipeClass: (form.recipeClass === item.key ? null : item.key) as RecipeClass | null,
+              }),
+          }))}
+        />
+        <View style={styles.slotGap} />
+        <OptionTiles
+          label="Meal slots"
+          rows={MEAL_SLOTS.map((slot) => ({
+            key: slot.key,
+            label: slot.label,
+            active: form.slots.includes(slot.key),
+            onPress: () =>
+              setForm({
+                slots: form.slots.includes(slot.key)
+                  ? form.slots.filter((entry) => entry !== slot.key)
+                  : [...form.slots, slot.key],
+              }),
+          }))}
+        />
       </Card>
       <View style={splitWork ? styles.workRow : styles.workStack}>
         <View style={splitWork ? styles.workCol : styles.workFull}>
@@ -461,7 +456,7 @@ const styles = StyleSheet.create({
   identity: { flexDirection: 'row', gap: 12, alignItems: 'flex-start', minWidth: 0 },
   emoji: { width: 88, flexShrink: 0 },
   identityName: { flex: 1, minWidth: 0 },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  slotGap: { height: 16 },
   workRow: { flexDirection: 'row', gap: 12, alignItems: 'flex-start', minWidth: 0 },
   workStack: { gap: 12, minWidth: 0 },
   workCol: { flex: 1, minWidth: 0 },

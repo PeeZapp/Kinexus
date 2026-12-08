@@ -12,6 +12,8 @@ import {
 } from '@kinexus/domain';
 
 import { Btn, ErrorText } from '@/src/features/household/ui';
+import { BankFeedSheet } from '@/src/features/finances/budget/BankFeedSheet';
+import { useBankFeed } from '@/src/features/finances/budget/use-bank-feed';
 import { FinancesChrome } from '@/src/features/finances/FinancesShared';
 import { AccountSheet } from '@/src/features/finances/sheets';
 import { actionErrorMessage, useFinancesSync, type AccountDraft } from '@/src/features/finances/use-finances-sync';
@@ -24,16 +26,24 @@ export function AssetsScreen() {
   const { mode } = useExperienceMode();
   const { role } = useHousehold();
   const finances = useFinancesSync();
+  const bankFeed = useBankFeed();
   const canDelete = canManageFinances(role);
   const canManage = canEditFinanceRecords(role);
   const desktop = mode === 'desktop';
   const [open, setOpen] = useState(false);
+  const [bankFeedOpen, setBankFeedOpen] = useState(false);
   const [editing, setEditing] = useState<FinanceAccount | null>(null);
   const [busy, setBusy] = useState(false);
+  const [feedBusy, setFeedBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const summary = useMemo(() => netWorth(finances.accounts), [finances.accounts]);
   const assets = useMemo(() => accountsOfClass(finances.accounts, 'asset'), [finances.accounts]);
   const debts = useMemo(() => accountsOfClass(finances.accounts, 'liability'), [finances.accounts]);
+  const linkedIds = useMemo(
+    () => new Set(bankFeed.accounts.filter((row) => row.financeAccountId).map((row) => row.financeAccountId!)),
+    [bankFeed.accounts],
+  );
+  const budgetId = finances.budget?.id ?? null;
 
   async function run(fn: () => Promise<unknown>): Promise<boolean> {
     setActionError(null);
@@ -49,6 +59,20 @@ export function AssetsScreen() {
     }
   }
 
+  async function runFeed(fn: () => Promise<unknown>): Promise<boolean> {
+    setActionError(null);
+    setFeedBusy(true);
+    try {
+      await fn();
+      return true;
+    } catch (err) {
+      setActionError(actionErrorMessage(err));
+      return false;
+    } finally {
+      setFeedBusy(false);
+    }
+  }
+
   function openNew() {
     setEditing(null);
     setOpen(true);
@@ -59,22 +83,42 @@ export function AssetsScreen() {
     setOpen(true);
   }
 
+  function openBankFeed() {
+    setOpen(false);
+    setActionError(null);
+    setBankFeedOpen(true);
+  }
+
   if (finances.loading && finances.accounts.length === 0) {
     return <LoadingState label="Loading accounts…" />;
   }
 
   return (
     <>
-      <FinancesChrome
-        desktop={desktop}
-        kicker="Family"
-        title="Assets">
+      <FinancesChrome desktop={desktop} kicker="Family" title="Assets">
         <ErrorText message={finances.error ? actionErrorMessage(finances.error) : actionError} />
-        {canManage ? <Btn label="Add account" onPress={openNew} disabled={!finances.online} /> : null}
+        {canManage ? (
+          <View style={styles.actions}>
+            <Btn label="Add account" onPress={openNew} disabled={!finances.online} />
+            <Btn
+              label="Bank balances"
+              variant="secondary"
+              onPress={openBankFeed}
+              disabled={!finances.online || !budgetId}
+            />
+          </View>
+        ) : null}
+        {canManage && !budgetId ? (
+          <Text style={styles.hint}>Set up Budget first — bank connections attach to your household budget.</Text>
+        ) : null}
         {finances.accounts.length === 0 ? (
           <EmptyState
             title="Nothing on the books"
-            body={canManage ? 'Start with the home, offset, and any loans. Net worth updates on the dashboard.' : 'Only household admins can add accounts.'}
+            body={
+              canManage
+                ? 'Connect a bank to track savings balances, or add the home, offset, and loans by hand.'
+                : 'Only household admins can add accounts.'
+            }
           />
         ) : (
           <>
@@ -83,6 +127,7 @@ export function AssetsScreen() {
               total={formatMoney(summary.assets, finances.currency)}
               accounts={assets}
               currency={finances.currency}
+              linkedIds={linkedIds}
               onOpen={openEdit}
             />
             <AccountGroup
@@ -90,6 +135,7 @@ export function AssetsScreen() {
               total={formatMoney(summary.liabilities, finances.currency)}
               accounts={debts}
               currency={finances.currency}
+              linkedIds={linkedIds}
               onOpen={openEdit}
               empty="No debts recorded."
             />
@@ -102,6 +148,7 @@ export function AssetsScreen() {
         busy={busy}
         error={actionError}
         readOnly={!canManage}
+        onOpenBankFeed={canManage ? openBankFeed : undefined}
         onClose={() => {
           setOpen(false);
           setActionError(null);
@@ -119,6 +166,39 @@ export function AssetsScreen() {
             : undefined
         }
       />
+      <BankFeedSheet
+        visible={bankFeedOpen}
+        feeds={bankFeed.feeds}
+        accounts={bankFeed.accounts}
+        inboxCount={0}
+        userId={bankFeed.userId}
+        canManage={canManage}
+        busy={feedBusy}
+        error={actionError}
+        purpose="assets"
+        onClose={() => {
+          setBankFeedOpen(false);
+          setActionError(null);
+        }}
+        onConnect={async (startDate) => {
+          if (!budgetId) {
+            setActionError('Set up Budget first, then connect a bank.');
+            return;
+          }
+          await runFeed(() => bankFeed.connect(budgetId, startDate));
+        }}
+        onSync={async () => {
+          await runFeed(async () => {
+            await bankFeed.sync();
+          });
+        }}
+        onDisconnect={async (feed) => {
+          await runFeed(() => bankFeed.disconnect(feed.id));
+        }}
+        onToggleAccount={async (account) => {
+          await runFeed(() => bankFeed.setAccountEnabled(account.id, !account.enabled));
+        }}
+      />
     </>
   );
 }
@@ -128,6 +208,7 @@ function AccountGroup({
   total,
   accounts,
   currency,
+  linkedIds,
   onOpen,
   empty,
 }: {
@@ -135,6 +216,7 @@ function AccountGroup({
   total: string;
   accounts: FinanceAccount[];
   currency: string;
+  linkedIds: Set<string>;
   onOpen: (account: FinanceAccount) => void;
   empty?: string;
 }) {
@@ -154,6 +236,7 @@ function AccountGroup({
               <Text style={styles.meta}>
                 {accountKindLabel(account.kind)}
                 {account.institution ? ` · ${account.institution}` : ''}
+                {linkedIds.has(account.id) ? ' · Bank feed' : ''}
               </Text>
             </View>
             <Text style={styles.value}>{formatMoney(account.value, currency)}</Text>
@@ -165,6 +248,8 @@ function AccountGroup({
 }
 
 const styles = StyleSheet.create({
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  hint: { color: colors.textDim, fontSize: 13, lineHeight: 18 },
   group: {
     backgroundColor: colors.bgCard,
     borderWidth: 1,

@@ -7,7 +7,7 @@ export default function PrivacyScreen() {
   return (
     <LegalPage
       title="Privacy Policy"
-      updated="3 December 2026"
+      updated="8 December 2026"
       otherHref="/terms"
       otherLabel="Terms of Service"
       sections={[
@@ -60,7 +60,7 @@ export default function PrivacyScreen() {
           title: 'Retention and deletion',
           paragraphs: [
             'We keep account and content data while your account is active and as needed to operate the service. You can disconnect Google Calendar at any time in Settings; we then delete stored calendar tokens for that connection. Bank feed retention is described under “Bank feed data”.',
-            `To request account or data deletion, email ${CONTACT}. We will delete or anonymise personal data we control, except where we must retain it for legal, security, or abuse-prevention reasons.`,
+            `To request account or data deletion, use Settings → Household → Delete my account in the app, follow ${SITE}/data-deletion, or email ${CONTACT}. We will delete or anonymise personal data we control, except where we must retain it for legal, security, or abuse-prevention reasons.`,
           ],
         },
         {

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'expo-router';
+import type { Href } from 'expo-router';
 
 import {
   approvedRecipeIdsForLibraryFilter,
@@ -103,6 +104,14 @@ export function RecipesScreen() {
       ? meals.recipes.filter((r) => r.removed).length
       : meals.recipes.filter((r) => !r.removed && (showNotForFamily || !r.excludedFromAuto)).length;
 
+  const idleBrowse = query.trim() === '' && meal === 'all';
+  const showEmptyImport =
+    !restricted &&
+    !meals.isLoading &&
+    recipes.length === 0 &&
+    idleBrowse &&
+    (library === 'household' || library === 'imported' || (library === 'all' && totalCount === 0));
+
   const props = {
     query,
     setQuery,
@@ -125,9 +134,20 @@ export function RecipesScreen() {
     showNotForFamily,
     setShowNotForFamily: restricted ? undefined : setShowNotForFamily,
     showFlag: meals.isCatalogEditor && !restricted,
-    showImport: !restricted,
+    emptyTitle: showEmptyImport
+      ? library === 'imported'
+        ? 'No imported recipes yet'
+        : 'No household recipes yet'
+      : 'No recipes match',
     emptyBody: restricted
       ? 'Only recipes approved for you are listed. Lunch and dinner are separate lists — ask an adult to add more on your card in Settings → People.'
+      : showEmptyImport
+        ? ''
+        : 'Try another filter or search.',
+    onImport: showEmptyImport
+      ? () => {
+          router.push('/meals/recipes/import' as Href);
+        }
       : undefined,
     allergenAlertFor: (recipe: Recipe) => householdAllergenAlertLabel(recipe, householdAllergies),
     onOpen: (id: string) => router.push(recipeHref(id)),

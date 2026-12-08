@@ -14,6 +14,7 @@ const LABELS: Record<string, string> = {
   '/import': 'Import',
   '/privacy': 'Privacy',
   '/terms': 'Terms',
+  '/data-deletion': 'Data deletion',
 
   '/meals': 'Meal plan',
   '/meals/generate': 'Generate',

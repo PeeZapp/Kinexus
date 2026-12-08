@@ -91,7 +91,17 @@ export function AddTransactionsSheet({
     pending?: boolean;
   }> | null;
   /** Called after save with bank feed rows that were imported or already in the budget. */
-  onFeedReconciled?: (result: { imported: string[]; dismissed: string[] }) => Promise<void>;
+  onFeedReconciled?: (result: {
+    imported: string[];
+    dismissed: string[];
+    /** Posted bank rows that should overwrite a pending auth already in the budget. */
+    replacements?: Array<{
+      existingTxnId: string;
+      date: string;
+      description: string;
+      merchantKey: string;
+    }>;
+  }) => Promise<void>;
   onClose: () => void;
   onAdded: (count: number) => void;
   onSave: (
@@ -127,8 +137,31 @@ export function AddTransactionsSheet({
   const selectedCount = rows.filter((row) => row.selected).length;
   const alreadyAdded = rows.filter((row) => row.alreadyAdded || row.possibleDuplicate);
   const freshRows = rows.filter((row) => !row.alreadyAdded && !row.possibleDuplicate);
+  const dismissableFeed = rows.filter(
+    (row) => !row.selected && Boolean(row.sourceId) && (row.alreadyAdded || row.possibleDuplicate),
+  );
   const grouped = useMemo(() => groupReviewRowsByDate(freshRows), [freshRows]);
   const categoryTarget = rows.find((row) => row.id === pickingCategoryFor) ?? null;
+
+  function replacementsFor(skipped: readonly ReviewTxnRow[]) {
+    const out: Array<{
+      existingTxnId: string;
+      date: string;
+      description: string;
+      merchantKey: string;
+    }> = [];
+    for (const row of skipped) {
+      const match = row.matchedExisting;
+      if (!match?.pendingTwin || !match.id) continue;
+      out.push({
+        existingTxnId: match.id,
+        date: row.date,
+        description: row.description,
+        merchantKey: row.merchantKey,
+      });
+    }
+    return out;
+  }
 
   useEffect(() => {
     if (!visible) {
@@ -421,7 +454,11 @@ export function AddTransactionsSheet({
       })),
     });
     setRows(built.rows);
-    setShowAlready(false);
+    // Open the duplicates section when the feed is only matches (nothing else to tick).
+    const onlyDuplicates =
+      built.rows.length > 0 &&
+      built.rows.every((row) => row.alreadyAdded || row.possibleDuplicate);
+    setShowAlready(onlyDuplicates);
     setStep('review');
   }
 
@@ -450,12 +487,19 @@ export function AddTransactionsSheet({
   async function addSelected() {
     setLocalError(null);
     const selected = rows.filter((row) => row.selected);
-    const feedAlready = rows.filter((row) => !row.selected && row.alreadyAdded && row.sourceId);
-    if (selected.length === 0 && onFeedReconciled && feedAlready.length > 0) {
-      // Everything from the bank is already in the budget — just clear the inbox.
+    const skipped = rows.filter(
+      (row) => !row.selected && Boolean(row.sourceId) && (row.alreadyAdded || row.possibleDuplicate),
+    );
+    if (selected.length === 0 && onFeedReconciled && skipped.length > 0) {
+      // Everything from the bank is already in the budget — clear the inbox (and upgrade pending auths).
       setWorking(true);
       try {
-        await onFeedReconciled({ imported: [], dismissed: feedAlready.map((row) => row.sourceId!) });
+        const replacements = replacementsFor(skipped);
+        await onFeedReconciled({
+          imported: [],
+          dismissed: skipped.map((row) => row.sourceId!),
+          replacements: replacements.length > 0 ? replacements : undefined,
+        });
         onClose();
       } catch (err) {
         setLocalError(err instanceof Error ? err.message : 'Could not update bank transactions');
@@ -502,16 +546,45 @@ export function AddTransactionsSheet({
       await onSave(payload);
       if (onFeedReconciled) {
         const imported = selected.map((row) => row.sourceId).filter((id): id is string => Boolean(id));
-        // Bank rows already in the budget (e.g. from an earlier CSV) leave the inbox too.
-        const dismissed = rows
-          .filter((row) => !row.selected && row.alreadyAdded && row.sourceId)
-          .map((row) => row.sourceId!);
-        if (imported.length > 0 || dismissed.length > 0) await onFeedReconciled({ imported, dismissed });
+        // Bank rows already in the budget (merchant or amount match) leave the inbox too.
+        const dismissed = skipped.map((row) => row.sourceId!);
+        const replacements = replacementsFor(skipped);
+        if (imported.length > 0 || dismissed.length > 0 || replacements.length > 0) {
+          await onFeedReconciled({
+            imported,
+            dismissed,
+            replacements: replacements.length > 0 ? replacements : undefined,
+          });
+        }
       }
       onAdded(payload.length);
       onClose();
     } catch (err) {
       setLocalError(err instanceof Error ? err.message : 'Could not add transactions');
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  async function skipFeedRow(rowId: string) {
+    const row = rows.find((item) => item.id === rowId);
+    if (!row?.sourceId || !(row.alreadyAdded || row.possibleDuplicate)) return;
+    setLocalError(null);
+    setWorking(true);
+    try {
+      if (onFeedReconciled) {
+        const replacements = replacementsFor([row]);
+        await onFeedReconciled({
+          imported: [],
+          dismissed: [row.sourceId],
+          replacements: replacements.length > 0 ? replacements : undefined,
+        });
+      }
+      const next = rows.filter((item) => item.id !== rowId);
+      setRows(next);
+      if (next.length === 0) onClose();
+    } catch (err) {
+      setLocalError(err instanceof Error ? err.message : 'Could not clear that transaction');
     } finally {
       setWorking(false);
     }
@@ -593,12 +666,14 @@ export function AddTransactionsSheet({
             alreadyAdded={alreadyAdded}
             showAlready={showAlready}
             selectedCount={selectedCount}
+            dismissableCount={dismissableFeed.length}
             currency={currency}
             lines={lines}
             working={working || Boolean(busy)}
             error={localError ?? error}
             onToggleAlready={() => setShowAlready((value) => !value)}
             onToggleRow={toggleRow}
+            onSkipRow={(rowId) => void skipFeedRow(rowId)}
             onPickCategory={(rowId) => {
               setPickingCategoryFor(rowId);
               setStep('category');
@@ -752,12 +827,14 @@ function ReviewStep({
   alreadyAdded,
   showAlready,
   selectedCount,
+  dismissableCount,
   currency,
   lines,
   working,
   error,
   onToggleAlready,
   onToggleRow,
+  onSkipRow,
   onPickCategory,
   onAdd,
 }: {
@@ -765,15 +842,18 @@ function ReviewStep({
   alreadyAdded: ReviewTxnRow[];
   showAlready: boolean;
   selectedCount: number;
+  dismissableCount: number;
   currency: string;
   lines: readonly FinanceBudgetLine[];
   working: boolean;
   error?: string | null;
   onToggleAlready: () => void;
   onToggleRow: (id: string) => void;
+  onSkipRow: (id: string) => void;
   onPickCategory: (id: string) => void;
   onAdd: () => void;
 }) {
+  const clearOnly = selectedCount === 0 && dismissableCount > 0;
   return (
     <>
       {alreadyAdded.length > 0 ? (
@@ -791,6 +871,7 @@ function ReviewStep({
               currency={currency}
               lines={lines}
               onToggle={() => onToggleRow(row.id)}
+              onSkip={() => onSkipRow(row.id)}
               onPickCategory={() => onPickCategory(row.id)}
             />
           ))
@@ -805,6 +886,7 @@ function ReviewStep({
               currency={currency}
               lines={lines}
               onToggle={() => onToggleRow(row.id)}
+              onSkip={() => onSkipRow(row.id)}
               onPickCategory={() => onPickCategory(row.id)}
             />
           ))}
@@ -812,10 +894,14 @@ function ReviewStep({
       ))}
       {error ? <Text style={styles.error}>{error}</Text> : null}
       <Btn
-        label={`Add ${selectedCount} transaction${selectedCount === 1 ? '' : 's'}`}
+        label={
+          clearOnly
+            ? `Clear ${dismissableCount} duplicate${dismissableCount === 1 ? '' : 's'}`
+            : `Add ${selectedCount} transaction${selectedCount === 1 ? '' : 's'}`
+        }
         onPress={onAdd}
         busy={working}
-        disabled={selectedCount === 0}
+        disabled={selectedCount === 0 && dismissableCount === 0}
       />
     </>
   );
@@ -826,18 +912,22 @@ function TxnRow({
   currency,
   lines,
   onToggle,
+  onSkip,
   onPickCategory,
 }: {
   row: ReviewTxnRow;
   currency: string;
   lines: readonly FinanceBudgetLine[];
   onToggle: () => void;
+  onSkip: () => void;
   onPickCategory: () => void;
 }) {
   const chip = categoryChipLabel(row, lines);
   const match = row.matchedExisting;
   const matchLine = match?.lineId ? lines.find((line) => line.id === match.lineId) : null;
   const flagged = row.alreadyAdded || row.possibleDuplicate;
+  const canSkipFeed = flagged && !row.selected && Boolean(row.sourceId);
+  const skipLabel = match?.pendingTwin ? 'Replace pending' : 'Skip';
   return (
     <View style={[styles.txn, flagged && styles.txnMuted]}>
       <Pressable onPress={onToggle} style={styles.checkRow}>
@@ -855,12 +945,24 @@ function TxnRow({
             {match.description.slice(0, 48)}
             {match.description.length > 48 ? '…' : ''} · {formatMoney(match.amount, currency)}
             {matchLine ? ` · ${linePathName(matchLine, lines)}` : ''}
-            {row.selected ? ' · will add anyway' : ' · leave unticked to skip'}
+            {row.selected
+              ? ' · will add anyway'
+              : match.pendingTwin
+                ? ' · skip replaces the pending one'
+                : ' · skip to clear'}
           </Text>
         ) : null}
-        <Pressable onPress={onPickCategory} disabled={flagged && !row.selected}>
-          <Text style={styles.chip}>{row.selected || !flagged ? chip : 'Skip'}</Text>
-        </Pressable>
+        {canSkipFeed ? (
+          <Pressable onPress={onSkip}>
+            <Text style={styles.chip}>{skipLabel}</Text>
+          </Pressable>
+        ) : flagged && !row.selected ? (
+          <Text style={styles.chip}>Skip</Text>
+        ) : (
+          <Pressable onPress={onPickCategory}>
+            <Text style={styles.chip}>{chip}</Text>
+          </Pressable>
+        )}
       </View>
     </View>
   );

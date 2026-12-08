@@ -1344,6 +1344,35 @@ export function useFinancesSync() {
     [budgetQuery.data, householdId, queryClient, userId],
   );
 
+  /** Upgrade a pending auth already in the budget with the posted bank description/date. */
+  const replacePendingBudgetTxns = useCallback(
+    async (
+      rows: readonly {
+        existingTxnId: string;
+        date: string;
+        description: string;
+        merchantKey: string;
+      }[],
+    ) => {
+      if (!householdId || !supabase) throw new Error('Not ready');
+      if (rows.length === 0) return;
+      for (const row of rows) {
+        const { error } = await supabase
+          .from('finance_budget_txns')
+          .update({
+            txn_date: row.date.slice(0, 10),
+            description: row.description.slice(0, 240),
+            merchant_key: (row.merchantKey || merchantKey(row.description)).slice(0, 80) || 'UNKNOWN',
+          })
+          .eq('id', row.existingTxnId)
+          .eq('household_id', householdId);
+        throwIfError(error);
+      }
+      await queryClient.invalidateQueries({ queryKey: txnsKey(householdId) });
+    },
+    [householdId, queryClient],
+  );
+
   const deleteTxn = useCallback(
     async (id: string) => {
       if (!householdId || !supabase) throw new Error('Not ready');
@@ -2191,6 +2220,7 @@ export function useFinancesSync() {
     bankFeedActive,
     createTxn,
     createImportedTxns,
+    replacePendingBudgetTxns,
     deleteTxn,
     clearBudget,
     syncCarryAccruals,

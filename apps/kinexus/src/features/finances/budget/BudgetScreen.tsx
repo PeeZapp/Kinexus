@@ -193,10 +193,15 @@ export function BudgetScreen() {
     }
   }, [params.addTransactions, router]);
 
-  // Return from the OpenFeed connect flow (/finances?bankFeed=connected|error&reason=…).
+  // Open bank feed from Assets, or return from OpenFeed (/finances?bankFeed=open|connected|error…).
   useEffect(() => {
     const flag = Array.isArray(params.bankFeed) ? params.bankFeed[0] : params.bankFeed;
     if (!flag) return;
+    if (flag === 'open') {
+      setBankFeedOpen(true);
+      router.replace('/finances');
+      return;
+    }
     const reason = Array.isArray(params.reason) ? params.reason[0] : params.reason;
     if (flag === 'connected') {
       setToast('Bank connected — transactions will appear shortly');
@@ -892,7 +897,12 @@ export function BudgetScreen() {
         sharedIntake={sharedIntake}
         onSharedIntakeConsumed={() => setSharedIntake(null)}
         feedIntake={feedIntake}
-        onFeedReconciled={(result) => bankFeed.markReconciled(result)}
+        onFeedReconciled={async (result) => {
+          if (result.replacements?.length) {
+            await finances.replacePendingBudgetTxns(result.replacements);
+          }
+          await bankFeed.markReconciled(result);
+        }}
         onClose={() => {
           clearStashedBudgetTxnShare();
           setSharedIntake(null);

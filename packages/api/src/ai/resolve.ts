@@ -31,6 +31,8 @@ export type ResolveAiInput = {
   feature: AiFeature;
   /** Prefer a platform provider when using platform keys (import dual-client path). */
   preferredProvider?: AiProvider;
+  /** When true, never fall back to platform / Kinexus credits. */
+  requireHouseholdKey?: boolean;
 };
 
 export type ResolvedAiClient = {
@@ -125,13 +127,14 @@ function isSystemPlatformCall(resolved: ResolvedAiClient): boolean {
 }
 
 /**
- * Household has no key → platform.
+ * Household has no key → platform (unless requireHouseholdKey).
  * Key + allowed + valid → household.
  * Key + not allowed → no_access (no platform fallback).
  * Key + status not ok → key_paused (no platform fallback).
  */
 export async function resolveAiClient(input: ResolveAiInput): Promise<ResolvedAiClient> {
   if (!isServiceRoleConfigured()) {
+    if (input.requireHouseholdKey) throw new AiBlockedError('key_paused');
     return platformResolved(input, input.preferredProvider);
   }
 
@@ -142,10 +145,12 @@ export async function resolveAiClient(input: ResolveAiInput): Promise<ResolvedAi
     material = await loadKeyMaterial(input.householdId);
   } catch (err) {
     console.warn('[ai-resolve]', scrubErrorMessage(err));
+    if (input.requireHouseholdKey) throw new AiBlockedError('key_paused');
     return platformResolved(input, input.preferredProvider);
   }
 
   if (!material) {
+    if (input.requireHouseholdKey) throw new AiBlockedError('key_paused');
     return platformResolved(input, input.preferredProvider);
   }
 

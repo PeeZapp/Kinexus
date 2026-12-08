@@ -11,6 +11,11 @@ import { classifyBudgetMerchantsWithAi, type BudgetClassifyMerchant } from './ai
 import { suggestBillCyclesWithAi, type BillCycleQuestion } from './ai/bill-cycles.js';
 import { readBankScreenshotsWithAi } from './ai/read-bank-screenshots.js';
 import { readShoppingListWithAi } from './ai/read-shopping-list.js';
+import {
+  normalizeNewsCatchupHeadlines,
+  summarizeNewsArticles,
+  type NewsCatchupArticle,
+} from './ai/summarize-news.js';
 import type { AiImageInput } from './ai/provider.js';
 import {
   AiBlockedError,
@@ -43,7 +48,8 @@ export type AiTask =
   | 'extract_recipe_from_url'
   | 'extract_recipe_from_photo'
   | 'generate_recipe_from_name'
-  | 'estimate_recipe_nutrition';
+  | 'estimate_recipe_nutrition'
+  | 'summarize_news';
 
 export type AiRequestBody = {
   task?: string;
@@ -54,6 +60,7 @@ export type AiRequestBody = {
   name?: string;
   servings?: number;
   ingredients?: { name?: string; amount?: string }[];
+  headlines?: unknown;
   householdId?: string;
 };
 
@@ -149,6 +156,7 @@ export async function handleAi(
         provider: string;
         resultsMayVary?: boolean;
       }
+    | { articles: NewsCatchupArticle[]; provider: string; resultsMayVary?: boolean }
     | { error: string; code?: string };
 }> {
   const task = body.task;
@@ -157,13 +165,14 @@ export async function handleAi(
     task !== 'extract_recipe_from_url' &&
     task !== 'extract_recipe_from_photo' &&
     task !== 'generate_recipe_from_name' &&
-    task !== 'estimate_recipe_nutrition'
+    task !== 'estimate_recipe_nutrition' &&
+    task !== 'summarize_news'
   ) {
     return {
       status: 400,
       body: {
         error:
-          'task must be extract_recipe, extract_recipe_from_url, extract_recipe_from_photo, generate_recipe_from_name, or estimate_recipe_nutrition',
+          'task must be extract_recipe, extract_recipe_from_url, extract_recipe_from_photo, generate_recipe_from_name, estimate_recipe_nutrition, or summarize_news',
       },
     };
   }
@@ -173,6 +182,27 @@ export async function handleAi(
 
   try {
     const feature = task as AiFeature;
+    if (task === 'summarize_news') {
+      const headlines = normalizeNewsCatchupHeadlines(body.headlines);
+      if (headlines.length === 0) {
+        return { status: 400, body: { error: 'Select at least one article' } };
+      }
+      const resolved = await resolveAiClient({
+        userId,
+        householdId,
+        feature,
+        requireHouseholdKey: true,
+      });
+      const result = await summarizeNewsArticles(resolved, headlines);
+      return {
+        status: 200,
+        body: {
+          articles: result.value,
+          provider: result.provider,
+          ...(result.resultsMayVary ? { resultsMayVary: true } : {}),
+        },
+      };
+    }
     if (task === 'extract_recipe_from_photo') {
       const imageUrl = typeof body.imageUrl === 'string' ? body.imageUrl.trim() : '';
       if (!imageUrl) return { status: 400, body: { error: 'Upload a recipe photo first' } };

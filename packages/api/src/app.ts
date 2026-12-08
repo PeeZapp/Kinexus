@@ -75,6 +75,7 @@ import {
   handleUpsertMyProfileMeta,
 } from './creators/public-profile.js';
 import { handleOverviewNews, handleOverviewPlaces, handleOverviewWeather } from './overview.js';
+import { putNewsCatchupSelection } from './overview/news-catchup-store.js';
 import { handleOverviewWordle, handleOverviewWordleFamily } from './wordle.js';
 import { handleGroceryCatalog, handleGroceryCompare } from './grocery/handlers.js';
 import type { GroceryCatalogRequest, GroceryCompareRequest } from './grocery/compare.js';
@@ -738,6 +739,20 @@ function registerMealsRoutes(router: Hono) {
       body as { interests?: unknown; topicPriorities?: unknown; sportPriorities?: unknown },
     );
     return c.json(result.body, result.status as ContentfulStatusCode);
+  });
+
+  router.post('/overview/news/catchup', async (c) => {
+    const authed = await userFromRequest(c.req.raw);
+    if ('error' in authed) return c.json({ error: authed.error }, authed.status);
+    const body = await c.req.json().catch(() => ({}));
+    const headlines = putNewsCatchupSelection(
+      authed.user.id,
+      body && typeof body === 'object' ? (body as { headlines?: unknown }).headlines : [],
+    );
+    if (headlines.length === 0) {
+      return c.json({ error: 'Select at least one article' }, 400);
+    }
+    return c.json({ headlines, count: headlines.length });
   });
 
   router.post('/overview/wordle', async (c) => {

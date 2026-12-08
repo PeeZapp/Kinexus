@@ -56,6 +56,7 @@ describe('WEB_SEARCH_FEATURES', () => {
     expect(WEB_SEARCH_FEATURES).toContain('extract_recipe_from_url');
     expect(WEB_SEARCH_FEATURES).toContain('generate_recipe_from_name');
     expect(WEB_SEARCH_FEATURES).toContain('estimate_recipe_nutrition');
+    expect(WEB_SEARCH_FEATURES).toContain('summarize_news');
     expect(WEB_SEARCH_FEATURES).not.toContain('classify_budget');
     expect(WEB_SEARCH_FEATURES).not.toContain('extract_recipe_from_photo');
   });
@@ -108,6 +109,22 @@ describe('resolveAiClient', () => {
     expect(platformComplete).toHaveBeenCalled();
     expect(householdComplete).not.toHaveBeenCalled();
     expect(usageRows.length).toBe(1);
+  });
+
+  it('rejects platform fallback when requireHouseholdKey', async () => {
+    mockAdmin.rpc.mockImplementation(async (name: string) => {
+      if (name === 'internal_get_household_ai_key_material') return { data: [], error: null };
+      return { data: null, error: null };
+    });
+    const { resolveAiClient, AiBlockedError } = await import('./resolve.js');
+    await expect(
+      resolveAiClient({
+        userId: 'u1',
+        householdId: 'h1',
+        feature: 'summarize_news',
+        requireHouseholdKey: true,
+      }),
+    ).rejects.toBeInstanceOf(AiBlockedError);
   });
 
   it('uses household key when allowed and valid', async () => {

@@ -23,7 +23,7 @@ import {
   revokeMcpConnection,
   type McpConnection,
 } from '@/src/features/connectors/connections-api';
-import { aiChatMcpUrl } from '@/src/features/connectors/mcp-url';
+import { remoteAiChatMcpUrl } from '@/src/features/connectors/mcp-url';
 import {
   aiChatPlatformById,
   buildAiChatSetupPrompt,
@@ -70,9 +70,9 @@ function connectionLabel(row: McpConnection): { icon: string; name: string } {
   return { icon: name.slice(0, 1).toUpperCase() || 'A', name };
 }
 
-/** Public MCP URL for Copy URL / guide — always current origin helper. */
-function mcpUrlForCopy(): string {
-  return aiChatMcpUrl();
+/** MCP URL Claude/etc. can reach — production when local origin is not public HTTPS. */
+function mcpUrlForCopy(platform?: AiChatPlatform): string {
+  return remoteAiChatMcpUrl(platform?.productionMcpUrl);
 }
 
 async function openPlatform(platform: AiChatPlatform): Promise<void> {
@@ -85,7 +85,7 @@ async function openPlatform(platform: AiChatPlatform): Promise<void> {
       canOpenApp = false;
     }
   }
-  const url = openTargetForPlatform(platform, mcpUrlForCopy(), { isWeb, canOpenApp });
+  const url = openTargetForPlatform(platform, mcpUrlForCopy(platform), { isWeb, canOpenApp });
   if (url) await Linking.openURL(url);
 }
 
@@ -224,13 +224,13 @@ export function ConnectedAiChats({ fill = false }: { fill?: boolean } = {}) {
     setWaiting(platform);
   }
 
-  async function copyUrl() {
-    await Clipboard.setStringAsync(mcpUrlForCopy());
+  async function copyUrl(platform: AiChatPlatform) {
+    await Clipboard.setStringAsync(mcpUrlForCopy(platform));
     setCopiedToast(true);
   }
 
   async function copyGuide(platform: AiChatPlatform) {
-    const text = buildAiChatSetupPrompt(platform, mcpUrlForCopy());
+    const text = buildAiChatSetupPrompt(platform, mcpUrlForCopy(platform));
     await Clipboard.setStringAsync(text);
     setCopiedToast(true);
   }
@@ -336,7 +336,7 @@ export function ConnectedAiChats({ fill = false }: { fill?: boolean } = {}) {
                   showHint={showHint}
                   onCopyGuide={() => void copyGuide(waiting)}
                   onOpen={() => void openPlatform(waiting)}
-                  onCopyUrl={() => void copyUrl()}
+                  onCopyUrl={() => void copyUrl(waiting)}
                 />
               )
             ) : null}

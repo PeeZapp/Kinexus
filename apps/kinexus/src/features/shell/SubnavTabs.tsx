@@ -30,17 +30,20 @@ export function SubnavTabs({
   if (desktop) {
     return (
       <View style={styles.desktopRow}>
-        {tabs.map((tab) => {
-          const active = tab.match(pathname);
-          return (
-            <Link
-              key={tab.label}
-              href={tab.href}
-              style={StyleSheet.flatten([styles.tab, styles.tabDesktop, active && styles.tabActive])}>
-              <Text style={StyleSheet.flatten([styles.label, active && styles.labelActive])}>{tab.label}</Text>
-            </Link>
-          );
-        })}
+        <View style={styles.desktopTabs}>
+          {tabs.map((tab) => {
+            const active = tab.match(pathname);
+            return (
+              <Link
+                key={tab.label}
+                href={tab.href}
+                style={StyleSheet.flatten([styles.tab, styles.tabDesktop, active && styles.tabActive])}>
+                <Text style={StyleSheet.flatten([styles.label, active && styles.labelActive])}>{tab.label}</Text>
+              </Link>
+            );
+          })}
+        </View>
+        {accessory ? <View style={styles.desktopAccessory}>{accessory}</View> : null}
       </View>
     );
   }
@@ -136,10 +139,24 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
-    gap: 8,
+    gap: 12,
     paddingHorizontal: 48,
     paddingTop: 16,
     paddingBottom: 4,
+  },
+  desktopTabs: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+    flexGrow: 1,
+    flexShrink: 1,
+    minWidth: 0,
+  },
+  desktopAccessory: {
+    flexGrow: 0,
+    flexShrink: 0,
+    marginLeft: 'auto',
   },
   tab: {
     paddingVertical: 8,

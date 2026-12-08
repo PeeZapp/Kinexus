@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildAiChatMcpUrl } from '@/src/features/connectors/mcp-url';
+import {
+  buildAiChatMcpUrl,
+  DEFAULT_PUBLIC_AI_CHAT_MCP_URL,
+  isRemoteReachableAiChatMcpUrl,
+} from '@/src/features/connectors/mcp-url';
 
 describe('buildAiChatMcpUrl', () => {
   it('uses the site origin path /ai/mcp', () => {
@@ -16,5 +20,12 @@ describe('buildAiChatMcpUrl', () => {
     expect(url).toBe('http://localhost:5301/ai/mcp');
     expect(url.includes('/ai/mcp')).toBe(true);
     expect(url.replace(/\/ai\/mcp$/, '')).toBe('http://localhost:5301');
+  });
+});
+
+describe('isRemoteReachableAiChatMcpUrl', () => {
+  it('rejects localhost and accepts the hosted production URL', () => {
+    expect(isRemoteReachableAiChatMcpUrl('http://localhost:5301/ai/mcp')).toBe(false);
+    expect(isRemoteReachableAiChatMcpUrl(DEFAULT_PUBLIC_AI_CHAT_MCP_URL)).toBe(true);
   });
 });

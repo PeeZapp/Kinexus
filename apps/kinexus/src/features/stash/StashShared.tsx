@@ -14,6 +14,7 @@ import {
 
 import { BackLink, Btn, Field, Pill } from '@/src/features/household/ui';
 import { colors, radius, space } from '@/src/features/shell/theme';
+import { useRegisterListsBack } from '@/src/features/stash/ListsBackContext';
 
 export function StashPhoto({
   uri,
@@ -258,7 +259,12 @@ export function ActionRow({ children }: { children: ReactNode }) {
   return <View style={styles.actions}>{children}</View>;
 }
 
-export const ListBackLink = BackLink;
+/** Sticky in Lists subnav when mounted under ListsBackProvider; otherwise inline. */
+export function ListBackLink({ label, onPress }: { label: string; onPress: () => void }) {
+  const chromeOwned = useRegisterListsBack(label, onPress);
+  if (chromeOwned) return null;
+  return <BackLink label={label} onPress={onPress} />;
+}
 
 export function PrimaryActions(props: {
   addLabel: string;
@@ -272,13 +278,38 @@ export function PrimaryActions(props: {
 }) {
   return (
     <ActionRow>
-      {props.onAdd ? <Btn label={props.addLabel} onPress={props.onAdd} disabled={props.disabled} /> : null}
-      {props.extraLabel && props.onExtra ? (
-        <Btn label={props.extraLabel} variant="secondary" onPress={props.onExtra} disabled={props.disabled} />
+      {props.onAdd ? (
+        <Btn label={props.addLabel} onPress={props.onAdd} disabled={props.disabled} compact style={styles.actionBtn} />
       ) : null}
-      {props.onImport ? <Btn label="Import" variant="ghost" onPress={props.onImport} disabled={props.disabled} /> : null}
+      {props.extraLabel && props.onExtra ? (
+        <Btn
+          label={props.extraLabel}
+          variant="secondary"
+          onPress={props.onExtra}
+          disabled={props.disabled}
+          compact
+          style={styles.actionBtn}
+        />
+      ) : null}
+      {props.onImport ? (
+        <Btn
+          label="Import"
+          variant="ghost"
+          onPress={props.onImport}
+          disabled={props.disabled}
+          compact
+          style={styles.actionBtn}
+        />
+      ) : null}
       {props.onExport ? (
-        <Btn label={props.exportLabel ?? 'Export'} variant="ghost" onPress={props.onExport} disabled={props.disabled} />
+        <Btn
+          label={props.exportLabel ?? 'Export'}
+          variant="ghost"
+          onPress={props.onExport}
+          disabled={props.disabled}
+          compact
+          style={styles.actionBtn}
+        />
       ) : null}
     </ActionRow>
   );
@@ -400,5 +431,6 @@ const styles = StyleSheet.create({
   listNameActive: { color: colors.accent },
   listShare: { color: colors.textDim, fontSize: 11, fontWeight: '600', marginTop: 2 },
   listCount: { color: colors.textDim, fontSize: 12, fontWeight: '700' },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  actions: { flexDirection: 'row', flexWrap: 'nowrap', alignItems: 'stretch', gap: 6, width: '100%' },
+  actionBtn: { flexGrow: 1, flexShrink: 1, flexBasis: 0, maxWidth: 160 },
 });

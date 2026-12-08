@@ -2,18 +2,17 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import type { Href } from 'expo-router';
 import { useRef, useState } from 'react';
-import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import type { NewsTopicPriorities } from '@kinexus/domain';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { Btn, ErrorText } from '@/src/features/household/ui';
+import { Btn } from '@/src/features/household/ui';
 import { ErrorBanner, LoadingState } from '@/src/features/shell/states';
-import { colors, radius, space } from '@/src/features/shell/theme';
+import { colors, space } from '@/src/features/shell/theme';
 import {
   jointSessionNeedsAlert,
   loadMyJointSessions,
 } from '@/src/features/train/joint-sessions-api';
-import { fetchOverviewNews } from '@/src/features/today/api';
 import { DailyHud } from '@/src/features/today/DailyHud';
+import { NewsCard } from '@/src/features/today/NewsCatchup';
 import { WeatherReadout, WeatherSheet } from '@/src/features/today/WeatherSheet';
 import { EMPTY_OVERVIEW, loadOverviewPrefs, persistOverviewPrefs, type OverviewPrefs } from '@/src/features/today/prefs';
 import { MorePuzzles, SudokuCard } from '@/src/features/today/puzzles/PuzzlesCard';
@@ -21,17 +20,6 @@ import { WordleCard } from '@/src/features/today/WordleCard';
 import type { AuthUser } from '@/src/lib/auth';
 import { useAuth } from '@/src/lib/auth';
 import { useExperienceMode } from '@/src/lib/experience-mode';
-
-function headlineWhen(publishedAt: string | null): string | null {
-  if (!publishedAt) return null;
-  const then = Date.parse(publishedAt);
-  if (!Number.isFinite(then)) return null;
-  const hours = Math.max(0, Math.round((Date.now() - then) / 3_600_000));
-  if (hours < 1) return 'Just now';
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.round(hours / 24);
-  return days === 1 ? 'Yesterday' : `${days}d ago`;
-}
 
 export function TodayScreen() {
   const { user } = useAuth();
@@ -168,72 +156,6 @@ function TodayBody({ user, initial }: { user: AuthUser; initial: OverviewPrefs }
   );
 }
 
-function NewsCard({
-  interests,
-  topicPriorities,
-}: {
-  interests: string[];
-  topicPriorities: NewsTopicPriorities;
-}) {
-  const router = useRouter();
-  const news = useQuery({
-    queryKey: ['overview-news', interests.join('|'), JSON.stringify(topicPriorities)],
-    enabled: interests.length > 0,
-    queryFn: () => fetchOverviewNews(interests, topicPriorities),
-    staleTime: 10 * 60 * 1000,
-  });
-
-  return (
-    <View style={styles.card}>
-      <View style={styles.newsHeader}>
-        <View style={styles.newsHeaderCopy}>
-          <Text style={styles.cardKicker}>News</Text>
-          <Text style={styles.cardTitle}>Headlines you follow</Text>
-        </View>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => router.push('/settings/news' as Href)}
-          style={styles.extrasBtn}>
-          <Text style={styles.extrasBtnLabel}>{interests.length > 0 ? 'Topics' : 'Choose topics'}</Text>
-        </Pressable>
-      </View>
-      {interests.length === 0 ? (
-        <Text style={styles.cardBody}>
-          Choose the topics you want here. Narrower picks, such as gaming, stay in Settings until you change them.
-        </Text>
-      ) : null}
-      {news.isLoading ? <Text style={styles.cardBody}>Gathering headlines…</Text> : null}
-      {news.isError ? (
-        <ErrorText message={news.error instanceof Error ? news.error.message : 'Headlines are unavailable right now.'} />
-      ) : null}
-      {news.data?.map((section) => (
-        <View key={section.interest} style={styles.section}>
-          <Text style={styles.sectionLabel}>{section.interest}</Text>
-          {section.error ? <Text style={styles.cardBody}>{section.error}</Text> : null}
-          {section.headlines.map((headline) => {
-            const when = headlineWhen(headline.publishedAt);
-            return (
-              <Pressable
-                key={headline.url}
-                onPress={() => void Linking.openURL(headline.url)}
-                accessibilityRole="link"
-                style={styles.headline}>
-                <Text style={styles.headlineTitle}>{headline.title}</Text>
-                <Text style={styles.cardBody}>
-                  {headline.source}
-                  {when ? ` · ${when}` : ''}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      ))}
-      {interests.length > 0 ? <Text style={styles.credit}>Headlines from Google News, across many outlets</Text> : null}
-    </View>
-  );
-}
-
-
 const styles = StyleSheet.create({
   root: {
     flex: 1,
@@ -251,28 +173,6 @@ const styles = StyleSheet.create({
     maxWidth: 1080,
     width: '100%',
     alignSelf: 'center',
-  },
-  extrasBtn: {
-    height: 40,
-    paddingHorizontal: 14,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.bgElevated,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  extrasBtnOn: {
-    backgroundColor: colors.accent,
-    borderColor: colors.accent,
-  },
-  extrasBtnLabel: {
-    color: colors.text,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  extrasBtnLabelOn: {
-    color: colors.bg,
   },
   trainAlert: {
     gap: 6,
@@ -299,66 +199,5 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     flexBasis: 0,
     minWidth: 0,
-  },
-  card: {
-    alignSelf: 'stretch',
-    backgroundColor: colors.bgCard,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.lg,
-    padding: space.md,
-    gap: 12,
-  },
-  cardKicker: {
-    color: colors.accent,
-    fontSize: 12,
-    fontWeight: '700',
-    letterSpacing: 1.2,
-    textTransform: 'uppercase',
-  },
-  cardTitle: {
-    color: colors.text,
-    fontSize: 20,
-    fontWeight: '700',
-  },
-  cardBody: {
-    color: colors.textMuted,
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  newsHeader: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  newsHeaderCopy: {
-    flex: 1,
-    gap: 4,
-  },
-  section: {
-    gap: 8,
-    paddingTop: 4,
-  },
-  sectionLabel: {
-    color: colors.text,
-    fontSize: 13,
-    fontWeight: '700',
-    letterSpacing: 0.6,
-    textTransform: 'uppercase',
-  },
-  headline: {
-    gap: 2,
-    paddingVertical: 4,
-  },
-  headlineTitle: {
-    color: colors.text,
-    fontSize: 16,
-    lineHeight: 22,
-    fontWeight: '600',
-  },
-  credit: {
-    color: colors.textDim,
-    fontSize: 12,
   },
 });

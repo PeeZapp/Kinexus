@@ -52,28 +52,35 @@ type BtnProps = {
   disabled?: boolean;
   busy?: boolean;
   variant?: 'primary' | 'secondary' | 'danger' | 'ghost';
+  /** Tighter padding / label; use in crowded toolbars. */
+  compact?: boolean;
+  style?: StyleProp<ViewStyle>;
 };
 
-export function Btn({ label, onPress, disabled, busy, variant = 'primary' }: BtnProps) {
+export function Btn({ label, onPress, disabled, busy, variant = 'primary', compact, style }: BtnProps) {
   return (
     <Pressable
       onPress={onPress}
       disabled={disabled || busy}
       style={({ pressed }) => [
         styles.btn,
+        compact && styles.btnCompact,
         variant === 'primary' && styles.btnPrimary,
         variant === 'secondary' && styles.btnSecondary,
         variant === 'danger' && styles.btnDanger,
         variant === 'ghost' && styles.btnGhost,
         (disabled || busy) && styles.btnDisabled,
+        style,
         pressed && styles.pressed,
       ]}>
       {busy ? (
         <ActivityIndicator color={variant === 'primary' ? colors.bg : colors.text} />
       ) : (
         <Text
+          numberOfLines={1}
           style={[
             styles.btnLabel,
+            compact && styles.btnLabelCompact,
             variant === 'primary' && styles.btnLabelPrimary,
             variant === 'danger' && styles.btnLabelDanger,
           ]}>
@@ -229,6 +236,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 16,
   },
+  btnCompact: {
+    minHeight: 40,
+    paddingHorizontal: 8,
+  },
   btnPrimary: {
     backgroundColor: colors.accent,
   },
@@ -252,6 +263,9 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontSize: 15,
     fontWeight: '700',
+  },
+  btnLabelCompact: {
+    fontSize: 13,
   },
   btnLabelPrimary: {
     color: colors.bg,

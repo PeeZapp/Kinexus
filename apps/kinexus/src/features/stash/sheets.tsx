@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 
@@ -8,6 +8,7 @@ import {
   CHECKLIST_RECURRENCES,
   STASH_LIST_EMOJIS,
   STASH_LIST_THEMES,
+  categoryLabel,
   dueDatePresets,
   formatListLabel,
   formatMoney,
@@ -15,6 +16,8 @@ import {
   linkTypeLabel,
   normalizeListEmoji,
   normalizeListTheme,
+  priorityLabel,
+  recurrenceLabel,
   SAVED_LINK_STATUSES,
   SAVED_LINK_TYPES,
   todayIso,
@@ -40,9 +43,46 @@ import { colors, radius, space } from '@/src/features/shell/theme';
 const DUE_YEAR_MIN = new Date().getFullYear() - 1;
 const DUE_YEAR_MAX = new Date().getFullYear() + 10;
 
+type ChecklistExtraSection = 'due' | 'repeat' | 'assigned' | 'category' | 'priority';
+
 function openUrl(url: string) {
   if (!url) return;
   void Linking.openURL(url);
+}
+
+function CollapsibleSection({
+  label,
+  summary,
+  open,
+  onToggle,
+  children,
+}: {
+  label: string;
+  summary?: string | null;
+  open: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <View style={styles.collapse}>
+      <Pressable
+        onPress={onToggle}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        style={({ pressed }) => [styles.collapseHead, pressed && styles.collapseHeadPressed]}>
+        <Text style={styles.collapseLabel}>{label}</Text>
+        <View style={styles.collapseRight}>
+          {!open && summary ? (
+            <Text style={styles.collapseSummary} numberOfLines={1}>
+              {summary}
+            </Text>
+          ) : null}
+          <Text style={styles.collapseChev}>{open ? '▴' : '▾'}</Text>
+        </View>
+      </Pressable>
+      {open ? <View style={styles.collapseBody}>{children}</View> : null}
+    </View>
+  );
 }
 
 export function SharePicker({
@@ -316,6 +356,7 @@ export function ChecklistItemSheet({
   const [assignedPersonId, setAssignedPersonId] = useState<string | null>(null);
   const [listId, setListId] = useState<string | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [openExtras, setOpenExtras] = useState<Partial<Record<ChecklistExtraSection, boolean>>>({});
   const today = todayIso();
   const presets = dueDatePresets(today);
   const listChoices = lists ?? [];
@@ -332,10 +373,15 @@ export function ChecklistItemSheet({
     setAssignedPersonId(item?.assignedPersonId ?? null);
     setListId(singleListId);
     setLocalError(null);
+    setOpenExtras({});
   }, [item, singleListId, visible]);
 
   function chooseDue(next: string | null) {
     setDueOn(next);
+  }
+
+  function toggleExtra(section: ChecklistExtraSection) {
+    setOpenExtras((current) => ({ ...current, [section]: !current[section] }));
   }
 
   async function save() {
@@ -352,7 +398,11 @@ export function ChecklistItemSheet({
     );
   }
 
-  const presetMatch = presets.some((preset) => preset.dueOn === dueOn);
+  const presetMatch = presets.find((preset) => preset.dueOn === dueOn);
+  const dueSummary = dueOn ? (presetMatch?.label ?? dueOn) : 'None';
+  const assignedSummary = assignedPersonId
+    ? (people.find((person) => person.id === assignedPersonId)?.name ?? 'Anyone')
+    : 'Anyone';
 
   return (
     <Sheet visible={visible} title={item ? 'Edit item' : 'Add item'} onClose={onClose}>
@@ -366,82 +416,6 @@ export function ChecklistItemSheet({
           autoCapitalize="sentences"
           multiline
           numberOfLines={4}
-        />
-        <OptionTiles
-          label="Due"
-          rows={[
-            ...presets.map((preset) => ({
-              key: preset.id,
-              label: preset.label,
-              active: dueOn === preset.dueOn,
-              onPress: () => chooseDue(preset.dueOn),
-            })),
-            ...(dueOn && !presetMatch
-              ? [{ key: `custom-${dueOn}`, label: dueOn, active: true as const, onPress: undefined }]
-              : []),
-          ]}
-        />
-        <IsoDatePicker
-          label="Specific date"
-          value={dueOn}
-          onChange={chooseDue}
-          optional
-          minYear={DUE_YEAR_MIN}
-          maxYear={DUE_YEAR_MAX}
-          yearOrder="asc"
-        />
-        <OptionTiles
-          label="Repeat"
-          rows={CHECKLIST_RECURRENCES.map((entry) => ({
-            key: entry.id,
-            label: entry.label,
-            active: recurrence === entry.id,
-            onPress: () => setRecurrence(entry.id),
-          }))}
-        />
-        <OptionTiles
-          label="Assigned to"
-          rows={[
-            {
-              key: 'anyone',
-              label: 'Anyone',
-              active: !assignedPersonId,
-              onPress: () => setAssignedPersonId(null),
-            },
-            ...people.map((person) => ({
-              key: person.id,
-              label: person.name,
-              active: assignedPersonId === person.id,
-              onPress: () => setAssignedPersonId(person.id),
-            })),
-          ]}
-        />
-        {people.length === 0 ? <Text style={styles.meta}>Add people in Settings to assign chores.</Text> : null}
-        <OptionTiles
-          label="Category"
-          rows={[
-            {
-              key: 'none',
-              label: 'None',
-              active: !category,
-              onPress: () => setCategory(null),
-            },
-            ...CHECKLIST_CATEGORIES.map((entry) => ({
-              key: entry.id,
-              label: entry.label,
-              active: category === entry.id,
-              onPress: () => setCategory(entry.id),
-            })),
-          ]}
-        />
-        <OptionTiles
-          label="Priority"
-          rows={CHECKLIST_PRIORITIES.map((entry) => ({
-            key: entry.id,
-            label: entry.label,
-            active: priority === entry.id,
-            onPress: () => setPriority(entry.id),
-          }))}
         />
         {chooseList && !item ? (
           listChoices.length === 0 ? (
@@ -458,6 +432,107 @@ export function ChecklistItemSheet({
             />
           )
         ) : null}
+        <CollapsibleSection
+          label="Due"
+          summary={dueSummary}
+          open={Boolean(openExtras.due)}
+          onToggle={() => toggleExtra('due')}>
+          <OptionTiles
+            rows={[
+              ...presets.map((preset) => ({
+                key: preset.id,
+                label: preset.label,
+                active: dueOn === preset.dueOn,
+                onPress: () => chooseDue(preset.dueOn),
+              })),
+              ...(dueOn && !presetMatch
+                ? [{ key: `custom-${dueOn}`, label: dueOn, active: true as const, onPress: undefined }]
+                : []),
+            ]}
+          />
+          <IsoDatePicker
+            label="Specific date"
+            value={dueOn}
+            onChange={chooseDue}
+            optional
+            minYear={DUE_YEAR_MIN}
+            maxYear={DUE_YEAR_MAX}
+            yearOrder="asc"
+          />
+        </CollapsibleSection>
+        <CollapsibleSection
+          label="Repeat"
+          summary={recurrenceLabel(recurrence)}
+          open={Boolean(openExtras.repeat)}
+          onToggle={() => toggleExtra('repeat')}>
+          <OptionTiles
+            rows={CHECKLIST_RECURRENCES.map((entry) => ({
+              key: entry.id,
+              label: entry.label,
+              active: recurrence === entry.id,
+              onPress: () => setRecurrence(entry.id),
+            }))}
+          />
+        </CollapsibleSection>
+        <CollapsibleSection
+          label="Assigned to"
+          summary={assignedSummary}
+          open={Boolean(openExtras.assigned)}
+          onToggle={() => toggleExtra('assigned')}>
+          <OptionTiles
+            rows={[
+              {
+                key: 'anyone',
+                label: 'Anyone',
+                active: !assignedPersonId,
+                onPress: () => setAssignedPersonId(null),
+              },
+              ...people.map((person) => ({
+                key: person.id,
+                label: person.name,
+                active: assignedPersonId === person.id,
+                onPress: () => setAssignedPersonId(person.id),
+              })),
+            ]}
+          />
+          {people.length === 0 ? <Text style={styles.meta}>Add people in Settings to assign chores.</Text> : null}
+        </CollapsibleSection>
+        <CollapsibleSection
+          label="Category"
+          summary={categoryLabel(category) || 'None'}
+          open={Boolean(openExtras.category)}
+          onToggle={() => toggleExtra('category')}>
+          <OptionTiles
+            rows={[
+              {
+                key: 'none',
+                label: 'None',
+                active: !category,
+                onPress: () => setCategory(null),
+              },
+              ...CHECKLIST_CATEGORIES.map((entry) => ({
+                key: entry.id,
+                label: entry.label,
+                active: category === entry.id,
+                onPress: () => setCategory(entry.id),
+              })),
+            ]}
+          />
+        </CollapsibleSection>
+        <CollapsibleSection
+          label="Priority"
+          summary={priorityLabel(priority)}
+          open={Boolean(openExtras.priority)}
+          onToggle={() => toggleExtra('priority')}>
+          <OptionTiles
+            rows={CHECKLIST_PRIORITIES.map((entry) => ({
+              key: entry.id,
+              label: entry.label,
+              active: priority === entry.id,
+              onPress: () => setPriority(entry.id),
+            }))}
+          />
+        </CollapsibleSection>
         {localError || error ? <Text style={styles.error}>{localError ?? error}</Text> : null}
         <Btn
           label={item ? 'Save item' : 'Add item'}
@@ -1067,6 +1142,32 @@ const styles = StyleSheet.create({
   stack: { gap: 12, paddingBottom: space.lg },
   stackInner: { gap: 8 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  collapse: { gap: 8 },
+  collapseHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    minHeight: 44,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.bgHover,
+  },
+  collapseHeadPressed: { opacity: 0.86 },
+  collapseLabel: {
+    color: colors.textMuted,
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.4,
+    textTransform: 'uppercase',
+  },
+  collapseRight: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1, minWidth: 0 },
+  collapseSummary: { color: colors.text, fontSize: 13, fontWeight: '600', flexShrink: 1 },
+  collapseChev: { color: colors.textMuted, fontSize: 14, fontWeight: '700' },
+  collapseBody: { gap: 8 },
   error: { color: colors.danger, fontSize: 13, lineHeight: 18 },
   note: { color: colors.textMuted, fontSize: 13, lineHeight: 18 },
   heroPrice: { color: colors.text, fontSize: 22, fontWeight: '800' },

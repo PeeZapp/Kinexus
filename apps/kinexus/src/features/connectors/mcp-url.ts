@@ -1,3 +1,6 @@
+/** Default hosted MCP Claude/ChatGPT/etc. can reach when local origin is not public. */
+export const DEFAULT_PUBLIC_AI_CHAT_MCP_URL = 'https://kinexus-green.vercel.app/ai/mcp';
+
 export function resolvePublicWebOrigin(origins: {
   pageOrigin?: string;
   webUrl?: string;
@@ -19,7 +22,7 @@ export function buildAiChatMcpUrl(origins: {
   return `${resolvePublicWebOrigin(origins)}/ai/mcp`;
 }
 
-function isPublicHttps(value: string): boolean {
+export function isPublicHttps(value: string): boolean {
   try {
     const url = new URL(value);
     if (url.protocol !== 'https:') return false;
@@ -28,6 +31,25 @@ function isPublicHttps(value: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** True when Claude / ChatGPT / Perplexity / Grok cloud hosts can call this MCP URL. */
+export function isRemoteReachableAiChatMcpUrl(mcpUrl: string): boolean {
+  try {
+    return isPublicHttps(new URL(mcpUrl).origin);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * MCP URL for remote AI connectors. Localhost / LAN origins fall back to the hosted
+ * production URL — Anthropic and peers cannot reach your machine.
+ */
+export function remoteAiChatMcpUrl(fallbackPublicUrl: string = DEFAULT_PUBLIC_AI_CHAT_MCP_URL): string {
+  const candidate = aiChatMcpUrl();
+  if (isRemoteReachableAiChatMcpUrl(candidate)) return candidate;
+  return fallbackPublicUrl.replace(/\/$/, '');
 }
 
 function pageOrigin(): string {

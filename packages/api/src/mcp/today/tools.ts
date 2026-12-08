@@ -10,6 +10,7 @@ import {
   previewDeleteCalendarEvent,
   previewUpdateCalendarEvent,
 } from './calendar-writes.js';
+import { getNewsCatchupSelection } from '../../overview/news-catchup-store.js';
 import { getTodayOverview } from './overview.js';
 import { getTalkItems, listTalkItems } from './talk-reads.js';
 import {
@@ -460,6 +461,36 @@ export const previewMarkAllAlertsReadTool: McpToolDefinition<
     auditedPreview(caller, 'preview_mark_all_alerts_read', () => previewMarkAllAlertsRead(caller)),
 };
 
+const newsCatchupHeadlineOut = z.object({
+  title: z.string(),
+  url: z.string(),
+  source: z.string(),
+  publishedAt: z.string().nullable().optional(),
+});
+
+const getNewsCatchupInput = z.object({});
+const getNewsCatchupOutput = z.object({
+  headlines: z.array(newsCatchupHeadlineOut),
+  empty: z.boolean(),
+});
+
+export const getNewsCatchupTool: McpToolDefinition<typeof getNewsCatchupInput, typeof getNewsCatchupOutput> = {
+  name: 'get_news_catchup',
+  title: 'Get news catch-up picks',
+  description:
+    'Return the headlines the user just selected in Kinexus Today for a catch-up briefing (short TTL). Empty if they have not started a catch-up. Use this before writing one-paragraph summaries with a link after each.',
+  inputSchema: getNewsCatchupInput,
+  outputSchema: getNewsCatchupOutput,
+  scope: 'today:read',
+  annotations: readAnnotations,
+  handler: async (_args, caller) =>
+    withTodayAudit(caller, { tool: 'get_news_catchup', mode: 'read' }, async () => {
+      await resolveCallerHousehold(caller);
+      const headlines = getNewsCatchupSelection(caller.userId);
+      return { headlines, empty: headlines.length === 0 };
+    }),
+};
+
 export const TODAY_MCP_TOOLS = [
   listTalkItemsTool,
   getTalkItemsTool,
@@ -472,6 +503,7 @@ export const TODAY_MCP_TOOLS = [
   previewDeleteCalendarEventTool,
   getTodayTool,
   getOverviewTool,
+  getNewsCatchupTool,
   listAlertsTool,
   getUnreadAlertsTool,
   previewMarkAlertReadTool,

@@ -79,7 +79,7 @@ function RecipeDetailAccessory() {
     (fromShopping ? '/meals/shopping' : '/meals/recipes') as Href,
     fromShopping ? 'Shopping' : 'Recipes',
   );
-  const { cookMode, toggleCookMode } = useRecipeChrome();
+  const { cookMode, toggleCookMode, actions } = useRecipeChrome();
 
   return (
     <View style={styles.recipeChrome}>
@@ -94,6 +94,41 @@ function RecipeDetailAccessory() {
           {back.label}
         </Text>
       </Pressable>
+      {actions ? (
+        <Pressable
+          onPress={actions.onToggleFavourite}
+          disabled={actions.favouriteDisabled}
+          accessibilityRole="button"
+          accessibilityState={{ selected: actions.favourite, disabled: Boolean(actions.favouriteDisabled) }}
+          accessibilityLabel={actions.favourite ? 'Remove favourite' : 'Add favourite'}
+          hitSlop={6}
+          style={({ pressed }) => [
+            styles.iconBtn,
+            actions.favourite && styles.iconBtnOn,
+            actions.favouriteDisabled && styles.iconBtnDisabled,
+            pressed && !actions.favouriteDisabled && styles.pressed,
+          ]}>
+          <Text style={[styles.iconGlyph, actions.favourite && styles.iconGlyphOn]}>
+            {actions.favourite ? '★' : '☆'}
+          </Text>
+        </Pressable>
+      ) : null}
+      {actions ? (
+        <Pressable
+          onPress={actions.onPrint}
+          disabled={actions.printing}
+          accessibilityRole="button"
+          accessibilityState={{ busy: Boolean(actions.printing), disabled: Boolean(actions.printing) }}
+          accessibilityLabel={actions.printing ? 'Preparing print' : 'Print recipe'}
+          hitSlop={6}
+          style={({ pressed }) => [
+            styles.iconBtn,
+            actions.printing && styles.iconBtnDisabled,
+            pressed && !actions.printing && styles.pressed,
+          ]}>
+          <Text style={styles.iconGlyph}>⎙</Text>
+        </Pressable>
+      ) : null}
       <Pressable
         onPress={toggleCookMode}
         accessibilityRole="button"
@@ -129,6 +164,23 @@ const styles = StyleSheet.create({
   },
   backChevron: { color: colors.accent, fontSize: 14, fontWeight: '800' },
   backLabel: { color: colors.accent, fontSize: 12, fontWeight: '700', flexShrink: 1 },
+  iconBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.bgHover,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconBtnOn: {
+    borderColor: colors.accent,
+    backgroundColor: colors.accentSoft,
+  },
+  iconBtnDisabled: { opacity: 0.45 },
+  iconGlyph: { color: colors.textMuted, fontSize: 16, fontWeight: '700', lineHeight: 18 },
+  iconGlyphOn: { color: colors.accent },
   cookBtn: {
     minHeight: 32,
     paddingHorizontal: 10,

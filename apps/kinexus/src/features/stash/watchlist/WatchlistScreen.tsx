@@ -331,13 +331,32 @@ export function WatchlistScreen() {
 
   const onListKeys = useMemo(() => {
     const keys = new Set<string>();
-    if (!selectedListId) return keys;
+    const listIds = selectedListId
+      ? new Set([selectedListId])
+      : new Set(customLists.map((list) => list.id));
     for (const entry of entries) {
-      if (entry.list.id !== selectedListId) continue;
+      if (!listIds.has(entry.list.id)) continue;
       keys.add(`${entry.title.mediaType}-${entry.title.tmdbId}`);
     }
     return keys;
-  }, [entries, selectedListId]);
+  }, [customLists, entries, selectedListId]);
+  const homeListMatches = useMemo(() => {
+    if (selectedListId) return [];
+    const q = catalogQuery.trim().toLowerCase();
+    if (q.length < 2) return [];
+    const seen = new Set<string>();
+    const matches: WatchlistEntry[] = [];
+    for (const entry of entries) {
+      if (isWatchedList(entry.list)) continue;
+      if (!entry.title.title.toLowerCase().includes(q)) continue;
+      const key = `${entry.list.id}:${entry.title.mediaType}-${entry.title.tmdbId}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      matches.push(entry);
+      if (matches.length >= 12) break;
+    }
+    return matches;
+  }, [catalogQuery, entries, selectedListId]);
   const curatedSavedKeys = useMemo(() => {
     const listIds = new Set(customLists.map((list) => list.id));
     const keys = new Set<string>();
@@ -360,7 +379,7 @@ export function WatchlistScreen() {
 
   useEffect(() => {
     const trimmed = catalogQuery.trim();
-    if (!selectedListId || trimmed.length < 2) {
+    if (trimmed.length < 2) {
       setCatalogHits([]);
       setCatalogSearching(false);
       setCatalogMessage(null);
@@ -434,7 +453,7 @@ export function WatchlistScreen() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [catalogQuery, catalogPersonPick, selectedListId, watchlist.country]);
+  }, [catalogQuery, catalogPersonPick, watchlist.country]);
 
   useEffect(() => {
     const trimmed = watchedQuery.trim();
@@ -649,7 +668,22 @@ export function WatchlistScreen() {
   }
 
   async function pickHit(hit: WatchlistSearchHit) {
-    if (!selectedListId) return;
+    if (!selectedListId) {
+      const existing = entries.find(
+        (entry) =>
+          !isWatchedList(entry.list) &&
+          entry.title.mediaType === hit.mediaType &&
+          entry.title.tmdbId === hit.tmdbId,
+      );
+      if (existing) {
+        setCatalogQuery('');
+        setOpenItemId(existing.item.id);
+        return;
+      }
+      setCatalogQuery('');
+      setCuratedHit(hit);
+      return;
+    }
     const key = `${hit.mediaType}-${hit.tmdbId}`;
     if (selectedList && isWatchedList(selectedList)) {
       if (onListKeys.has(key)) {
@@ -805,6 +839,7 @@ export function WatchlistScreen() {
     onPickHit: (hit: WatchlistSearchHit) => {
       void pickHit(hit);
     },
+    homeListMatches,
     listQuery,
     setListQuery,
     findInList,

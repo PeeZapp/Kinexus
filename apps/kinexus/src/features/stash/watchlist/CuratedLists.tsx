@@ -33,21 +33,25 @@ export function CuratedListSection({
   matches,
   wide,
   onOpen,
+  hideHeading,
 }: {
   query: string;
   setQuery: (value: string) => void;
   matches: readonly CuratedWatchlistMatch[];
   wide?: boolean;
   onOpen: (id: string) => void;
+  hideHeading?: boolean;
 }) {
   return (
     <View style={styles.section}>
-      <View style={styles.heading}>
-        <Text style={styles.kicker}>Curated lists</Text>
-        <Text style={styles.blurb}>
-          Search a few lists of movies and shows, open one, and add a title to a watchlist you keep.
-        </Text>
-      </View>
+      {hideHeading ? null : (
+        <View style={styles.heading}>
+          <Text style={styles.kicker}>Curated lists</Text>
+          <Text style={styles.blurb}>
+            Search a few lists of movies and shows, open one, and add a title to a watchlist you keep.
+          </Text>
+        </View>
+      )}
       <TextInput
         value={query}
         onChangeText={setQuery}

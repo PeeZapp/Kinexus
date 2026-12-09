@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View, type TextStyle } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -28,6 +28,8 @@ import { useHousehold } from '@/src/lib/household';
 import { useBackLink } from '@/src/lib/navigation';
 import { isLinkOnlyRecipe, openRecipeLink, sourceHostLabel } from '@/src/features/meals/recipes/link-recipe';
 
+
+
 const CATALOG_REMOVE_EMAIL = 'pzappft@gmail.com';
 
 export function RecipeDetailScreen() {
@@ -51,7 +53,7 @@ export function RecipeDetailScreen() {
   const { user } = useAuth();
   const { activeHousehold } = useHousehold();
   const foodPrefsQuery = useHouseholdFoodPrefs(activeHousehold?.id);
-  const { cookMode, setCookMode } = useRecipeChrome();
+  const { cookMode, publishChromeActions } = useRecipeChrome();
   const listed = recipeId ? meals.recipes.find((r) => r.id === recipeId) : undefined;
   const detailQuery = useQuery({
     queryKey: ['meals', 'recipe', recipeId, meals.market.country, meals.market.currency],
@@ -108,6 +110,47 @@ export function RecipeDetailScreen() {
     const next = Number(servesParam);
     setViewServings(Number.isFinite(next) && next > 0 ? Math.round(next) : null);
   }, [recipeId, servesParam]);
+
+  const chromeHandlersRef = useRef({
+    recipeId: null as string | null,
+    printable: null as ReturnType<typeof scaleRecipeToServings> | null,
+    toggleFavourite: meals.toggleFavourite,
+  });
+  chromeHandlersRef.current.recipeId = recipe?.id ?? null;
+  chromeHandlersRef.current.printable = recipe ? scaleRecipeToServings(recipe, viewServings) : null;
+  chromeHandlersRef.current.toggleFavourite = meals.toggleFavourite;
+
+  useEffect(() => {
+    if (!recipeId) {
+      publishChromeActions(null);
+      return;
+    }
+    publishChromeActions({
+      favourite: fav,
+      favouriteDisabled: !meals.online,
+      printing,
+      onToggleFavourite: () => {
+        const id = chromeHandlersRef.current.recipeId;
+        if (!id) return;
+        void chromeHandlersRef.current.toggleFavourite(id).catch((err) =>
+          setError(err instanceof Error ? err.message : 'Favourite failed'),
+        );
+      },
+      onPrint: () => {
+        const printable = chromeHandlersRef.current.printable;
+        if (!printable) return;
+        setPrinting((busy) => {
+          if (busy) return busy;
+          void printRecipe(printable)
+            .catch((err) => setError(err instanceof Error ? err.message : 'Print failed'))
+            .finally(() => setPrinting(false));
+          return true;
+        });
+      },
+    });
+  }, [fav, meals.online, printing, publishChromeActions, recipeId]);
+
+  useEffect(() => () => publishChromeActions(null), [publishChromeActions]);
 
   function goToLibrary() {
     router.push('/meals/recipes' as Href);
@@ -295,34 +338,10 @@ export function RecipeDetailScreen() {
         )}
       </Card>
       <View style={styles.row}>
-        {desktop ? (
-          <Btn
-            label={cookMode ? 'Cook mode on' : 'Cook mode'}
-            variant={cookMode ? 'secondary' : 'primary'}
-            onPress={() => setCookMode((on) => !on)}
-          />
-        ) : null}
         <Btn
           label="Edit"
           disabled={!meals.online}
           onPress={() => router.push(recipeEditHref(recipe.id))}
-        />
-        <Btn
-          label={printing ? 'Preparing print…' : 'Print'}
-          variant="secondary"
-          busy={printing}
-          onPress={() => {
-            setPrinting(true);
-            void printRecipe(shown)
-              .catch((err) => setError(err instanceof Error ? err.message : 'Print failed'))
-              .finally(() => setPrinting(false));
-          }}
-        />
-        <Btn
-          label={fav ? 'Favourited' : 'Favourite'}
-          variant={fav ? 'secondary' : 'primary'}
-          disabled={!meals.online}
-          onPress={() => void meals.toggleFavourite(recipe.id).catch((err) => setError(err instanceof Error ? err.message : 'Favourite failed'))}
         />
         {canAddToShopping ? (
           <Btn

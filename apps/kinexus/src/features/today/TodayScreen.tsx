@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import type { Href } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Btn } from '@/src/features/household/ui';
@@ -66,6 +66,7 @@ function TodayBody({ user, initial }: { user: AuthUser; initial: OverviewPrefs }
   const [pickingPlace, setPickingPlace] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [newsSelectDock, setNewsSelectDock] = useState<ReactNode>(null);
   const queue = useRef(Promise.resolve());
   const revision = useRef(0);
 
@@ -93,70 +94,80 @@ function TodayBody({ user, initial }: { user: AuthUser; initial: OverviewPrefs }
   };
 
   return (
-    <ScrollView
-      style={styles.root}
-      keyboardShouldPersistTaps="handled"
-      contentContainerStyle={[styles.content, desktop && styles.contentDesktop]}>
-      {(jointAlerts.data ?? []).map((message, index) => (
-        <Pressable
-          key={`joint-${index}`}
-          accessibilityRole="button"
-          onPress={() => router.push('/train' as Href)}
-          style={styles.trainAlert}>
-          <ErrorBanner message={message} />
-          <Text style={styles.trainAlertAction}>Open Train plan</Text>
-        </Pressable>
-      ))}
-      <DailyHud
-        user={user}
-        desktop={desktop}
-        weather={
-          <WeatherReadout
-            place={prefs.weather}
-            onPress={() => {
-              setPickingPlace(prefs.weather == null);
-              setWeatherOpen(true);
-            }}
-          />
-        }
-      />
-      <WeatherSheet
-        visible={weatherOpen}
-        place={prefs.weather}
-        pickingPlace={pickingPlace}
-        saving={saving}
-        saveError={saveError}
-        onClose={() => {
-          setWeatherOpen(false);
-          setPickingPlace(false);
-        }}
-        onChangePlace={() => setPickingPlace(true)}
-        onBackToForecast={() => setPickingPlace(false)}
-        onPick={(weather) => {
-          commit((current) => ({ ...current, weather }));
-          setPickingPlace(false);
-        }}
-      />
+    <View style={styles.shell}>
+      {newsSelectDock}
+      <ScrollView
+        style={styles.root}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={[styles.content, desktop && styles.contentDesktop]}>
+        {(jointAlerts.data ?? []).map((message, index) => (
+          <Pressable
+            key={`joint-${index}`}
+            accessibilityRole="button"
+            onPress={() => router.push('/train' as Href)}
+            style={styles.trainAlert}>
+            <ErrorBanner message={message} />
+            <Text style={styles.trainAlertAction}>Open Train plan</Text>
+          </Pressable>
+        ))}
+        <DailyHud
+          user={user}
+          desktop={desktop}
+          weather={
+            <WeatherReadout
+              place={prefs.weather}
+              onPress={() => {
+                setPickingPlace(prefs.weather == null);
+                setWeatherOpen(true);
+              }}
+            />
+          }
+        />
+        <WeatherSheet
+          visible={weatherOpen}
+          place={prefs.weather}
+          pickingPlace={pickingPlace}
+          saving={saving}
+          saveError={saveError}
+          onClose={() => {
+            setWeatherOpen(false);
+            setPickingPlace(false);
+          }}
+          onChangePlace={() => setPickingPlace(true)}
+          onBackToForecast={() => setPickingPlace(false)}
+          onPick={(weather) => {
+            commit((current) => ({ ...current, weather }));
+            setPickingPlace(false);
+          }}
+        />
 
-      {desktop ? (
-        <View style={styles.gameRow}>
-          <View style={styles.gameSlot}>
-            <WordleCard />
+        {desktop ? (
+          <View style={styles.gameRow}>
+            <View style={styles.gameSlot}>
+              <WordleCard />
+            </View>
+            <View style={styles.gameSlot}>
+              <SudokuCard />
+            </View>
           </View>
-          <View style={styles.gameSlot}>
-            <SudokuCard />
-          </View>
-        </View>
-      ) : (
-        <WordleCard />
-      )}
-      <MorePuzzles includeSudoku={!desktop} />
-      <NewsCard interests={prefs.newsInterests} topicPriorities={prefs.topicPriorities} />
-    </ScrollView>
+        ) : (
+          <WordleCard />
+        )}
+        <MorePuzzles includeSudoku={!desktop} />
+        <NewsCard
+          interests={prefs.newsInterests}
+          topicPriorities={prefs.topicPriorities}
+          onSelectDock={setNewsSelectDock}
+        />
+      </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  shell: {
+    flex: 1,
+  },
   root: {
     flex: 1,
     backgroundColor: colors.bg,

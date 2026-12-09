@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
   AI_CHAT_PLATFORMS,
   buildAiChatSetupPrompt,
+  CHAT_HANDOFF_URL_MAX,
+  chatOpenUrlForPlatform,
   connectWizardActions,
   COPY_GUIDE_LABEL,
   openTargetForPlatform,
@@ -101,6 +103,33 @@ describe('AI chat platform registry', () => {
     };
     expect(resolveAiChatOpenUrl(withApp, { isWeb: false, canOpenApp: true })).toBe('chatgpt://plugins');
     expect(resolveAiChatOpenUrl(withApp, { isWeb: true })).toBe(withApp.deepLink);
+  });
+
+  it('prompt handoff opens chat home, not connector install', () => {
+    expect(chatOpenUrlForPlatform(AI_CHAT_PLATFORMS.find((p) => p.id === 'claude')!)).toBe('https://claude.ai/new');
+    expect(chatOpenUrlForPlatform(AI_CHAT_PLATFORMS.find((p) => p.id === 'chatgpt')!)).toBe('https://chatgpt.com/');
+    expect(chatOpenUrlForPlatform(AI_CHAT_PLATFORMS.find((p) => p.id === 'perplexity')!)).toBe(
+      'https://www.perplexity.ai/',
+    );
+    expect(chatOpenUrlForPlatform(AI_CHAT_PLATFORMS.find((p) => p.id === 'grok')!)).toBe('https://grok.com/');
+    for (const platform of AI_CHAT_PLATFORMS) {
+      expect(chatOpenUrlForPlatform(platform)).not.toMatch(/connector|plugin|customize/i);
+    }
+  });
+
+  it('prompt handoff embeds q= for Grok, Claude, and peers, with length fallback', () => {
+    const prompt = 'Summarise these headlines';
+    const grok = AI_CHAT_PLATFORMS.find((p) => p.id === 'grok')!;
+    expect(chatOpenUrlForPlatform(grok, prompt)).toBe(`https://grok.com/?q=${encodeURIComponent(prompt)}`);
+    expect(chatOpenUrlForPlatform(AI_CHAT_PLATFORMS.find((p) => p.id === 'chatgpt')!, prompt)).toContain('q=');
+    expect(chatOpenUrlForPlatform(AI_CHAT_PLATFORMS.find((p) => p.id === 'claude')!, prompt)).toBe(
+      `https://claude.ai/new?q=${encodeURIComponent(prompt)}`,
+    );
+    expect(chatOpenUrlForPlatform(AI_CHAT_PLATFORMS.find((p) => p.id === 'perplexity')!, prompt)).toContain(
+      '/search/new?q=',
+    );
+    const huge = 'x'.repeat(CHAT_HANDOFF_URL_MAX);
+    expect(chatOpenUrlForPlatform(grok, huge)).toBe('https://grok.com/');
   });
 });
 

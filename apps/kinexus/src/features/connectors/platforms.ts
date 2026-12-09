@@ -176,6 +176,44 @@ export function openTargetForPlatform(
   return resolveAiChatOpenUrl(platform, opts);
 }
 
+/** Stay under common browser / WebView URL limits; clipboard remains the fallback. */
+export const CHAT_HANDOFF_URL_MAX = 8000;
+
+/**
+ * Chat open URL for prompt handoff (news catch-up, etc.) — not the connector install flow.
+ * When `prompt` is set, appends `q=` for platforms that accept it (Grok/ChatGPT/Claude/Perplexity).
+ * Oversized prompts fall back to the bare chat home so clipboard paste still works.
+ */
+export function chatOpenUrlForPlatform(platform: AiChatPlatform, prompt?: string): string {
+  const bare = (() => {
+    switch (platform.id) {
+      case 'claude':
+        return 'https://claude.ai/new';
+      case 'chatgpt':
+        return 'https://chatgpt.com/';
+      case 'perplexity':
+        return 'https://www.perplexity.ai/';
+      case 'grok':
+        return 'https://grok.com/';
+    }
+  })();
+
+  const text = prompt?.trim();
+  if (!text) return bare;
+
+  const q = encodeURIComponent(text);
+  const withPrompt =
+    platform.id === 'claude'
+      ? `https://claude.ai/new?q=${q}`
+      : platform.id === 'chatgpt'
+        ? `https://chatgpt.com/?q=${q}`
+        : platform.id === 'perplexity'
+          ? `https://www.perplexity.ai/search/new?q=${q}`
+          : `https://grok.com/?q=${q}`;
+
+  return withPrompt.length <= CHAT_HANDOFF_URL_MAX ? withPrompt : bare;
+}
+
 /**
  * Prefer a verified native appDeepLink on phone when the OS can open it;
  * otherwise return the verified web/universal deepLink.

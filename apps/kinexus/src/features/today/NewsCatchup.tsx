@@ -1,5 +1,5 @@
 import * as Clipboard from 'expo-clipboard';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { NewsHeadline, NewsSection, NewsTopicPriorities } from '@kinexus/domain';
 
@@ -8,6 +8,7 @@ import { AppModal } from '@/src/features/shell/AppModal';
 import { colors, radius, space } from '@/src/features/shell/theme';
 import { fetchOverviewNews } from '@/src/features/today/api';
 import {
+  buildGrokBotNewsCatchupPrompt,
   buildNewsCatchupPrompt,
   headlineKey,
   loadNewsCatchupDestinations,
@@ -37,12 +38,38 @@ function headlineWhen(publishedAt: string | null): string | null {
 
 type Phase = 'idle' | 'selecting' | 'destination' | 'generating' | 'report' | 'handoff';
 
+export function NewsSelectDock({
+  count,
+  busy,
+  onContinue,
+}: {
+  count: number;
+  busy: boolean;
+  onContinue: () => void;
+}) {
+  return (
+    <View pointerEvents="box-none" style={styles.selectFloatWrap}>
+      <View style={styles.selectFloat}>
+        <Btn
+          label={busy ? 'Working…' : `Continue (${count})`}
+          disabled={busy || count === 0}
+          compact
+          onPress={onContinue}
+        />
+      </View>
+    </View>
+  );
+}
+
 export function NewsCard({
   interests,
   topicPriorities,
+  onSelectDock,
 }: {
   interests: string[];
   topicPriorities: NewsTopicPriorities;
+  /** Renders outside the page ScrollView so Continue can stick to the top while selecting. */
+  onSelectDock?: (dock: ReactNode | null) => void;
 }) {
   const router = useRouter();
   const { activeHousehold } = useHousehold();
@@ -74,9 +101,13 @@ export function NewsCard({
 
   const selectedHeadlines = useMemo(() => {
     const list: NewsHeadline[] = [];
+    const seen = new Set<string>();
     for (const section of news.data ?? []) {
       for (const headline of section.headlines) {
-        if (selected.has(headlineKey(headline))) list.push(headline);
+        const key = headlineKey(headline);
+        if (!selected.has(key) || seen.has(key)) continue;
+        seen.add(key);
+        list.push(headline);
       }
     }
     return list;
@@ -126,6 +157,25 @@ export function NewsCard({
     setPhase('destination');
   };
 
+  const continueRef = useRef(continueToDestination);
+  continueRef.current = continueToDestination;
+
+  useEffect(() => {
+    if (!onSelectDock) return;
+    if (phase !== 'selecting') {
+      onSelectDock(null);
+      return;
+    }
+    onSelectDock(
+      <NewsSelectDock
+        count={selectedHeadlines.length}
+        busy={busy}
+        onContinue={() => continueRef.current()}
+      />,
+    );
+    return () => onSelectDock(null);
+  }, [onSelectDock, phase, selectedHeadlines.length, busy]);
+
   const runDestination = async (destination: NewsCatchupDestination) => {
     setError(null);
     setBusy(true);
@@ -142,8 +192,14 @@ export function NewsCard({
       await stashNewsCatchup(selectedHeadlines).catch(() => undefined);
       const prompt = buildNewsCatchupPrompt(selectedHeadlines);
       await Clipboard.setStringAsync(prompt);
-      await openNewsCatchupDestination(destination);
-      setHandoffNote(`Prompt copied. Paste it in ${destination.label}.`);
+      const openPrompt =
+        destination.kind === 'grok_bot' ? buildGrokBotNewsCatchupPrompt(selectedHeadlines) : prompt;
+      const { openedWithPrompt } = await openNewsCatchupDestination(destination, openPrompt);
+      setHandoffNote(
+        openedWithPrompt
+          ? `Opened in ${destination.label}. Prompt is also on the clipboard if you need it.`
+          : `Prompt copied. Paste it in ${destination.label}.`,
+      );
       setPhase('handoff');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not start that report.');
@@ -184,9 +240,12 @@ export function NewsCard({
       </View>
 
       {phase === 'selecting' ? (
-        <Text style={styles.cardBody}>
-          Tick the articles to include ({selectedHeadlines.length}/{NEWS_CATCHUP_LIMIT}).
-        </Text>
+        <>
+          <Text style={styles.cardBody}>
+            Tick the articles to include ({selectedHeadlines.length}/{NEWS_CATCHUP_LIMIT}).
+          </Text>
+          {error ? <ErrorText message={error} /> : null}
+        </>
       ) : null}
 
       {interests.length === 0 ? (
@@ -208,17 +267,6 @@ export function NewsCard({
           onToggle={toggleHeadline}
         />
       ))}
-
-      {phase === 'selecting' ? (
-        <View style={styles.footerActions}>
-          {error ? <ErrorText message={error} /> : null}
-          <Btn
-            label={busy ? 'Working…' : `Continue (${selectedHeadlines.length})`}
-            disabled={busy || selectedHeadlines.length === 0}
-            onPress={continueToDestination}
-          />
-        </View>
-      ) : null}
 
       {interests.length > 0 && phase === 'idle' ? (
         <Text style={styles.credit}>Headlines from Google News, across many outlets</Text>
@@ -417,6 +465,30 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
   },
+  selectFloatWrap: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 20,
+    alignItems: 'center',
+    paddingTop: 8,
+    paddingHorizontal: space.md,
+  },
+  selectFloat: {
+    width: '100%',
+    maxWidth: 420,
+    backgroundColor: colors.bgCard,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.lg,
+    padding: space.sm,
+    shadowColor: '#000',
+    shadowOpacity: 0.35,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 8,
+  },
   section: {
     gap: 8,
     paddingTop: 4,
@@ -493,10 +565,6 @@ const styles = StyleSheet.create({
   credit: {
     color: colors.textDim,
     fontSize: 12,
-  },
-  footerActions: {
-    gap: 10,
-    paddingTop: 4,
   },
   sheetBackdrop: {
     flex: 1,

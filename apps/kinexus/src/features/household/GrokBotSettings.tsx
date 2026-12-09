@@ -50,7 +50,7 @@ export function GrokBotSettings({ fill = false }: { fill?: boolean } = {}) {
       const message = grokBotConnectMessage(address);
       setIssued({ address, message });
       await Clipboard.setStringAsync(message);
-      await openGrokBot();
+      await openGrokBot(message);
       const result = await listGroceryConnectors(householdId!);
       setConnectors(result.connectors.filter((row) => !row.revokedAt));
     } catch (err) {
@@ -76,7 +76,7 @@ export function GrokBotSettings({ fill = false }: { fill?: boolean } = {}) {
     try {
       await Clipboard.setStringAsync(GROK_BOT_SUNDAY_OPS_ROUTINE);
       setCopiedRoutine(true);
-      await openGrokBot();
+      await openGrokBot(GROK_BOT_SUNDAY_OPS_ROUTINE);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not copy the routine.');
     }

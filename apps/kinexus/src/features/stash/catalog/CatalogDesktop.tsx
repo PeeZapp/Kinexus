@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { formatMoney, type StashProduct } from '@kinexus/domain';
@@ -5,11 +6,13 @@ import { formatMoney, type StashProduct } from '@kinexus/domain';
 import { Pill } from '@/src/features/household/ui';
 import {
   ListBackLink,
+  MoreActionsSheet,
   PrimaryActions,
   ProductCard,
   SearchField,
   StashChrome,
   WishlistListCard,
+  type MoreAction,
   type WishlistListCardModel,
 } from '@/src/features/stash/StashShared';
 import { PrivateSplit } from '@/src/features/shell/PrivateSection';
@@ -96,6 +99,44 @@ export function PriceCheckBanner({
   );
 }
 
+export function CatalogListActions({
+  addItemLabel,
+  onAddProduct,
+  onAddSublist,
+  onImport,
+  onExport,
+  onOptions,
+  disabled,
+}: {
+  addItemLabel: string;
+  onAddProduct: () => void;
+  onAddSublist?: () => void;
+  onImport?: () => void;
+  onExport?: () => void;
+  onOptions?: () => void;
+  disabled?: boolean;
+}) {
+  const [moreOpen, setMoreOpen] = useState(false);
+  const actions: MoreAction[] = [];
+  if (onAddSublist) actions.push({ label: 'Add sublist', onPress: onAddSublist });
+  if (onImport) actions.push({ label: 'Import', onPress: onImport });
+  if (onExport) actions.push({ label: 'Export', onPress: onExport });
+  if (onOptions) actions.push({ label: 'Options', onPress: onOptions });
+
+  return (
+    <>
+      <PrimaryActions
+        addLabel={addItemLabel}
+        onAdd={onAddProduct}
+        onMore={actions.length > 0 ? () => setMoreOpen(true) : undefined}
+        moreOpen={moreOpen}
+        disabled={disabled}
+      />
+      <MoreActionsSheet visible={moreOpen} onClose={() => setMoreOpen(false)} actions={actions} />
+    </>
+  );
+}
+
 export function CatalogDesktop(props: CatalogLayoutProps) {
   if (!props.selectedListId) {
     return (
@@ -148,13 +189,17 @@ export function CatalogDesktop(props: CatalogLayoutProps) {
         {props.totals.totalCost > 0 ? ` · ${formatMoney(props.totals.totalCost, props.currency)}` : ''}
         {props.hasSale ? ' · Items on sale' : ''}
       </Text>
-      <PrimaryActions
-        addLabel={props.addItemLabel}
-        onAdd={props.onAddProduct}
-        extraLabel={props.onAddSublist ? 'Add sublist' : undefined}
-        onExtra={props.onAddSublist}
+      <CatalogListActions
+        addItemLabel={props.addItemLabel}
+        onAddProduct={props.onAddProduct}
+        onAddSublist={props.onAddSublist}
         onImport={props.onImport}
         onExport={props.onExport}
+        onOptions={
+          props.onRenameList && props.selectedListId
+            ? () => props.onRenameList?.(props.selectedListId!)
+            : undefined
+        }
         disabled={!props.online || props.checkingPrices}
       />
       <View style={styles.detailActions}>
@@ -166,9 +211,6 @@ export function CatalogDesktop(props: CatalogLayoutProps) {
         ) : null}
         {props.onShareList ? (
           <Pill label={props.shareBusy ? 'Sharing…' : 'Share list'} onPress={props.shareBusy ? undefined : props.onShareList} />
-        ) : null}
-        {props.onRenameList ? (
-          <Pill label="Settings" onPress={() => props.onRenameList?.(props.selectedListId!)} />
         ) : null}
       </View>
       {props.shareStatus ? (

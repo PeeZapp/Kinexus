@@ -191,7 +191,6 @@ export async function handleAi(
         userId,
         householdId,
         feature,
-        requireHouseholdKey: true,
       });
       const result = await summarizeNewsArticles(resolved, headlines);
       return {

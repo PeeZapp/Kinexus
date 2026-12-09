@@ -11,7 +11,11 @@ import {
   StashChrome,
   WishlistListCard,
 } from '@/src/features/stash/StashShared';
-import { PriceCheckBanner, type CatalogLayoutProps } from '@/src/features/stash/catalog/CatalogDesktop';
+import {
+  CatalogListActions,
+  PriceCheckBanner,
+  type CatalogLayoutProps,
+} from '@/src/features/stash/catalog/CatalogDesktop';
 import { PrivateSplit } from '@/src/features/shell/PrivateSection';
 import { EmptyState } from '@/src/features/shell/states';
 import { colors, radius, space } from '@/src/features/shell/theme';
@@ -67,13 +71,17 @@ export function CatalogMobile(props: CatalogLayoutProps) {
         {props.totals.totalCost > 0 ? ` · ${formatMoney(props.totals.totalCost, props.currency)}` : ''}
         {props.hasSale ? ' · Items on sale' : ''}
       </Text>
-      <PrimaryActions
-        addLabel={props.addItemLabel}
-        onAdd={props.onAddProduct}
-        extraLabel={props.onAddSublist ? 'Add sublist' : undefined}
-        onExtra={props.onAddSublist}
+      <CatalogListActions
+        addItemLabel={props.addItemLabel}
+        onAddProduct={props.onAddProduct}
+        onAddSublist={props.onAddSublist}
         onImport={props.onImport}
         onExport={props.onExport}
+        onOptions={
+          props.onRenameList && props.selectedListId
+            ? () => props.onRenameList?.(props.selectedListId!)
+            : undefined
+        }
         disabled={!props.online || props.checkingPrices}
       />
       <View style={styles.detailActions}>
@@ -85,9 +93,6 @@ export function CatalogMobile(props: CatalogLayoutProps) {
         ) : null}
         {props.onShareList ? (
           <Pill label={props.shareBusy ? 'Sharing…' : 'Share list'} onPress={props.shareBusy ? undefined : props.onShareList} />
-        ) : null}
-        {props.onRenameList ? (
-          <Pill label="Settings" onPress={() => props.onRenameList?.(props.selectedListId!)} />
         ) : null}
       </View>
       {props.shareStatus ? (

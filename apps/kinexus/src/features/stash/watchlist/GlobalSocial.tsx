@@ -85,11 +85,13 @@ export function GlobalListsSection({
   viewerId,
   wide,
   onOpen,
+  hideHeading,
 }: {
   allowedAudience: WatchlistAudience;
   viewerId: string | null;
   wide?: boolean;
   onOpen: (id: string) => void;
+  hideHeading?: boolean;
 }) {
   const [cards, setCards] = useState<GlobalSharedListCard[]>([]);
   const [filter, setFilter] = useState<ShelfFilter>('all');
@@ -125,12 +127,14 @@ export function GlobalListsSection({
 
   return (
     <View style={styles.section}>
-      <View style={styles.heading}>
-        <Text style={styles.kicker}>Shared with everyone</Text>
-        <Text style={styles.blurb}>
-          Lists other people published for everyone. Age limits still apply. Tap a handle to see more from them.
-        </Text>
-      </View>
+      {hideHeading ? null : (
+        <View style={styles.heading}>
+          <Text style={styles.kicker}>Shared with everyone</Text>
+          <Text style={styles.blurb}>
+            Lists other people published for everyone. Age limits still apply. Tap a handle to see more from them.
+          </Text>
+        </View>
+      )}
       <View style={styles.wrap}>
         <Pill label="All lists" active={filter === 'all'} onPress={() => setFilter('all')} />
         <Pill

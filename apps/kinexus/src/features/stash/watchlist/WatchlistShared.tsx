@@ -279,6 +279,7 @@ export function WatchedHomeSection({
   onOpenList,
   online,
   wide,
+  hideHeading,
 }: {
   cards: readonly WatchlistListCardModel[];
   query: string;
@@ -294,18 +295,21 @@ export function WatchedHomeSection({
   onOpenList: (id: string) => void;
   online: boolean;
   wide?: boolean;
+  hideHeading?: boolean;
 }) {
   const showResults = query.trim().length >= 2;
   return (
     <View style={styles.watched}>
-      <View style={styles.watchedHead}>
-        <Text style={styles.watchedTitle}>Watched</Text>
-        <Text style={styles.watchedHint}>Private stays with you. Family is shared.</Text>
-      </View>
+      {hideHeading ? null : (
+        <View style={styles.watchedHead}>
+          <Text style={styles.watchedTitle}>Watched</Text>
+          <Text style={styles.watchedHint}>Private stays with you. Family is shared.</Text>
+        </View>
+      )}
       <TextInput
         value={query}
         onChangeText={setQuery}
-        placeholder="Search a movie, show, or person you watched"
+        placeholder="Log a movie, show, or person"
         placeholderTextColor={colors.textDim}
         style={styles.search}
         autoCapitalize="none"

@@ -1,5 +1,9 @@
 import { Linking, Platform } from 'react-native';
 
+import { grokBotPromptDeepLink } from '@/src/lib/grok-bot-link';
+
+export { GROK_BOT_PROMPT_MAX, grokBotPromptDeepLink } from '@/src/lib/grok-bot-link';
+
 const GROK_BOT_APP = 'grokbot://';
 const GROK_BOT_INSTALL = 'https://x.ai/bot';
 
@@ -42,28 +46,41 @@ export function grokBotConnectMessage(address: string): string {
   return `Add a custom MCP server called Kinexus at ${address} using streamable HTTP.`;
 }
 
-function openGrokBotWeb(): void {
+function openGrokBotHref(href: string): void {
   if (typeof document === 'undefined') return;
   const link = document.createElement('a');
-  link.href = GROK_BOT_APP;
+  link.href = href;
   link.style.display = 'none';
   document.body.appendChild(link);
   link.click();
   link.remove();
 }
 
-export async function openGrokBot(): Promise<void> {
+/** Opens Grok Bot; when `text` is set, prefills the primary Bot's empty composer. */
+export async function openGrokBot(text?: string): Promise<boolean> {
+  const trimmed = text?.trim();
+  const href = trimmed ? grokBotPromptDeepLink(trimmed) : GROK_BOT_APP;
+
   if (Platform.OS === 'web') {
-    openGrokBotWeb();
-    return;
+    openGrokBotHref(href);
+    return Boolean(trimmed);
   }
   try {
-    if (await Linking.canOpenURL(GROK_BOT_APP)) {
-      await Linking.openURL(GROK_BOT_APP);
-      return;
+    if (await Linking.canOpenURL(href)) {
+      await Linking.openURL(href);
+      return Boolean(trimmed);
     }
   } catch {
     // A store build lists the grokbot scheme so this check can succeed.
   }
+  if (trimmed) {
+    try {
+      await Linking.openURL(href);
+      return true;
+    } catch {
+      // Fall through to install page.
+    }
+  }
   await Linking.openURL(GROK_BOT_INSTALL);
+  return false;
 }

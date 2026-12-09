@@ -1,21 +1,17 @@
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { PrivateSplit } from '@/src/features/shell/PrivateSection';
 import { EmptyState } from '@/src/features/shell/states';
 import { colors, space } from '@/src/features/shell/theme';
 import { ListBackLink, PrimaryActions, StashChrome } from '@/src/features/stash/StashShared';
-import type { WatchlistLayoutProps } from '@/src/features/stash/watchlist/WatchlistDesktop';
+import { WatchlistHome } from '@/src/features/stash/watchlist/WatchlistHome';
+import type { WatchlistLayoutProps } from '@/src/features/stash/watchlist/WatchlistLayout';
 import {
   WatchlistAttribution,
   WatchlistCard,
   WatchlistDetailToolbar,
   WatchlistIdeaActions,
-  WatchlistListCard,
-  WatchlistSectionTitle,
-  WatchedHomeSection,
 } from '@/src/features/stash/watchlist/WatchlistShared';
-import { CuratedListDetail, CuratedListSection } from '@/src/features/stash/watchlist/CuratedLists';
-import { GlobalListsSection } from '@/src/features/stash/watchlist/GlobalSocial';
+import { CuratedListDetail } from '@/src/features/stash/watchlist/CuratedLists';
 
 export function WatchlistMobile(props: WatchlistLayoutProps) {
   if (props.curatedList) {
@@ -34,76 +30,7 @@ export function WatchlistMobile(props: WatchlistLayoutProps) {
   if (!props.selectedListId) {
     return (
       <StashChrome desktop={false}>
-        <PrimaryActions
-          addLabel="New list"
-          onAdd={props.onAddList}
-          extraLabel="Add title"
-          onExtra={props.onAddTitle}
-          onImport={props.previewOnly ? undefined : props.onImport}
-          onExport={props.onExport}
-          exportLabel={props.exportLabel}
-          disabled={!props.online || Boolean(props.previewOnly)}
-        />
-        {props.previewOnly ? <Text style={styles.previewHint}>Preview only</Text> : null}
-        <WatchlistIdeaActions
-          onLookup={props.onLookup}
-          onNext={props.onWhatNext}
-          onSurprise={props.onSurprise}
-          onLike={props.onLikeThis}
-          onServices={props.onServices}
-          servicesLabel={props.servicesLabel}
-          disabled={!props.online}
-        />
-        <WatchedHomeSection
-          cards={props.watchedCards}
-          query={props.watchedQuery}
-          setQuery={props.setWatchedQuery}
-          hits={props.watchedHits}
-          searching={props.watchedSearching}
-          message={props.watchedMessage}
-          people={props.watchedPeople}
-          personId={props.watchedPersonId}
-          personName={props.watchedPersonName}
-          onPersonId={props.onWatchedPersonId}
-          onPick={props.onPickWatched}
-          onOpenList={props.onOpenList}
-          online={props.online}
-        />
-        <WatchlistSectionTitle label="Your lists" />
-        {props.listCards.length === 0 ? (
-          <EmptyState title="No watchlists yet" body={props.emptyLists} />
-        ) : (
-          <PrivateSplit
-            items={props.listCards}
-            render={(cards) => (
-              <View style={styles.listStack}>
-                {cards.map((list) => (
-                  <WatchlistListCard
-                    key={list.id}
-                    list={list}
-                    onPress={() => props.onOpenList(list.id)}
-                    onSettings={
-                      props.onSettings && props.canManageList(list.id)
-                        ? () => props.onSettings?.(list.id)
-                        : undefined
-                    }
-                  />
-                ))}
-              </View>
-            )}
-          />
-        )}
-        <CuratedListSection
-          query={props.curatedQuery}
-          setQuery={props.setCuratedQuery}
-          matches={props.curatedMatches}
-          onOpen={props.onOpenCurated}
-        />
-        <GlobalListsSection
-          allowedAudience={props.allowedAudience}
-          viewerId={props.viewerId}
-          onOpen={props.onOpenGlobalList}
-        />
+        <WatchlistHome props={props} />
       </StashChrome>
     );
   }
@@ -201,7 +128,6 @@ const styles = StyleSheet.create({
   titleRow: { flexDirection: 'row', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' },
   listTitle: { color: colors.text, fontSize: 20, fontWeight: '800', flexShrink: 1 },
   meta: { color: colors.textMuted, fontSize: 13, fontWeight: '600' },
-  listStack: { gap: space.md },
   stack: { gap: 8 },
   previewHint: { color: colors.textMuted, fontSize: 12, fontWeight: '600' },
 });

@@ -1,14 +1,13 @@
-import { Platform, Linking } from 'react-native';
+import { Linking } from 'react-native';
 import type { NewsHeadline } from '@kinexus/domain';
 
 import {
   aiChatPlatformById,
-  openTargetForPlatform,
+  chatOpenUrlForPlatform,
   type AiChatPlatformId,
 } from '@/src/features/connectors/platforms';
 import { listMcpConnections } from '@/src/features/connectors/connections-api';
-import { remoteAiChatMcpUrl } from '@/src/features/connectors/mcp-url';
-import { openGrokBot } from '@/src/lib/grok-connect';
+import { GROK_BOT_PROMPT_MAX, openGrokBot } from '@/src/lib/grok-connect';
 import { listGroceryConnectors } from '@/src/lib/meals-api';
 import { supabase } from '@/src/lib/supabase';
 import type { AiStatus } from '@/src/lib/ai-status';
@@ -44,6 +43,13 @@ export function headlineKey(headline: NewsHeadline): string {
   return headline.url;
 }
 
+/** Household key, or project/platform keys when the household has none (same fallback as recipes). */
+export function inAppNewsReady(status: AiStatus | null): boolean {
+  if (!status || status.blocked) return false;
+  if (status.hasKey && status.keySource === 'household') return true;
+  return status.keySource === 'platform';
+}
+
 export function householdKeyReady(status: AiStatus | null): boolean {
   return Boolean(status?.hasKey && status.keySource === 'household' && !status.blocked);
 }
@@ -54,8 +60,11 @@ export async function loadNewsCatchupDestinations(input: {
 }): Promise<NewsCatchupDestination[]> {
   const destinations: NewsCatchupDestination[] = [];
 
-  if (householdKeyReady(input.aiStatus)) {
-    destinations.push({ kind: 'in_app', label: 'In app (your AI key)' });
+  if (inAppNewsReady(input.aiStatus)) {
+    destinations.push({
+      kind: 'in_app',
+      label: householdKeyReady(input.aiStatus) ? 'In app (your AI key)' : 'In app',
+    });
   }
 
   try {
@@ -104,6 +113,25 @@ export function buildNewsCatchupPrompt(headlines: readonly NewsHeadline[]): stri
     'Articles:',
     list,
   ].join('\n');
+}
+
+/**
+ * Compact single-line-friendly prompt for Grok Bot's 1,000-char deep link.
+ * Full prompt stays on the clipboard for paste if anything was clipped.
+ */
+export function buildGrokBotNewsCatchupPrompt(headlines: readonly NewsHeadline[]): string {
+  const header =
+    'Write a news catch-up briefing. For each article: one summary paragraph ending with its URL. Use web search if needed. Keep this order:';
+  const parts: string[] = [header];
+  let used = header.length;
+  for (let i = 0; i < headlines.length; i++) {
+    const item = headlines[i]!;
+    const chunk = ` ${i + 1}. ${item.title} ${item.url}`;
+    if (used + chunk.length > GROK_BOT_PROMPT_MAX) break;
+    parts.push(chunk);
+    used += chunk.length;
+  }
+  return parts.join('').slice(0, GROK_BOT_PROMPT_MAX);
 }
 
 export async function stashNewsCatchup(headlines: readonly NewsHeadline[]): Promise<void> {
@@ -155,26 +183,19 @@ export async function summarizeNewsInApp(input: {
   return { articles: body.articles, provider: body.provider ?? 'ai' };
 }
 
-export async function openNewsCatchupDestination(destination: NewsCatchupDestination): Promise<void> {
-  if (destination.kind === 'in_app') return;
+export async function openNewsCatchupDestination(
+  destination: NewsCatchupDestination,
+  prompt?: string,
+): Promise<{ openedWithPrompt: boolean }> {
+  if (destination.kind === 'in_app') return { openedWithPrompt: false };
   if (destination.kind === 'grok_bot') {
-    await openGrokBot();
-    return;
+    const openedWithPrompt = await openGrokBot(prompt?.trim() || undefined);
+    return { openedWithPrompt };
   }
   const platform = aiChatPlatformById(destination.platformId);
-  if (!platform) return;
-  const isWeb = Platform.OS === 'web';
-  let canOpenApp = false;
-  if (!isWeb && platform.appDeepLink) {
-    try {
-      canOpenApp = await Linking.canOpenURL(platform.appDeepLink);
-    } catch {
-      canOpenApp = false;
-    }
-  }
-  const url = openTargetForPlatform(platform, remoteAiChatMcpUrl(platform.productionMcpUrl), {
-    isWeb,
-    canOpenApp,
-  });
-  if (url) await Linking.openURL(url);
+  if (!platform) return { openedWithPrompt: false };
+  const url = chatOpenUrlForPlatform(platform, prompt);
+  await Linking.openURL(url);
+  const openedWithPrompt = Boolean(prompt?.trim()) && url.includes('q=');
+  return { openedWithPrompt };
 }

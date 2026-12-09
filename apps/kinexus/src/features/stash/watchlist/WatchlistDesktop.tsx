@@ -1,117 +1,20 @@
 import { type ReactNode } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import type {
-  CuratedWatchlist,
-  CuratedWatchlistMatch,
-  WatchlistAudience,
-  WatchlistEntry,
-  WatchlistItemStatus,
-  WatchlistMediaType,
-  WatchlistProviderOption,
-  WatchlistSearchHit,
-} from '@kinexus/domain';
-
-import type { WatchlistPersonHit, WatchlistSearchHitWithRole } from '@/src/features/stash/watchlist-api';
-
-import { PrivateSplit } from '@/src/features/shell/PrivateSection';
 import { EmptyState } from '@/src/features/shell/states';
 import { colors, space } from '@/src/features/shell/theme';
 import { ListBackLink, PrimaryActions, StashChrome } from '@/src/features/stash/StashShared';
+import { WatchlistHome } from '@/src/features/stash/watchlist/WatchlistHome';
+import type { WatchlistLayoutProps } from '@/src/features/stash/watchlist/WatchlistLayout';
 import {
   WatchlistAttribution,
   WatchlistCard,
-  type WatchlistCardReview,
   WatchlistDetailToolbar,
   WatchlistIdeaActions,
-  WatchlistListCard,
-  type WatchlistListCardModel,
-  WatchlistSectionTitle,
-  WatchedHomeSection,
 } from '@/src/features/stash/watchlist/WatchlistShared';
-import { CuratedListDetail, CuratedListSection } from '@/src/features/stash/watchlist/CuratedLists';
-import { GlobalListsSection } from '@/src/features/stash/watchlist/GlobalSocial';
+import { CuratedListDetail } from '@/src/features/stash/watchlist/CuratedLists';
 
-export type WatchlistLayoutProps = {
-  desktop: boolean;
-  catalogQuery: string;
-  setCatalogQuery: (v: string) => void;
-  catalogHits: readonly WatchlistSearchHitWithRole[];
-  catalogSearching: boolean;
-  catalogMessage: string | null;
-  catalogPeople: readonly WatchlistPersonHit[];
-  catalogPersonId: number | null;
-  catalogPersonName: string | null;
-  onCatalogPersonId: (id: number) => void;
-  addingKey: string | null;
-  onListKeys: ReadonlySet<string>;
-  onPickHit: (hit: WatchlistSearchHit) => void;
-  listQuery: string;
-  setListQuery: (v: string) => void;
-  findInList: boolean;
-  onToggleFindInList: () => void;
-  listCards: WatchlistListCardModel[];
-  watchedCards: WatchlistListCardModel[];
-  watchedQuery: string;
-  setWatchedQuery: (value: string) => void;
-  watchedHits: readonly WatchlistSearchHitWithRole[];
-  watchedSearching: boolean;
-  watchedMessage: string | null;
-  watchedPeople: readonly WatchlistPersonHit[];
-  watchedPersonId: number | null;
-  watchedPersonName: string | null;
-  onWatchedPersonId: (id: number) => void;
-  onPickWatched: (hit: WatchlistSearchHit) => void;
-  scoreFor: (titleId: string) => string | null;
-  searchPlaceholder: string;
-  showStatus: boolean;
-  catalogAddLabel: string;
-  catalogOnListLabel: string;
-  selectedListId: string | null;
-  selectedListName: string;
-  onBack: () => void;
-  onOpenList: (id: string) => void;
-  onSettings?: (id: string) => void;
-  canManageList: (id: string) => boolean;
-  entries: WatchlistEntry[];
-  status: WatchlistItemStatus | null;
-  setStatus: (status: WatchlistItemStatus | null) => void;
-  mediaType: WatchlistMediaType | null;
-  setMediaType: (type: WatchlistMediaType | null) => void;
-  providerId: number | null;
-  setProviderId: (id: number | null) => void;
-  providerOptions: WatchlistProviderOption[];
-  emptyLists: string;
-  emptyItems: string;
-  onAddList: () => void;
-  onAddTitle: () => void;
-  onImport?: () => void;
-  onExport?: () => void;
-  exportLabel?: string;
-  onLookup: () => void;
-  onWhatNext: () => void;
-  onSurprise: () => void;
-  onLikeThis: () => void;
-  onServices: () => void;
-  servicesLabel: string;
-  curatedQuery: string;
-  setCuratedQuery: (value: string) => void;
-  curatedMatches: readonly CuratedWatchlistMatch[];
-  curatedList: CuratedWatchlist | null;
-  onOpenCurated: (id: string) => void;
-  onCloseCurated: () => void;
-  onOpenCuratedTitle: (hit: WatchlistSearchHit) => void;
-  curatedSavedKeys: ReadonlySet<string>;
-  allowedAudience: WatchlistAudience;
-  viewerId: string | null;
-  onOpenGlobalList: (id: string) => void;
-  reviewsFor: (titleId: string) => readonly WatchlistCardReview[];
-  onOpen: (entry: WatchlistEntry) => void;
-  country: string;
-  online: boolean;
-  /** DEV Trakt preview: disable add/import writes. */
-  previewOnly?: boolean;
-};
+export type { WatchlistLayoutProps };
 
 function DetailShell({ desktop, children }: { desktop: boolean; children: ReactNode }) {
   return (
@@ -140,80 +43,7 @@ export function WatchlistDesktop(props: WatchlistLayoutProps) {
   if (!props.selectedListId) {
     return (
       <StashChrome desktop>
-        <PrimaryActions
-          addLabel="New list"
-          onAdd={props.onAddList}
-          extraLabel="Add title"
-          onExtra={props.onAddTitle}
-          onImport={props.previewOnly ? undefined : props.onImport}
-          onExport={props.onExport}
-          exportLabel={props.exportLabel}
-          disabled={!props.online || Boolean(props.previewOnly)}
-        />
-        {props.previewOnly ? <Text style={styles.previewHint}>Preview only</Text> : null}
-        <WatchlistIdeaActions
-          onLookup={props.onLookup}
-          onNext={props.onWhatNext}
-          onSurprise={props.onSurprise}
-          onLike={props.onLikeThis}
-          onServices={props.onServices}
-          servicesLabel={props.servicesLabel}
-          disabled={!props.online}
-        />
-        <WatchedHomeSection
-          cards={props.watchedCards}
-          query={props.watchedQuery}
-          setQuery={props.setWatchedQuery}
-          hits={props.watchedHits}
-          searching={props.watchedSearching}
-          message={props.watchedMessage}
-          people={props.watchedPeople}
-          personId={props.watchedPersonId}
-          personName={props.watchedPersonName}
-          onPersonId={props.onWatchedPersonId}
-          onPick={props.onPickWatched}
-          onOpenList={props.onOpenList}
-          online={props.online}
-          wide
-        />
-        <WatchlistSectionTitle label="Your lists" />
-        {props.listCards.length === 0 ? (
-          <EmptyState title="No watchlists yet" body={props.emptyLists} />
-        ) : (
-          <PrivateSplit
-            items={props.listCards}
-            render={(cards) => (
-              <View style={styles.listGrid}>
-                {cards.map((list) => (
-                  <WatchlistListCard
-                    key={list.id}
-                    list={list}
-                    wide
-                    onPress={() => props.onOpenList(list.id)}
-                    onSettings={
-                      props.onSettings && props.canManageList(list.id)
-                        ? () => props.onSettings?.(list.id)
-                        : undefined
-                    }
-                  />
-                ))}
-              </View>
-            )}
-          />
-        )}
-        <CuratedListSection
-          query={props.curatedQuery}
-          setQuery={props.setCuratedQuery}
-          matches={props.curatedMatches}
-          wide
-          onOpen={props.onOpenCurated}
-        />
-        <GlobalListsSection
-          allowedAudience={props.allowedAudience}
-          viewerId={props.viewerId}
-          wide
-          onOpen={props.onOpenGlobalList}
-        />
+        <WatchlistHome props={props} wide />
       </StashChrome>
     );
   }
@@ -313,7 +143,6 @@ const styles = StyleSheet.create({
   titleRow: { flexDirection: 'row', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' },
   listTitle: { color: colors.text, fontSize: 22, fontWeight: '800', flexShrink: 1 },
   meta: { color: colors.textMuted, fontSize: 13, fontWeight: '600' },
-  listGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   previewHint: { color: colors.textMuted, fontSize: 12, fontWeight: '600' },
 });

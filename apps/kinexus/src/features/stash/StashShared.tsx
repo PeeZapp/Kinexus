@@ -13,6 +13,7 @@ import {
 } from '@kinexus/domain';
 
 import { BackLink, Btn, Field, Pill } from '@/src/features/household/ui';
+import { Sheet } from '@/src/features/meals/meals-kit';
 import { colors, radius, space } from '@/src/features/shell/theme';
 import { useRegisterListsBack } from '@/src/features/stash/ListsBackContext';
 
@@ -274,6 +275,8 @@ export function PrimaryActions(props: {
   onImport?: () => void;
   onExport?: () => void;
   exportLabel?: string;
+  onMore?: () => void;
+  moreOpen?: boolean;
   disabled?: boolean;
 }) {
   return (
@@ -311,7 +314,55 @@ export function PrimaryActions(props: {
           style={styles.actionBtn}
         />
       ) : null}
+      {props.onMore ? (
+        <Btn
+          label={props.moreOpen ? 'More ▴' : 'More ▾'}
+          variant="secondary"
+          onPress={props.onMore}
+          disabled={props.disabled}
+          compact
+          style={styles.actionBtn}
+        />
+      ) : null}
     </ActionRow>
+  );
+}
+
+export type MoreAction = {
+  label: string;
+  onPress: () => void;
+  danger?: boolean;
+};
+
+export function MoreActionsSheet({
+  visible,
+  onClose,
+  actions,
+  title = 'More',
+}: {
+  visible: boolean;
+  onClose: () => void;
+  actions: MoreAction[];
+  title?: string;
+}) {
+  if (actions.length === 0) return null;
+  return (
+    <Sheet visible={visible} title={title} onClose={onClose}>
+      <View style={styles.moreList}>
+        {actions.map((action) => (
+          <Pressable
+            key={action.label}
+            accessibilityRole="button"
+            onPress={() => {
+              onClose();
+              action.onPress();
+            }}
+            style={({ pressed }) => [styles.moreRow, pressed && styles.moreRowPressed]}>
+            <Text style={[styles.moreRowLabel, action.danger && styles.moreRowDanger]}>{action.label}</Text>
+          </Pressable>
+        ))}
+      </View>
+    </Sheet>
   );
 }
 
@@ -433,4 +484,13 @@ const styles = StyleSheet.create({
   listCount: { color: colors.textDim, fontSize: 12, fontWeight: '700' },
   actions: { flexDirection: 'row', flexWrap: 'nowrap', alignItems: 'stretch', gap: 6, width: '100%' },
   actionBtn: { flexGrow: 1, flexShrink: 1, flexBasis: 0, maxWidth: 160 },
+  moreList: { gap: 0 },
+  moreRow: {
+    paddingVertical: 14,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
+  moreRowPressed: { opacity: 0.7 },
+  moreRowLabel: { color: colors.text, fontSize: 16, fontWeight: '700' },
+  moreRowDanger: { color: colors.danger },
 });

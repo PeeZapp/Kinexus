@@ -228,29 +228,32 @@ export function BankFeedSheet({
 
               {feedAccounts.length > 0 ? (
                 <View style={styles.accounts}>
-                  {feedAccounts.map((account) => (
-                    <Pressable
-                      key={account.id}
-                      style={[styles.account, account.enabled && styles.accountOn]}
-                      disabled={!canManage || busy}
-                      onPress={() => void onToggleAccount(account)}>
-                      <Text style={[styles.accountName, !account.enabled && styles.accountOff]}>
-                        {account.enabled ? '✓ ' : ''}
-                        {account.displayName}
-                        {account.maskedNumber ? ` ${account.maskedNumber}` : ''}
-                      </Text>
-                      {account.providerName ? <Text style={styles.meta}>{account.providerName}</Text> : null}
-                      {forAssets && account.enabled ? (
-                        <Text style={styles.meta}>
-                          {account.balance != null
-                            ? `On Assets · ${account.balance.toLocaleString('en-AU', { style: 'currency', currency: 'AUD' })}`
-                            : account.financeAccountId
-                              ? 'On Assets · waiting for balance'
-                              : 'Will show on Assets'}
+                  {feedAccounts.map((account) => {
+                    const on = forAssets ? account.assetsEnabled : account.enabled;
+                    return (
+                      <Pressable
+                        key={account.id}
+                        style={[styles.account, on && styles.accountOn]}
+                        disabled={!canManage || busy}
+                        onPress={() => void onToggleAccount(account)}>
+                        <Text style={[styles.accountName, !on && styles.accountOff]}>
+                          {on ? '✓ ' : ''}
+                          {account.displayName}
+                          {account.maskedNumber ? ` ${account.maskedNumber}` : ''}
                         </Text>
-                      ) : null}
-                    </Pressable>
-                  ))}
+                        {account.providerName ? <Text style={styles.meta}>{account.providerName}</Text> : null}
+                        {forAssets && on ? (
+                          <Text style={styles.meta}>
+                            {account.balance != null
+                              ? `On Assets · ${account.balance.toLocaleString('en-AU', { style: 'currency', currency: 'AUD' })}`
+                              : account.financeAccountId
+                                ? 'On Assets · waiting for balance'
+                                : 'Will show on Assets'}
+                          </Text>
+                        ) : null}
+                      </Pressable>
+                    );
+                  })}
                   {canManage ? (
                     <Text style={styles.meta}>
                       {forAssets
@@ -271,7 +274,12 @@ export function BankFeedSheet({
                   <Btn label="Change shared accounts" variant="secondary" onPress={() => void onConnect()} busy={busy} />
                 ) : null}
                 {mine || canManage ? (
-                  <Btn label="Disconnect" variant="secondary" onPress={() => void onDisconnect(feed)} busy={busy} />
+                  <Btn
+                    label={forAssets ? 'Stop tracking' : 'Disconnect'}
+                    variant="secondary"
+                    onPress={() => void onDisconnect(feed)}
+                    busy={busy}
+                  />
                 ) : null}
               </View>
             </View>

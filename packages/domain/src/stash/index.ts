@@ -17,7 +17,9 @@ export type {
   StashDetailStatus,
   StashPriceSource,
   StashProduct,
+  WatchedContext,
   WatchedScope,
+  WatchedVisibility,
   WatchlistEntry,
   WatchlistItem,
   WatchlistItemStatus,
@@ -117,6 +119,8 @@ export {
 
 export {
   WATCHLIST_ITEM_STATUSES,
+  WATCHED_CONTEXTS,
+  WATCHED_VISIBILITIES,
   WATCHLIST_LIST_KINDS,
   WATCHLIST_MEDIA_TYPES,
   WATCHLIST_OFFER_TYPES,
@@ -126,12 +130,16 @@ export {
   canViewWatchlist,
   filterWatchlistEntries,
   groupWatchlistProviders,
+  isWatchedContext,
   isWatchedList,
+  isWatchedVisibility,
   isWatchlistItemStatus,
   isWatchlistListKind,
   isWatchlistMediaType,
   isWatchlistOfferType,
   isWatchlistVisibility,
+  normalizeWatchedPlacement,
+  watchedPlacementFromItem,
   itemStatusLabel,
   mediaTypeLabel,
   offerTypeLabel,
@@ -199,7 +207,13 @@ export type {
   WatchlistTasteSeed,
 } from './recommend';
 
-export { CURATED_WATCHLISTS, curatedWatchlistById, curatedWatchlistsForAudience, searchCuratedWatchlists } from './curated';
+export {
+  CURATED_WATCHLISTS,
+  curatedWatchlistById,
+  curatedWatchlistMediaType,
+  curatedWatchlistsForAudience,
+  searchCuratedWatchlists,
+} from './curated';
 export type { CuratedWatchlist, CuratedWatchlistMatch, CuratedWatchlistTitle } from './curated';
 
 export {

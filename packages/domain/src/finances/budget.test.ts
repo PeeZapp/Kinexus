@@ -7,6 +7,9 @@ import {
   lineProgress,
   lineRemaining,
   spendStatus,
+  budgetPaceHealth,
+  monthBudgetPaceHealth,
+  monthPaceFraction,
   monthStartIso,
   movedBudgetLinePositions,
   nextLinePosition,
@@ -86,6 +89,77 @@ describe('finance budget', () => {
     expect(lineProgress({ planned: 1000, spent: 400 })).toBeCloseTo(0.4);
     expect(spendStatus(1000, 400)).toEqual({ budget: 1000, spent: 400, over: false, overBy: 0, left: 600 });
     expect(spendStatus(800, 1200)).toEqual({ budget: 800, spent: 1200, over: true, overBy: 400, left: 0 });
+  });
+
+  it('pace health compares spend to day of month for everyday categories', () => {
+    const asOf = new Date(2026, 8, 20); // 20/30 ≈ 66.7% through September
+    const opts = { monthStart: '2026-09-01', asOf };
+    expect(monthPaceFraction('2026-09-01', asOf)).toBeCloseTo(20 / 30);
+    expect(
+      budgetPaceHealth({ kind: 'expense', planned: 1000, spent: 500 }, opts),
+    ).toEqual({ level: 'green', label: 'On pace' });
+    expect(
+      budgetPaceHealth({ kind: 'expense', planned: 1000, spent: 750 }, opts),
+    ).toEqual({ level: 'amber', label: 'Ahead of pace' });
+    expect(
+      budgetPaceHealth({ kind: 'expense', planned: 1000, spent: 1100 }, opts),
+    ).toEqual({ level: 'red', label: 'Over budget' });
+    expect(
+      budgetPaceHealth({ kind: 'expense', planned: 0, spent: 0 }, opts),
+    ).toBeNull();
+    expect(
+      budgetPaceHealth({ kind: 'income', planned: 1000, spent: 1000 }, opts),
+    ).toBeNull();
+  });
+
+  it('bill health ignores calendar and stays settled when paid early', () => {
+    const opts = { monthStart: '2026-09-01', asOf: new Date(2026, 8, 3) };
+    expect(
+      budgetPaceHealth({ kind: 'expense', planned: 400, spent: 400, isBill: true }, opts),
+    ).toEqual({ level: 'green', label: 'Settled' });
+    expect(
+      budgetPaceHealth({ kind: 'expense', planned: 400, spent: 0, isBill: true }, opts),
+    ).toEqual({ level: 'green', label: 'On budget' });
+    expect(
+      budgetPaceHealth({ kind: 'expense', planned: 400, spent: 450, isBill: true }, opts),
+    ).toEqual({ level: 'red', label: 'Over budget' });
+  });
+
+  it('month pace rollup ignores settled bills and flags overs', () => {
+    const asOf = new Date(2026, 8, 20);
+    const opts = { monthStart: '2026-09-01', asOf };
+    const food = line({ id: 'food', kind: 'expense', name: 'Food', planned: 1000, spent: 500 });
+    const rates = line({
+      id: 'rates',
+      kind: 'expense',
+      name: 'Rates',
+      planned: 800,
+      spent: 800,
+      isBill: true,
+    });
+    expect(monthBudgetPaceHealth([food, rates], opts)).toEqual({ level: 'green', label: 'On pace' });
+    expect(
+      monthBudgetPaceHealth(
+        [line({ id: 'food', kind: 'expense', name: 'Food', planned: 1000, spent: 750 }), rates],
+        opts,
+      ),
+    ).toEqual({ level: 'amber', label: 'Ahead of pace' });
+    expect(
+      monthBudgetPaceHealth(
+        [
+          food,
+          line({
+            id: 'power',
+            kind: 'expense',
+            name: 'Power',
+            planned: 200,
+            spent: 250,
+            isBill: true,
+          }),
+        ],
+        opts,
+      ),
+    ).toEqual({ level: 'red', label: 'Over budget' });
   });
 
   it('places new lines after the current kind', () => {

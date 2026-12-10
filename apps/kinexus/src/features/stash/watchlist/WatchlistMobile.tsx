@@ -9,7 +9,6 @@ import {
   WatchlistAttribution,
   WatchlistCard,
   WatchlistDetailToolbar,
-  WatchlistIdeaActions,
 } from '@/src/features/stash/watchlist/WatchlistShared';
 import { CuratedListDetail } from '@/src/features/stash/watchlist/CuratedLists';
 
@@ -40,15 +39,6 @@ export function WatchlistMobile(props: WatchlistLayoutProps) {
   return (
     <ScrollView style={styles.shell} contentContainerStyle={styles.shellContent}>
       <ListBackLink label="Watchlists" onPress={props.onBack} />
-      <WatchlistIdeaActions
-        onLookup={props.onLookup}
-        onNext={props.onWhatNext}
-        onSurprise={props.onSurprise}
-        onLike={props.onLikeThis}
-        onServices={props.onServices}
-        servicesLabel={props.servicesLabel}
-        disabled={!props.online}
-      />
       <View style={styles.titleRow}>
         <Text style={styles.listTitle} numberOfLines={1}>
           {props.selectedListName}
@@ -57,14 +47,15 @@ export function WatchlistMobile(props: WatchlistLayoutProps) {
           {props.entries.length} · {props.country}
         </Text>
       </View>
-      <PrimaryActions
-        addLabel="Add title"
-        onAdd={props.onAddTitle}
-        onImport={props.previewOnly ? undefined : props.onImport}
-        onExport={props.onExport}
-        exportLabel={props.exportLabel}
-        disabled={!props.online || Boolean(props.previewOnly)}
-      />
+      {props.onImport || props.onExport ? (
+        <PrimaryActions
+          addLabel="Add title"
+          onImport={props.previewOnly ? undefined : props.onImport}
+          onExport={props.onExport}
+          exportLabel={props.exportLabel}
+          disabled={!props.online || Boolean(props.previewOnly)}
+        />
+      ) : null}
       {props.previewOnly ? <Text style={styles.previewHint}>Preview only</Text> : null}
 
       <WatchlistDetailToolbar
@@ -84,10 +75,6 @@ export function WatchlistMobile(props: WatchlistLayoutProps) {
         showStatus={props.showStatus}
         addLabel={props.catalogAddLabel}
         onListLabel={props.catalogOnListLabel}
-        listQuery={props.listQuery}
-        setListQuery={props.setListQuery}
-        findInList={props.findInList}
-        onToggleFindInList={props.onToggleFindInList}
         status={props.status}
         setStatus={props.setStatus}
         mediaType={props.mediaType}
@@ -101,8 +88,10 @@ export function WatchlistMobile(props: WatchlistLayoutProps) {
 
       {props.entries.length === 0 ? (
         <EmptyState
-          title={props.listQuery.trim() ? 'No matches' : 'Nothing here yet'}
-          body={props.listQuery.trim() ? 'Nothing in this list matches that search.' : props.emptyItems}
+          title={props.catalogQuery.trim() ? 'No matches' : 'Nothing here yet'}
+          body={
+            props.catalogQuery.trim() ? 'Nothing in this list matches that search.' : props.emptyItems
+          }
         />
       ) : (
         <View style={styles.stack}>

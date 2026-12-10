@@ -89,6 +89,7 @@ export function IdeasSheet({
   defaultListId,
   onAdd,
   onClose,
+  onOpenServices,
   busy,
   error,
 }: {
@@ -106,6 +107,7 @@ export function IdeasSheet({
   defaultListId: string | null;
   onAdd: (hit: WatchlistSearchHit, listId: string) => Promise<void>;
   onClose: () => void;
+  onOpenServices?: () => void;
   busy?: boolean;
   error?: string | null;
 }) {
@@ -221,7 +223,7 @@ export function IdeasSheet({
     if (needsServices) {
       setResults([]);
       setLoading(false);
-      setLocalError('Choose the streaming services you have, or set recommendations to show all.');
+      setLocalError('Set streaming services in Settings → Preferences, or choose Show all.');
       return;
     }
     let cancelled = false;
@@ -232,7 +234,7 @@ export function IdeasSheet({
         if (!cancelled) {
           setResults(rows);
           if (rows.length === 0 && serviceIds.length > 0) {
-            setLocalError('Nothing on your services matched. Add another service, or set recommendations to show all.');
+            setLocalError('Nothing on your services matched. Update services in Settings, or choose Show all.');
           }
         }
       })
@@ -255,7 +257,7 @@ export function IdeasSheet({
       setResults([]);
       setBand(null);
       setLoading(false);
-      setLocalError('Choose the streaming services you have, or set recommendations to show all.');
+      setLocalError('Set streaming services in Settings → Preferences, or choose Show all.');
       return;
     }
     const seedMap = new Map<string, WatchlistRecommendSeed>();
@@ -290,7 +292,7 @@ export function IdeasSheet({
         setResults(payload.results);
         setBand(payload.band);
         if (payload.results.length === 0 && serviceIds.length > 0) {
-          setLocalError('Nothing on your services matched. Add another service, or set recommendations to show all.');
+          setLocalError('Nothing on your services matched. Update services in Settings, or choose Show all.');
         }
       })
       .catch((err: unknown) => {
@@ -331,7 +333,7 @@ export function IdeasSheet({
 
   async function recommendFromPicks() {
     if (needsServices) {
-      setLocalError('Choose the streaming services you have, or set recommendations to show all.');
+      setLocalError('Set streaming services in Settings → Preferences, or choose Show all.');
       return;
     }
     if (picked.length < 3) {
@@ -355,7 +357,7 @@ export function IdeasSheet({
       setBand(payload.band);
       setPhase('results');
       if (payload.results.length === 0 && serviceIds.length > 0) {
-        setLocalError('Nothing on your services matched. Add another service, or set recommendations to show all.');
+        setLocalError('Nothing on your services matched. Update services in Settings, or choose Show all.');
       }
     } catch (err) {
       setLocalError(err instanceof Error ? err.message : 'Could not build recommendations');
@@ -441,6 +443,12 @@ export function IdeasSheet({
         ) : undefined
       }>
       <View style={styles.stack}>
+        {providerIds.length === 0 && onOpenServices ? (
+          <Pressable onPress={onOpenServices} style={styles.servicesNudge} accessibilityRole="button">
+            <Text style={styles.servicesNudgeText}>Streaming services not set</Text>
+            <Text style={styles.servicesNudgeAction}>Set</Text>
+          </Pressable>
+        ) : null}
         {mode === 'next' ? (
           <>
             {people.length > 0 ? (
@@ -616,6 +624,19 @@ function SuggestionRow({
 
 const styles = StyleSheet.create({
   stack: { gap: 12, paddingBottom: space.lg },
+  servicesNudge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.bgElevated,
+  },
+  servicesNudgeText: { flex: 1, color: colors.text, fontSize: 13, fontWeight: '600' },
+  servicesNudgeAction: { color: colors.accent, fontSize: 13, fontWeight: '800' },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   peopleRow: { flexDirection: 'row', flexWrap: 'nowrap', gap: 10, alignItems: 'center' },
   personChip: { alignItems: 'center' },

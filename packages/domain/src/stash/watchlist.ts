@@ -3,7 +3,9 @@ import type { HouseholdRole } from '../household/types';
 import type { WatchlistAudience } from './ratings';
 import { isWatchlistAudience, maxAudience } from './ratings';
 import type {
+  WatchedContext,
   WatchedScope,
+  WatchedVisibility,
   WatchlistEntry,
   WatchlistItem,
   WatchlistItemStatus,
@@ -20,6 +22,8 @@ import type {
 
 export const WATCHLIST_VISIBILITIES = ['household', 'private', 'people', 'global'] as const;
 export const WATCHLIST_LIST_KINDS = ['custom', 'watched_family', 'watched_private'] as const;
+export const WATCHED_CONTEXTS = ['alone', 'family'] as const;
+export const WATCHED_VISIBILITIES = ['only_me', 'family', 'public'] as const;
 export const WATCHLIST_MEDIA_TYPES = ['movie', 'tv'] as const;
 export const WATCHLIST_ITEM_STATUSES = ['want', 'watching', 'watched'] as const;
 export const WATCHLIST_OFFER_TYPES = ['flatrate', 'ads', 'free', 'rent', 'buy'] as const;
@@ -105,6 +109,41 @@ export function watchedScope(list: Pick<WatchlistList, 'kind'>): WatchedScope | 
   if (list.kind === 'watched_family') return 'family';
   if (list.kind === 'watched_private') return 'private';
   return null;
+}
+
+export function isWatchedContext(value: string): value is WatchedContext {
+  return (WATCHED_CONTEXTS as readonly string[]).includes(value);
+}
+
+export function isWatchedVisibility(value: string): value is WatchedVisibility {
+  return (WATCHED_VISIBILITIES as readonly string[]).includes(value);
+}
+
+/** Normalize watched placement. With-family cannot be only-me. Family diary is co-watch only. */
+export function normalizeWatchedPlacement(input: {
+  context: WatchedContext;
+  visibility: WatchedVisibility;
+}): { context: WatchedContext; visibility: WatchedVisibility; onFamilyList: boolean } {
+  const context = input.context;
+  const visibility = context === 'family' && input.visibility === 'only_me' ? 'family' : input.visibility;
+  return {
+    context,
+    visibility,
+    // Alone + family/profile stays on personal history; family list is watched-with-family only.
+    onFamilyList: context === 'family',
+  };
+}
+
+/** Infer sheet state from a personal history row (+ optional public flag). */
+export function watchedPlacementFromItem(input: {
+  withFamily: boolean;
+  watchedVisibility: WatchedVisibility | null;
+  published?: boolean;
+}): { context: WatchedContext; visibility: WatchedVisibility } {
+  const context: WatchedContext = input.withFamily ? 'family' : 'alone';
+  let visibility: WatchedVisibility = input.watchedVisibility ?? (input.withFamily ? 'family' : 'only_me');
+  if (input.published) visibility = 'public';
+  return normalizeWatchedPlacement({ context, visibility });
 }
 
 /** Family score is the average of the scores people actually left, from 1 to 10. */

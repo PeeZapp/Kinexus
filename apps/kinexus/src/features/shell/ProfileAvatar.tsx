@@ -44,12 +44,15 @@ export function ProfileAvatar({
     let cancelled = false;
     setFacebookFailed(false);
     setFacebookUri(null);
+    // Prefer a public Graph URL for any facebook id (works on other people's profiles).
+    // Fall back to the signed-in user's picture endpoint when needed.
+    const publicUri = `https://graph.facebook.com/${encodeURIComponent(display.facebookId)}/picture?type=large`;
     void fetchFacebookAvatarPictureUrl()
       .then((url) => {
-        if (!cancelled) setFacebookUri(url);
+        if (!cancelled) setFacebookUri(url || publicUri);
       })
       .catch(() => {
-        if (!cancelled) setFacebookFailed(true);
+        if (!cancelled) setFacebookUri(publicUri);
       });
     return () => {
       cancelled = true;

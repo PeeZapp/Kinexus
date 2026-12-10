@@ -127,28 +127,17 @@ async function listRatingsSummary(listIds: string[], viewerId: string | null) {
   return map;
 }
 
-export async function fetchGlobalSharedCards(input: {
-  viewerId: string | null;
-  createdBy?: string | null;
-}): Promise<GlobalSharedListCard[]> {
-  if (!supabase) return [];
-  let query = supabase
-    .from('watchlist_lists')
-    .select('*')
-    .eq('visibility', 'global')
-    .order('updated_at', { ascending: false })
-    .limit(80);
-  if (input.createdBy) query = query.eq('created_by', input.createdBy);
-  const { data, error } = await query;
-  throwIfError(error);
-  const rows = data ?? [];
-  if (rows.length === 0) return [];
+async function mapGlobalListCards(
+  rows: Parameters<typeof watchlistListFromRow>[0][],
+  viewerId: string | null,
+): Promise<GlobalSharedListCard[]> {
+  if (!supabase || rows.length === 0) return [];
   const listIds = rows.map((row) => row.id);
   const userIds = [...new Set(rows.map((row) => row.created_by).filter((id): id is string => Boolean(id)))];
   const [{ data: items }, authors, ratings] = await Promise.all([
     supabase.from('watchlist_items').select('list_id').in('list_id', listIds),
     fetchPublicProfilesByIds(userIds),
-    listRatingsSummary(listIds, input.viewerId),
+    listRatingsSummary(listIds, viewerId),
   ]);
   const countByList = new Map<string, number>();
   for (const item of items ?? []) {
@@ -175,6 +164,225 @@ export async function fetchGlobalSharedCards(input: {
       myScore: rating?.mine ?? null,
     };
   });
+}
+
+export async function fetchGlobalSharedCards(input: {
+  viewerId: string | null;
+  createdBy?: string | null;
+}): Promise<GlobalSharedListCard[]> {
+  if (!supabase) return [];
+  let query = supabase
+    .from('watchlist_lists')
+    .select('*')
+    .eq('visibility', 'global')
+    .order('updated_at', { ascending: false })
+    .limit(80);
+  if (input.createdBy) query = query.eq('created_by', input.createdBy);
+  const { data, error } = await query;
+  throwIfError(error);
+  return mapGlobalListCards(data ?? [], input.viewerId);
+}
+
+export type SocialTitleCard = {
+  tmdbId: number;
+  mediaType: WatchlistMediaType;
+  title: string;
+  year: number | null;
+  posterPath: string | null;
+  averageScore: number;
+  reviewCount: number;
+};
+
+const SOCIAL_MOVIE_MIN_REVIEWS = 10;
+
+export async function fetchTopRatedSocialTitles(limit = 40): Promise<SocialTitleCard[]> {
+  if (!supabase) return [];
+  const { data, error } = await supabase
+    .from('watchlist_global_reviews')
+    .select('tmdb_id, media_type, score, title, year, poster_path')
+    .order('updated_at', { ascending: false })
+    .limit(2500);
+  throwIfError(error);
+
+  type Acc = {
+    tmdbId: number;
+    mediaType: WatchlistMediaType;
+    title: string;
+    year: number | null;
+    posterPath: string | null;
+    sum: number;
+    count: number;
+  };
+  const map = new Map<string, Acc>();
+  for (const row of data ?? []) {
+    const mediaType = row.media_type as WatchlistMediaType;
+    const key = `${mediaType}-${row.tmdb_id}`;
+    const current = map.get(key);
+    if (!current) {
+      map.set(key, {
+        tmdbId: row.tmdb_id,
+        mediaType,
+        title: row.title?.trim() || (mediaType === 'tv' ? 'Series' : 'Movie'),
+        year: row.year,
+        posterPath: row.poster_path,
+        sum: row.score,
+        count: 1,
+      });
+      continue;
+    }
+    current.sum += row.score;
+    current.count += 1;
+    if (!current.title && row.title?.trim()) current.title = row.title.trim();
+    if (current.year == null && row.year != null) current.year = row.year;
+    if (!current.posterPath && row.poster_path) current.posterPath = row.poster_path;
+  }
+
+  return [...map.values()]
+    .filter((row) => row.count >= SOCIAL_MOVIE_MIN_REVIEWS)
+    .map((row) => ({
+      tmdbId: row.tmdbId,
+      mediaType: row.mediaType,
+      title: row.title,
+      year: row.year,
+      posterPath: row.posterPath,
+      averageScore: Math.round((row.sum / row.count) * 10) / 10,
+      reviewCount: row.count,
+    }))
+    .sort((a, b) => b.averageScore - a.averageScore || b.reviewCount - a.reviewCount)
+    .slice(0, limit);
+}
+
+export type SocialCreatorCard = {
+  user: PublicSocialUser;
+  sharedListCount: number;
+  publicWatchedCount: number;
+  score: number;
+};
+
+export async function fetchTopSocialCreators(limit = 40): Promise<SocialCreatorCard[]> {
+  if (!supabase) return [];
+  const [{ data: lists, error: listsError }, { data: watched, error: watchedError }] = await Promise.all([
+    supabase.from('watchlist_lists').select('created_by').eq('visibility', 'global').not('created_by', 'is', null).limit(2000),
+    supabase.from('watchlist_public_watched').select('user_id').limit(4000),
+  ]);
+  throwIfError(listsError);
+  throwIfError(watchedError);
+
+  const listCounts = new Map<string, number>();
+  for (const row of lists ?? []) {
+    if (!row.created_by) continue;
+    listCounts.set(row.created_by, (listCounts.get(row.created_by) ?? 0) + 1);
+  }
+  const watchedCounts = new Map<string, number>();
+  for (const row of watched ?? []) {
+    watchedCounts.set(row.user_id, (watchedCounts.get(row.user_id) ?? 0) + 1);
+  }
+
+  const userIds = [...new Set([...listCounts.keys(), ...watchedCounts.keys()])];
+  if (userIds.length === 0) return [];
+  const authors = await fetchPublicProfilesByIds(userIds);
+
+  return userIds
+    .map((id) => {
+      const sharedListCount = listCounts.get(id) ?? 0;
+      const publicWatchedCount = watchedCounts.get(id) ?? 0;
+      return {
+        user: authors.get(id) ?? fallbackPublicUser(id),
+        sharedListCount,
+        publicWatchedCount,
+        score: sharedListCount * 3 + publicWatchedCount,
+      };
+    })
+    .filter((row) => row.score > 0)
+    .sort((a, b) => b.score - a.score || b.sharedListCount - a.sharedListCount)
+    .slice(0, limit);
+}
+
+export type GlobalListMatchCard = GlobalSharedListCard & { matchCount: number };
+
+export async function fetchGlobalListsContainingTitles(input: {
+  titles: readonly { tmdbId: number; mediaType: WatchlistMediaType }[];
+  viewerId: string | null;
+  allowedAudience: WatchlistAudience;
+}): Promise<GlobalListMatchCard[]> {
+  if (!supabase || input.titles.length === 0) return [];
+  const tmdbIds = [...new Set(input.titles.map((title) => title.tmdbId))];
+  const wanted = new Set(input.titles.map((title) => `${title.mediaType}-${title.tmdbId}`));
+
+  const { data: titleRows, error: titleError } = await supabase
+    .from('watchlist_titles')
+    .select('id, tmdb_id, media_type')
+    .in('tmdb_id', tmdbIds)
+    .limit(2000);
+  throwIfError(titleError);
+
+  const titleIdToKey = new Map<string, string>();
+  for (const row of titleRows ?? []) {
+    const key = `${row.media_type}-${row.tmdb_id}`;
+    if (!wanted.has(key)) continue;
+    titleIdToKey.set(row.id, key);
+  }
+  if (titleIdToKey.size === 0) return [];
+
+  const { data: items, error: itemsError } = await supabase
+    .from('watchlist_items')
+    .select('list_id, title_id')
+    .in('title_id', [...titleIdToKey.keys()])
+    .limit(4000);
+  throwIfError(itemsError);
+
+  const matchKeysByList = new Map<string, Set<string>>();
+  for (const item of items ?? []) {
+    const key = titleIdToKey.get(item.title_id);
+    if (!key) continue;
+    const set = matchKeysByList.get(item.list_id) ?? new Set<string>();
+    set.add(key);
+    matchKeysByList.set(item.list_id, set);
+  }
+  const listIds = [...matchKeysByList.keys()];
+  if (listIds.length === 0) return [];
+
+  const { data: lists, error: listsError } = await supabase
+    .from('watchlist_lists')
+    .select('*')
+    .eq('visibility', 'global')
+    .in('id', listIds);
+  throwIfError(listsError);
+
+  const cards = await mapGlobalListCards(lists ?? [], input.viewerId);
+  return cards
+    .filter((card) => canViewAudience(input.allowedAudience, card.audience as WatchlistAudience))
+    .map((card) => ({
+      ...card,
+      matchCount: matchKeysByList.get(card.id)?.size ?? 0,
+    }))
+    .filter((card) => card.matchCount > 0)
+    .sort(
+      (a, b) =>
+        b.matchCount - a.matchCount ||
+        (b.averageScore ?? -1) - (a.averageScore ?? -1) ||
+        b.itemCount - a.itemCount,
+    );
+}
+
+export async function searchGlobalListsByName(input: {
+  query: string;
+  viewerId: string | null;
+  allowedAudience: WatchlistAudience;
+  limit?: number;
+}): Promise<GlobalSharedListCard[]> {
+  const q = input.query.trim();
+  if (!supabase || q.length < 2) return [];
+  const { data, error } = await supabase
+    .from('watchlist_lists')
+    .select('*')
+    .eq('visibility', 'global')
+    .ilike('name', `%${q}%`)
+    .order('updated_at', { ascending: false })
+    .limit(input.limit ?? 20);
+  throwIfError(error);
+  const cards = await mapGlobalListCards(data ?? [], input.viewerId);
+  return cards.filter((card) => canViewAudience(input.allowedAudience, card.audience as WatchlistAudience));
 }
 
 export async function rateGlobalList(input: { listId: string; userId: string; score: number }): Promise<void> {

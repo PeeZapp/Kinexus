@@ -85,3 +85,16 @@ export async function saveWatchlistStreamingPrefs(user: AuthUser, prefs: Watchli
   );
   if (error) throw explain(error);
 }
+
+function nudgeDismissKey(userId: string) {
+  return `kinexus.watchlistStreamingNudgeDismissed.${userId}`;
+}
+
+export async function loadStreamingServicesNudgeDismissed(userId: string): Promise<boolean> {
+  const raw = await AsyncStorage.getItem(nudgeDismissKey(userId));
+  return raw === '1';
+}
+
+export async function dismissStreamingServicesNudge(userId: string): Promise<void> {
+  await AsyncStorage.setItem(nudgeDismissKey(userId), '1');
+}

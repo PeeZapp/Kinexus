@@ -2119,6 +2119,8 @@ export type Database = {
           status: 'want' | 'watching' | 'watched';
           notes: string | null;
           added_at: string;
+          with_family: boolean;
+          watched_visibility: 'only_me' | 'family' | 'public' | null;
         };
         Insert: {
           id?: string;
@@ -2129,10 +2131,14 @@ export type Database = {
           status?: 'want' | 'watching' | 'watched';
           notes?: string | null;
           added_at?: string;
+          with_family?: boolean;
+          watched_visibility?: 'only_me' | 'family' | 'public' | null;
         };
         Update: {
           status?: 'want' | 'watching' | 'watched';
           notes?: string | null;
+          with_family?: boolean;
+          watched_visibility?: 'only_me' | 'family' | 'public' | null;
         };
         Relationships: [];
       };
@@ -2930,6 +2936,7 @@ export type Database = {
           masked_number: string | null;
           product_category: string | null;
           enabled: boolean;
+          assets_enabled: boolean;
           finance_account_id: string | null;
           balance: number | null;
           balance_updated_at: string | null;
@@ -2946,12 +2953,14 @@ export type Database = {
           masked_number?: string | null;
           product_category?: string | null;
           enabled?: boolean;
+          assets_enabled?: boolean;
           finance_account_id?: string | null;
           balance?: number | null;
           balance_updated_at?: string | null;
         };
         Update: {
           enabled?: boolean;
+          assets_enabled?: boolean;
           display_name?: string;
           provider_name?: string | null;
           masked_number?: string | null;

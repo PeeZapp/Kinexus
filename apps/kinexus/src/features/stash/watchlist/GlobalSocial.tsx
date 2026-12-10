@@ -1,17 +1,22 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useRouter, type Href } from 'expo-router';
+import type { CreatorSearchHit } from '@kinexus/domain';
 
 import {
-  WATCHLIST_GLOBAL_LIST_HIGH_SCORE,
   audienceLabel,
   canViewAudience,
+  mediaTypeLabel,
   tmdbImageUrl,
   type WatchlistAudience,
   type WatchlistMediaType,
+  type WatchlistSearchHit,
   type WatchlistTitle,
 } from '@kinexus/domain';
 
+import { searchCreators, creatorProfileHref } from '@/src/features/creators/creators-api';
 import { Btn, Pill } from '@/src/features/household/ui';
+import { ProfileAvatar } from '@/src/features/shell/ProfileAvatar';
 import { PublicName } from '@/src/features/shell/PublicName';
 import { EmptyState } from '@/src/features/shell/states';
 import { colors, radius, space } from '@/src/features/shell/theme';
@@ -19,27 +24,63 @@ import { Sheet } from '@/src/features/meals/meals-kit';
 import {
   deleteGlobalReview,
   fetchGlobalListBundle,
+  fetchGlobalListsContainingTitles,
   fetchGlobalReviewsForTitle,
   fetchGlobalSharedCards,
+  fetchTopRatedSocialTitles,
+  fetchTopSocialCreators,
   rateGlobalList,
+  searchGlobalListsByName,
   voteGlobalReview,
+  type GlobalListMatchCard,
   type GlobalSharedListCard,
   type PublicSocialUser,
+  type SocialCreatorCard,
+  type SocialTitleCard,
   type WatchlistSocialReview,
 } from '@/src/features/stash/watchlist-social';
+import {
+  loadWatchlistPersonMovies,
+  searchWatchlistCatalog,
+  searchWatchlistPeople,
+  type WatchlistPersonCredit,
+  type WatchlistPersonHit,
+} from '@/src/features/stash/watchlist-api';
 import { watchlistTitleFromRow } from '@/src/features/stash/watchlist-mappers';
+
 const SCORES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
 
-type ShelfFilter = 'all' | 'high';
+type SocialTab = 'lists' | 'movies' | 'creators';
+
+type SocialDrill =
+  | {
+      kind: 'person';
+      person: WatchlistPersonHit;
+      credits: WatchlistPersonCredit[];
+      picked: WatchlistPersonCredit[];
+    }
+  | { kind: 'matches'; label: string; lists: GlobalListMatchCard[] };
+
+const SOCIAL_TABS: { id: SocialTab; label: string }[] = [
+  { id: 'lists', label: 'Lists' },
+  { id: 'movies', label: 'Movies' },
+  { id: 'creators', label: 'Creators' },
+];
+
+function titleKey(hit: { mediaType: string; tmdbId: number }) {
+  return `${hit.mediaType}-${hit.tmdbId}`;
+}
 
 function SharedListCard({
   card,
   wide,
   onPress,
+  matchCount,
 }: {
   card: GlobalSharedListCard;
   wide?: boolean;
   onPress: () => void;
+  matchCount?: number;
 }) {
   const posters = card.samplePosterPaths.slice(0, 4);
   while (posters.length < 4) posters.push('');
@@ -62,6 +103,7 @@ function SharedListCard({
         <Text style={styles.cardMeta} numberOfLines={2}>
           {card.itemCount} titles
           {card.averageScore != null ? ` · ${card.averageScore}/10` : ''}
+          {matchCount != null ? ` · ${matchCount} match${matchCount === 1 ? '' : 'es'}` : ''}
           {` · ${audienceLabel(card.audience as WatchlistAudience)}`}
           {card.blurb ? ` · ${card.blurb}` : ''}
         </Text>
@@ -80,91 +122,472 @@ function SharedListCard({
   );
 }
 
+function TitleHitRow({
+  title,
+  year,
+  mediaType,
+  posterPath,
+  trailing,
+  action,
+  onPress,
+}: {
+  title: string;
+  year: number | null;
+  mediaType: WatchlistMediaType;
+  posterPath: string | null;
+  trailing?: string | null;
+  action?: string;
+  onPress: () => void;
+}) {
+  const poster = tmdbImageUrl(posterPath, 'w92');
+  return (
+    <Pressable onPress={onPress} style={styles.row}>
+      {poster ? <Image source={{ uri: poster }} style={styles.poster} /> : <View style={styles.poster} />}
+      <View style={styles.rowCopy}>
+        <Text style={styles.hitName} numberOfLines={1}>
+          {title}
+        </Text>
+        <Text style={styles.cardMeta} numberOfLines={1}>
+          {year ? `${year} · ` : ''}
+          {mediaTypeLabel(mediaType)}
+          {trailing ? ` · ${trailing}` : ''}
+        </Text>
+      </View>
+      {action ? <Text style={styles.includes}>{action}</Text> : null}
+    </Pressable>
+  );
+}
+
 export function GlobalListsSection({
   allowedAudience,
   viewerId,
+  country,
   wide,
   onOpen,
   hideHeading,
 }: {
   allowedAudience: WatchlistAudience;
   viewerId: string | null;
+  country: string;
   wide?: boolean;
   onOpen: (id: string) => void;
   hideHeading?: boolean;
 }) {
+  const router = useRouter();
+  const [tab, setTab] = useState<SocialTab>('lists');
+  const [query, setQuery] = useState('');
   const [cards, setCards] = useState<GlobalSharedListCard[]>([]);
-  const [filter, setFilter] = useState<ShelfFilter>('all');
+  const [movies, setMovies] = useState<SocialTitleCard[]>([]);
+  const [creators, setCreators] = useState<SocialCreatorCard[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [profileHits, setProfileHits] = useState<CreatorSearchHit[]>([]);
+  const [listNameHits, setListNameHits] = useState<GlobalSharedListCard[]>([]);
+  const [titleHits, setTitleHits] = useState<WatchlistSearchHit[]>([]);
+  const [peopleHits, setPeopleHits] = useState<WatchlistPersonHit[]>([]);
+  const [drill, setDrill] = useState<SocialDrill | null>(null);
+  const [drillBusy, setDrillBusy] = useState(false);
 
-  const reload = useCallback(async () => {
-    const rows = await fetchGlobalSharedCards({ viewerId });
-    setCards(rows.filter((card) => canViewAudience(allowedAudience, card.audience as WatchlistAudience)));
+  const reloadShelf = useCallback(async () => {
+    const [listRows, titleRows, creatorRows] = await Promise.all([
+      fetchGlobalSharedCards({ viewerId }),
+      fetchTopRatedSocialTitles(),
+      fetchTopSocialCreators(),
+    ]);
+    setCards(
+      listRows
+        .filter((card) => canViewAudience(allowedAudience, card.audience as WatchlistAudience))
+        .sort((a, b) => (b.averageScore ?? -1) - (a.averageScore ?? -1) || b.ratingCount - a.ratingCount),
+    );
+    setMovies(titleRows);
+    setCreators(creatorRows);
   }, [allowedAudience, viewerId]);
 
   useEffect(() => {
     let cancelled = false;
-    void reload()
+    void reloadShelf()
       .then(() => {
         if (!cancelled) setError(null);
       })
       .catch((err: unknown) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : 'Could not load shared lists');
+        if (!cancelled) setError(err instanceof Error ? err.message : 'Could not load social');
       });
     return () => {
       cancelled = true;
     };
-  }, [reload]);
+  }, [reloadShelf]);
 
-  const visible = useMemo(() => {
-    if (filter === 'high') {
-      return cards.filter(
-        (card) => card.averageScore != null && card.averageScore >= WATCHLIST_GLOBAL_LIST_HIGH_SCORE,
-      );
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (trimmed.length < 2 || drill) {
+      setProfileHits([]);
+      setListNameHits([]);
+      setTitleHits([]);
+      setPeopleHits([]);
+      setSearching(false);
+      return;
     }
-    return cards;
-  }, [cards, filter]);
+    let cancelled = false;
+    setSearching(true);
+    const timer = setTimeout(() => {
+      void Promise.all([
+        searchCreators(trimmed, 8).catch(() => [] as CreatorSearchHit[]),
+        searchGlobalListsByName({ query: trimmed, viewerId, allowedAudience }).catch(
+          () => [] as GlobalSharedListCard[],
+        ),
+        searchWatchlistCatalog(trimmed, country).catch(() => [] as WatchlistSearchHit[]),
+        searchWatchlistPeople(trimmed).catch(() => [] as WatchlistPersonHit[]),
+      ])
+        .then(([profiles, lists, titles, people]) => {
+          if (cancelled) return;
+          setProfileHits(profiles);
+          setListNameHits(lists);
+          setTitleHits(titles.slice(0, 12));
+          setPeopleHits(people.slice(0, 8));
+          setSearching(false);
+        })
+        .catch((err: unknown) => {
+          if (cancelled) return;
+          setSearching(false);
+          setError(err instanceof Error ? err.message : 'Search failed');
+        });
+    }, 280);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [allowedAudience, country, drill, query, viewerId]);
+
+  const showPicker = query.trim().length >= 2 && !drill;
+
+  async function openTitleLists(hit: WatchlistSearchHit) {
+    setDrillBusy(true);
+    setError(null);
+    try {
+      const lists = await fetchGlobalListsContainingTitles({
+        titles: [{ tmdbId: hit.tmdbId, mediaType: hit.mediaType }],
+        viewerId,
+        allowedAudience,
+      });
+      setDrill({ kind: 'matches', label: hit.title, lists });
+      setQuery('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not find lists for that title');
+    } finally {
+      setDrillBusy(false);
+    }
+  }
+
+  async function openPersonCredits(person: WatchlistPersonHit) {
+    setDrillBusy(true);
+    setError(null);
+    try {
+      const payload = await loadWatchlistPersonMovies(person.id);
+      setDrill({
+        kind: 'person',
+        person: { ...person, name: payload.name || person.name, profilePath: payload.profilePath ?? person.profilePath },
+        credits: payload.results,
+        picked: [],
+      });
+      setQuery('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not load that person’s titles');
+    } finally {
+      setDrillBusy(false);
+    }
+  }
+
+  async function findListsFromPicks(picked: WatchlistPersonCredit[], label: string) {
+    if (picked.length === 0) return;
+    setDrillBusy(true);
+    setError(null);
+    try {
+      const lists = await fetchGlobalListsContainingTitles({
+        titles: picked.map((hit) => ({ tmdbId: hit.tmdbId, mediaType: hit.mediaType })),
+        viewerId,
+        allowedAudience,
+      });
+      setDrill({ kind: 'matches', label, lists });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not find matching lists');
+    } finally {
+      setDrillBusy(false);
+    }
+  }
+
+  const pickerEmpty =
+    !searching &&
+    profileHits.length === 0 &&
+    listNameHits.length === 0 &&
+    titleHits.length === 0 &&
+    peopleHits.length === 0;
 
   return (
     <View style={styles.section}>
       {hideHeading ? null : (
         <View style={styles.heading}>
-          <Text style={styles.kicker}>Shared with everyone</Text>
-          <Text style={styles.blurb}>
-            Lists other people published for everyone. Age limits still apply. Tap a handle to see more from them.
-          </Text>
+          <Text style={styles.kicker}>Social</Text>
         </View>
       )}
-      <View style={styles.wrap}>
-        <Pill label="All lists" active={filter === 'all'} onPress={() => setFilter('all')} />
-        <Pill
-          label={`Highly rated (${WATCHLIST_GLOBAL_LIST_HIGH_SCORE}+)`}
-          active={filter === 'high'}
-          onPress={() => setFilter('high')}
-        />
-      </View>
+
+      <TextInput
+        value={query}
+        onChangeText={(value) => {
+          setQuery(value);
+          if (drill) setDrill(null);
+        }}
+        placeholder="People, lists, movies, directors, actors"
+        placeholderTextColor={colors.textDim}
+        style={styles.search}
+        autoCapitalize="none"
+        autoCorrect={false}
+        clearButtonMode="while-editing"
+      />
+
+      {!showPicker && !drill ? (
+        <View style={styles.tabs}>
+          {SOCIAL_TABS.map((item) => {
+            const on = tab === item.id;
+            return (
+              <Pressable
+                key={item.id}
+                onPress={() => setTab(item.id)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: on }}
+                style={[styles.tab, on && styles.tabOn]}>
+                <Text style={[styles.tabLabel, on && styles.tabLabelOn]}>{item.label}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
+
       {error ? <Text style={styles.error}>{error}</Text> : null}
-      {visible.length === 0 ? (
-        <EmptyState
-          title={filter === 'high' ? 'No highly rated lists yet' : 'No shared lists yet'}
-          body={
-            filter === 'high'
-              ? 'Rate a few shared lists, or switch back to all lists.'
-              : 'Share one of your lists with Everyone — add a title, blurb, and sample posters first.'
-          }
-        />
-      ) : (
-        <View style={[styles.cards, wide && styles.cardsWide]}>
-          {visible.map((card) => (
-            <SharedListCard
-              key={card.id}
-              card={card}
-              wide={wide}
-              onPress={() => onOpen(card.id)}
-            />
-          ))}
+
+      {drill?.kind === 'person' ? (
+        <View style={styles.drill}>
+          <Pressable onPress={() => setDrill(null)} accessibilityRole="button">
+            <Text style={styles.includes}>← Search</Text>
+          </Pressable>
+          <Text style={styles.cardTitle}>{drill.person.name}</Text>
+          <Text style={styles.cardMeta}>Pick titles, then find lists with the most matches</Text>
+          <View style={styles.stackGap}>
+            {drill.credits.map((credit) => {
+              const key = titleKey(credit);
+              const on = drill.picked.some((row) => titleKey(row) === key);
+              return (
+                <TitleHitRow
+                  key={key}
+                  title={credit.title}
+                  year={credit.year}
+                  mediaType={credit.mediaType}
+                  posterPath={credit.posterPath}
+                  trailing={credit.role}
+                  action={on ? 'Selected' : 'Select'}
+                  onPress={() => {
+                    setDrill({
+                      ...drill,
+                      picked: on
+                        ? drill.picked.filter((row) => titleKey(row) !== key)
+                        : [...drill.picked, credit],
+                    });
+                  }}
+                />
+              );
+            })}
+          </View>
+          <Btn
+            label={drillBusy ? 'Finding…' : `Find lists (${drill.picked.length})`}
+            busy={drillBusy}
+            disabled={drill.picked.length === 0 || drillBusy}
+            onPress={() => void findListsFromPicks(drill.picked, drill.person.name)}
+          />
         </View>
-      )}
+      ) : null}
+
+      {drill?.kind === 'matches' ? (
+        <View style={styles.drill}>
+          <Pressable onPress={() => setDrill(null)} accessibilityRole="button">
+            <Text style={styles.includes}>← Search</Text>
+          </Pressable>
+          <Text style={styles.cardTitle}>Lists for {drill.label}</Text>
+          {drill.lists.length === 0 ? (
+            <EmptyState title="No lists yet" body="Nothing public contains those titles." />
+          ) : (
+            <View style={[styles.cards, wide && styles.cardsWide]}>
+              {drill.lists.map((card) => (
+                <SharedListCard
+                  key={card.id}
+                  card={card}
+                  wide={wide}
+                  matchCount={card.matchCount}
+                  onPress={() => onOpen(card.id)}
+                />
+              ))}
+            </View>
+          )}
+        </View>
+      ) : null}
+
+      {showPicker ? (
+        <View style={styles.picker}>
+          {searching ? <Text style={styles.cardMeta}>Searching…</Text> : null}
+          {pickerEmpty ? <EmptyState title="No matches" body="Try another name, handle, or title." /> : null}
+
+          {profileHits.length > 0 ? (
+            <View style={styles.resultGroup}>
+              <Text style={styles.label}>People</Text>
+              {profileHits.map((hit) => (
+                <Pressable
+                  key={hit.permanentId}
+                  onPress={() => router.push(creatorProfileHref(hit.handle) as Href)}
+                  style={styles.profileRow}>
+                  <ProfileAvatar avatarUrl={hit.avatarPreset} size={36} />
+                  <Text style={styles.hitName} numberOfLines={1}>
+                    @{hit.handle}
+                  </Text>
+                  {hit.isVerified ? <Text style={styles.includes}>✓</Text> : null}
+                  <Text style={styles.includes}>Open</Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
+
+          {listNameHits.length > 0 ? (
+            <View style={styles.resultGroup}>
+              <Text style={styles.label}>Lists</Text>
+              {listNameHits.map((card) => (
+                <Pressable key={card.id} onPress={() => onOpen(card.id)} style={styles.row}>
+                  <View style={styles.rowCopy}>
+                    <Text style={styles.hitName} numberOfLines={1}>
+                      {card.name}
+                    </Text>
+                    <Text style={styles.cardMeta} numberOfLines={1}>
+                      {card.itemCount} titles · by {card.alias}
+                    </Text>
+                  </View>
+                  <Text style={styles.includes}>Open</Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
+
+          {titleHits.length > 0 ? (
+            <View style={styles.resultGroup}>
+              <Text style={styles.label}>Titles</Text>
+              {titleHits.map((hit) => (
+                <TitleHitRow
+                  key={titleKey(hit)}
+                  title={hit.title}
+                  year={hit.year}
+                  mediaType={hit.mediaType}
+                  posterPath={hit.posterPath}
+                  trailing={hit.director ? `Dir. ${hit.director}` : null}
+                  action={drillBusy ? '…' : 'Lists'}
+                  onPress={() => void openTitleLists(hit)}
+                />
+              ))}
+            </View>
+          ) : null}
+
+          {peopleHits.length > 0 ? (
+            <View style={styles.resultGroup}>
+              <Text style={styles.label}>Directors & actors</Text>
+              {peopleHits.map((person) => {
+                const photo = tmdbImageUrl(person.profilePath, 'w92');
+                return (
+                  <Pressable
+                    key={person.id}
+                    onPress={() => void openPersonCredits(person)}
+                    style={styles.row}
+                    disabled={drillBusy}>
+                    {photo ? (
+                      <Image source={{ uri: photo }} style={styles.personPoster} />
+                    ) : (
+                      <View style={styles.personPoster} />
+                    )}
+                    <View style={styles.rowCopy}>
+                      <Text style={styles.hitName} numberOfLines={1}>
+                        {person.name}
+                      </Text>
+                    </View>
+                    <Text style={styles.includes}>{drillBusy ? '…' : 'Titles'}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+
+      {!showPicker && !drill && tab === 'lists' ? (
+        cards.length === 0 ? (
+          <EmptyState title="No shared lists yet" body="" />
+        ) : (
+          <View style={[styles.cards, wide && styles.cardsWide]}>
+            {cards.map((card) => (
+              <SharedListCard key={card.id} card={card} wide={wide} onPress={() => onOpen(card.id)} />
+            ))}
+          </View>
+        )
+      ) : null}
+
+      {!showPicker && !drill && tab === 'movies' ? (
+        movies.length === 0 ? (
+          <EmptyState title="No rated titles yet" body="Needs at least 10 public reviews." />
+        ) : (
+          <View style={styles.stackGap}>
+            {movies.map((movie) => (
+              <TitleHitRow
+                key={titleKey(movie)}
+                title={movie.title}
+                year={movie.year}
+                mediaType={movie.mediaType}
+                posterPath={movie.posterPath}
+                trailing={`${movie.averageScore}/10 · ${movie.reviewCount} reviews`}
+                action="Lists"
+                onPress={() =>
+                  void openTitleLists({
+                    tmdbId: movie.tmdbId,
+                    mediaType: movie.mediaType,
+                    title: movie.title,
+                    year: movie.year,
+                    overview: null,
+                    posterPath: movie.posterPath,
+                    backdropPath: null,
+                    imdbId: null,
+                  })
+                }
+              />
+            ))}
+          </View>
+        )
+      ) : null}
+
+      {!showPicker && !drill && tab === 'creators' ? (
+        creators.length === 0 ? (
+          <EmptyState title="No creators yet" body="" />
+        ) : (
+          <View style={styles.stackGap}>
+            {creators.map((row) => (
+              <Pressable
+                key={row.user.id}
+                onPress={() => router.push(creatorProfileHref(row.user.username?.trim() || row.user.globalHandle) as Href)}
+                style={styles.profileRow}>
+                <ProfileAvatar avatarUrl={row.user.avatarUrl} size={40} />
+                <View style={styles.rowCopy}>
+                  <PublicName user={row.user} primaryStyle={styles.hitName} secondaryStyle={styles.cardMeta} />
+                  <Text style={styles.cardMeta}>
+                    {row.sharedListCount} list{row.sharedListCount === 1 ? '' : 's'}
+                    {` · ${row.publicWatchedCount} watched`}
+                  </Text>
+                </View>
+                <Text style={styles.includes}>Open</Text>
+              </Pressable>
+            ))}
+          </View>
+        )
+      ) : null}
     </View>
   );
 }
@@ -457,6 +880,49 @@ const styles = StyleSheet.create({
   heading: { gap: 4 },
   kicker: { color: colors.text, fontSize: 18, fontWeight: '800' },
   blurb: { color: colors.textMuted, fontSize: 13, lineHeight: 18 },
+  search: {
+    minHeight: 44,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.bgElevated,
+    color: colors.text,
+    paddingHorizontal: 12,
+    fontSize: 15,
+  },
+  tabs: {
+    flexDirection: 'row',
+    backgroundColor: colors.bg,
+    borderRadius: 10,
+    padding: 3,
+    gap: 2,
+  },
+  tab: {
+    flex: 1,
+    minHeight: 36,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  tabOn: { backgroundColor: colors.accentSoft },
+  tabLabel: { color: colors.textMuted, fontSize: 12, fontWeight: '700', textAlign: 'center' },
+  tabLabelOn: { color: colors.accent },
+  picker: { gap: 14 },
+  resultGroup: { gap: 8 },
+  drill: { gap: 12 },
+  stackGap: { gap: 8 },
+  profileRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 8,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.bgHover,
+  },
+  personPoster: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.bg },
   cards: { gap: space.md },
   cardsWide: { flexDirection: 'row', flexWrap: 'wrap' },
   card: {

@@ -40,7 +40,12 @@ export function AssetsScreen() {
   const assets = useMemo(() => accountsOfClass(finances.accounts, 'asset'), [finances.accounts]);
   const debts = useMemo(() => accountsOfClass(finances.accounts, 'liability'), [finances.accounts]);
   const linkedIds = useMemo(
-    () => new Set(bankFeed.accounts.filter((row) => row.financeAccountId).map((row) => row.financeAccountId!)),
+    () =>
+      new Set(
+        bankFeed.accounts
+          .filter((row) => row.assetsEnabled && row.financeAccountId)
+          .map((row) => row.financeAccountId!),
+      ),
     [bankFeed.accounts],
   );
   const budgetId = finances.budget?.id ?? null;
@@ -193,10 +198,10 @@ export function AssetsScreen() {
           });
         }}
         onDisconnect={async (feed) => {
-          await runFeed(() => bankFeed.disconnect(feed.id));
+          await runFeed(() => bankFeed.stopAssetsTracking(feed.id));
         }}
         onToggleAccount={async (account) => {
-          await runFeed(() => bankFeed.setAccountEnabled(account.id, !account.enabled));
+          await runFeed(() => bankFeed.setAssetsAccountEnabled(account.id, !account.assetsEnabled));
         }}
       />
     </>

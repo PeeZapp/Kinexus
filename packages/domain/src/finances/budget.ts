@@ -643,6 +643,108 @@ export function spendStatus(planned: number, spent: number): SpendStatus {
   };
 }
 
+/** Calendar pace buffer so day-1 noise does not flicker amber. */
+export const BUDGET_PACE_BUFFER = 1.05;
+
+export type BudgetPaceLevel = 'green' | 'amber' | 'red';
+
+export type BudgetPaceHealth = {
+  level: BudgetPaceLevel;
+  label: 'On pace' | 'Ahead of pace' | 'Over budget' | 'Settled' | 'On budget';
+};
+
+/** How far through `monthStart` we are as of `asOf` (past months = 1, future ≈ day 1). */
+export function monthPaceFraction(monthStart: string, asOf: Date = new Date()): number {
+  if (!isMonthStart(monthStart)) return 1;
+  const year = Number(monthStart.slice(0, 4));
+  const month = Number(monthStart.slice(5, 7));
+  const daysInMonth = new Date(year, month, 0).getDate();
+  const min = 1 / daysInMonth;
+  const asOfYear = asOf.getFullYear();
+  const asOfMonth = asOf.getMonth() + 1;
+  if (asOfYear < year || (asOfYear === year && asOfMonth < month)) return min;
+  if (asOfYear > year || (asOfYear === year && asOfMonth > month)) return 1;
+  return Math.min(1, Math.max(min, asOf.getDate() / daysInMonth));
+}
+
+function pacedHealth(planned: number, spent: number, timeUsed: number): BudgetPaceHealth {
+  const budget = Math.max(0, planned);
+  const actual = Math.max(0, spent);
+  if (budget > 0 && actual > budget) return { level: 'red', label: 'Over budget' };
+  if (budget <= 0 && actual > 0) return { level: 'red', label: 'Over budget' };
+  const spendUsed = budget > 0 ? actual / budget : 0;
+  const pace = spendUsed / timeUsed;
+  if (pace > BUDGET_PACE_BUFFER) return { level: 'amber', label: 'Ahead of pace' };
+  return { level: 'green', label: 'On pace' };
+}
+
+function billHealth(planned: number, spent: number): BudgetPaceHealth {
+  const budget = Math.max(0, planned);
+  const actual = Math.max(0, spent);
+  if (budget > 0 && actual > budget) return { level: 'red', label: 'Over budget' };
+  if (budget <= 0 && actual > 0) return { level: 'red', label: 'Over budget' };
+  if (actual > 0) return { level: 'green', label: 'Settled' };
+  return { level: 'green', label: 'On budget' };
+}
+
+/**
+ * Pace light for one expense line (or a rolled parent). Bills ignore the calendar;
+ * everyday categories compare spend% to day-of-month%.
+ */
+export function budgetPaceHealth(
+  line: Pick<FinanceBudgetLine, 'kind' | 'planned' | 'spent'> &
+    Partial<Pick<FinanceBudgetLine, 'isBill' | 'captureSurplus'>>,
+  opts: { monthStart: string; asOf?: Date },
+): BudgetPaceHealth | null {
+  if (line.kind !== 'expense' || line.captureSurplus) return null;
+  const planned = Math.max(0, line.planned);
+  const spent = Math.max(0, line.spent);
+  if (planned <= 0 && spent <= 0) return null;
+  if (line.isBill) return billHealth(planned, spent);
+  return pacedHealth(planned, spent, monthPaceFraction(opts.monthStart, opts.asOf));
+}
+
+/**
+ * Month HUD light: paced expenses drive green/amber; any over-budget bill or paced
+ * overspend is red. Settled bills do not pull the month amber.
+ */
+export function monthBudgetPaceHealth(
+  lines: readonly FinanceBudgetLine[],
+  opts: { monthStart: string; asOf?: Date },
+): BudgetPaceHealth | null {
+  const parents = parentLineIds(lines);
+  let pacedPlanned = 0;
+  let pacedSpent = 0;
+  let billOver = false;
+  let billSignal = false;
+
+  for (const line of lines) {
+    if (line.kind !== 'expense' || isSurplusCaptureLine(line)) continue;
+    const planned = parents.has(line.id) ? 0 : Math.max(0, line.planned);
+    const spent = Math.max(0, line.spent);
+    if (planned <= 0 && spent <= 0) continue;
+
+    if (line.isBill) {
+      billSignal = true;
+      if ((planned > 0 && spent > planned) || (planned <= 0 && spent > 0)) billOver = true;
+      continue;
+    }
+
+    pacedPlanned += planned;
+    pacedSpent += spent;
+  }
+
+  pacedPlanned = roundMoney(pacedPlanned);
+  pacedSpent = roundMoney(pacedSpent);
+
+  if (billOver) return { level: 'red', label: 'Over budget' };
+  if (pacedPlanned > 0 || pacedSpent > 0) {
+    return pacedHealth(pacedPlanned, pacedSpent, monthPaceFraction(opts.monthStart, opts.asOf));
+  }
+  if (billSignal) return { level: 'green', label: 'Settled' };
+  return null;
+}
+
 export function nextLinePosition(lines: readonly FinanceBudgetLine[], kind: FinanceBudgetLineKind): number {
   const same = lines.filter((line) => line.kind === kind);
   if (same.length === 0) return kind === 'income' ? 0 : DEFAULT_INCOME_LINES.length;

@@ -51,6 +51,7 @@ function accountFromRow(row: AccountRow): BankFeedAccount {
     maskedNumber: row.masked_number,
     productCategory: row.product_category,
     enabled: row.enabled,
+    assetsEnabled: row.assets_enabled,
     financeAccountId: row.finance_account_id ?? null,
     balance: row.balance == null ? null : Number(row.balance),
     balanceUpdatedAt: row.balance_updated_at ?? null,
@@ -198,23 +199,75 @@ export function useBankFeed() {
     [invalidate],
   );
 
+  /** Budget: include or skip this account’s transactions. Does not change Assets. */
   const setAccountEnabled = useCallback(
     async (accountRowId: string, enabled: boolean) => {
       if (!supabase) throw new Error('Not ready');
       const { error } = await supabase.from('finance_bank_feed_accounts').update({ enabled }).eq('id', accountRowId);
       throwIfError(error);
       await invalidate();
-      // Enabling a shared account should land it on Assets with a live balance.
       if (enabled && householdId) {
         try {
           await syncBankFeeds(householdId);
           await invalidate();
         } catch {
-          // Toggle already saved; balance sync can catch up on the next check.
+          // Toggle already saved; the next Budget check can pick up transactions.
         }
       }
     },
     [householdId, invalidate],
+  );
+
+  /** Assets: track or stop tracking this account’s balance. Does not change Budget. */
+  const setAssetsAccountEnabled = useCallback(
+    async (accountRowId: string, assetsEnabled: boolean) => {
+      if (!supabase) throw new Error('Not ready');
+      const current = (accountsQuery.data ?? []).find((account) => account.id === accountRowId) ?? null;
+      const { error } = await supabase
+        .from('finance_bank_feed_accounts')
+        .update({ assets_enabled: assetsEnabled })
+        .eq('id', accountRowId);
+      throwIfError(error);
+      if (!assetsEnabled && current?.financeAccountId) {
+        const { error: deleteError } = await supabase
+          .from('finance_accounts')
+          .delete()
+          .eq('id', current.financeAccountId);
+        throwIfError(deleteError);
+      }
+      await invalidate();
+      if (assetsEnabled && householdId) {
+        try {
+          await syncBankFeeds(householdId);
+          await invalidate();
+        } catch {
+          // Toggle already saved; balance sync can catch up on the next refresh.
+        }
+      }
+    },
+    [accountsQuery.data, householdId, invalidate],
+  );
+
+  /** Assets only: stop mirroring balances; leave the bank connection and Budget picks alone. */
+  const stopAssetsTracking = useCallback(
+    async (feedId: string) => {
+      if (!supabase) throw new Error('Not ready');
+      const linked = (accountsQuery.data ?? []).filter(
+        (account) => account.feedId === feedId && account.financeAccountId,
+      );
+      for (const account of linked) {
+        if (!account.financeAccountId) continue;
+        const { error } = await supabase.from('finance_accounts').delete().eq('id', account.financeAccountId);
+        throwIfError(error);
+      }
+      const { error } = await supabase
+        .from('finance_bank_feed_accounts')
+        .update({ assets_enabled: false })
+        .eq('feed_id', feedId);
+      throwIfError(error);
+      await invalidate();
+    },
+    [accountsQuery.data, invalidate],
   );
 
   /** Mark inbox rows as reconciled (imported into the budget) or dismissed. */
@@ -251,6 +304,8 @@ export function useBankFeed() {
     pullRange,
     disconnect,
     setAccountEnabled,
+    setAssetsAccountEnabled,
+    stopAssetsTracking,
     markReconciled,
   };
 }

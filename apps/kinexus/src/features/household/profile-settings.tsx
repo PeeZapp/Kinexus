@@ -4,18 +4,14 @@ import {
   Image,
   Pressable,
   StyleSheet,
-  Switch,
   Text,
   View,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useRouter, type Href } from 'expo-router';
 
-import type { PublicProfileLink } from '@kinexus/domain';
-
-import {
-  fetchOwnProfileMeta,
-  saveOwnProfileMeta,
-} from '@/src/features/creators/creators-api';
+import { creatorProfileHref } from '@/src/features/creators/creators-api';
+import { PublicProfileLockedSection } from '@/src/features/creators/public-profile-edit';
 import {
   Btn,
   Card,
@@ -26,6 +22,7 @@ import {
 } from '@/src/features/household/ui';
 import { Sheet } from '@/src/features/meals/meals-kit';
 import { ProfileAvatar } from '@/src/features/shell/ProfileAvatar';
+import { publicProfileKey } from '@/src/features/shell/PublicName';
 import { colors, radius, space } from '@/src/features/shell/theme';
 import { useAuth } from '@/src/lib/auth';
 import { useExperienceMode } from '@/src/lib/experience-mode';
@@ -55,37 +52,8 @@ import {
   runGoogleAvatarOptIn,
 } from '@/src/lib/profile-avatar-google';
 
-const BIO_MAX = 280;
-const LINKS_MAX = 5;
 const AVATAR_HERO_SIZE = 104;
 const CHECK_DEBOUNCE_MS = 400;
-
-function emptyLink(): PublicProfileLink {
-  return { url: '', label: '' };
-}
-
-function cleanLinks(links: PublicProfileLink[]): PublicProfileLink[] {
-  const cleaned = links
-    .map((link) => ({
-      url: link.url.trim(),
-      label: link.label?.trim() || undefined,
-    }))
-    .filter((link) => link.url);
-  for (const link of cleaned) {
-    if (!link.url.toLowerCase().startsWith('https://')) {
-      throw new Error('Links must use https://');
-    }
-  }
-  if (cleaned.length > LINKS_MAX) throw new Error('At most 5 links');
-  return cleaned;
-}
-
-function linksSummary(links: PublicProfileLink[]): string {
-  const urls = links.map((l) => l.url.trim()).filter(Boolean);
-  if (urls.length === 0) return '';
-  if (urls.length === 1) return urls[0]!;
-  return `${urls.length} links`;
-}
 
 function promptStorageKey(userId: string) {
   return `kinexus.usernameSetup.${userId}`;
@@ -711,302 +679,10 @@ function AvatarEditSheet({
   );
 }
 
-type PublicMeta = {
-  bio: string;
-  links: PublicProfileLink[];
-  isHidden: boolean;
-};
-
-function usePublicProfileMeta() {
-  const [meta, setMeta] = useState<PublicMeta | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  const reload = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const next = await fetchOwnProfileMeta();
-      setMeta({
-        bio: next.bio ?? '',
-        links:
-          next.links.length > 0
-            ? next.links.map((l) => ({ url: l.url, label: l.label ?? '' }))
-            : [emptyLink()],
-        isHidden: next.isHidden,
-      });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load public profile');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void reload();
-  }, [reload]);
-
-  return { meta, setMeta, loading, error, setError, reload };
-}
-
-function BioEditSheet({
-  visible,
-  meta,
-  onClose,
-  onSaved,
-}: {
-  visible: boolean;
-  meta: PublicMeta;
-  onClose: () => void;
-  onSaved: (next: PublicMeta) => void;
-}) {
-  const [draft, setDraft] = useState(meta.bio);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!visible) return;
-    setDraft(meta.bio);
-    setError(null);
-  }, [visible, meta.bio]);
-
-  const dirty = draft.trim() !== meta.bio.trim();
-
-  async function onSave() {
-    if (!dirty) {
-      onClose();
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      const cleaned = cleanLinks(meta.links);
-      const saved = await saveOwnProfileMeta({
-        bio: draft.trim() || null,
-        links: cleaned,
-        isHidden: meta.isHidden,
-      });
-      onSaved({
-        bio: saved.bio ?? '',
-        links:
-          saved.links.length > 0
-            ? saved.links.map((l) => ({ url: l.url, label: l.label ?? '' }))
-            : [emptyLink()],
-        isHidden: saved.isHidden,
-      });
-      onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save bio');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Sheet visible={visible} title="Bio" onClose={onClose}>
-      <View style={styles.sheetStack}>
-        <Field
-          label={`Bio (${draft.length}/${BIO_MAX})`}
-          value={draft}
-          onChangeText={(value) => setDraft(value.slice(0, BIO_MAX))}
-          placeholder="A short bio"
-          multiline
-          editable={!busy}
-        />
-        <Btn label="Save" onPress={() => void onSave()} busy={busy} disabled={!dirty} />
-        <ErrorText message={error} />
-      </View>
-    </Sheet>
-  );
-}
-
-function LinksEditSheet({
-  visible,
-  meta,
-  onClose,
-  onSaved,
-}: {
-  visible: boolean;
-  meta: PublicMeta;
-  onClose: () => void;
-  onSaved: (next: PublicMeta) => void;
-}) {
-  const [links, setLinks] = useState<PublicProfileLink[]>(meta.links);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!visible) return;
-    setLinks(
-      meta.links.length > 0 ? meta.links.map((l) => ({ url: l.url, label: l.label ?? '' })) : [emptyLink()],
-    );
-    setError(null);
-  }, [visible, meta.links]);
-
-  async function onSave() {
-    setBusy(true);
-    setError(null);
-    try {
-      const cleaned = cleanLinks(links);
-      const saved = await saveOwnProfileMeta({
-        bio: meta.bio.trim() || null,
-        links: cleaned,
-        isHidden: meta.isHidden,
-      });
-      onSaved({
-        bio: saved.bio ?? '',
-        links:
-          saved.links.length > 0
-            ? saved.links.map((l) => ({ url: l.url, label: l.label ?? '' }))
-            : [emptyLink()],
-        isHidden: saved.isHidden,
-      });
-      onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save links');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Sheet visible={visible} title="Links" onClose={onClose}>
-      <View style={styles.sheetStack}>
-        {links.map((link, index) => (
-          <View key={`link-${index}`} style={styles.linkBlock}>
-            <Field
-              label="URL"
-              value={link.url}
-              onChangeText={(url) =>
-                setLinks((current) => current.map((row, i) => (i === index ? { ...row, url } : row)))
-              }
-              placeholder="https://"
-              autoCapitalize="none"
-              autoCorrect={false}
-              editable={!busy}
-            />
-            <Field
-              label="Label"
-              value={link.label ?? ''}
-              onChangeText={(label) =>
-                setLinks((current) => current.map((row, i) => (i === index ? { ...row, label } : row)))
-              }
-              placeholder="Optional"
-              editable={!busy}
-            />
-            {links.length > 1 ? (
-              <Btn
-                label="Remove"
-                variant="ghost"
-                onPress={() => setLinks((current) => current.filter((_, i) => i !== index))}
-                disabled={busy}
-              />
-            ) : null}
-          </View>
-        ))}
-        {links.length < LINKS_MAX ? (
-          <Btn
-            label="Add link"
-            variant="ghost"
-            onPress={() => setLinks((current) => [...current, emptyLink()])}
-            disabled={busy}
-          />
-        ) : null}
-        <Btn label="Save" onPress={() => void onSave()} busy={busy} />
-        <ErrorText message={error} />
-      </View>
-    </Sheet>
-  );
-}
-
-function PublicProfileLockedSection() {
-  const { meta, setMeta, loading, error, setError } = usePublicProfileMeta();
-  const [bioOpen, setBioOpen] = useState(false);
-  const [linksOpen, setLinksOpen] = useState(false);
-  const [toggleBusy, setToggleBusy] = useState(false);
-
-  async function onToggleHidden(next: boolean) {
-    if (!meta || toggleBusy) return;
-    const previous = meta.isHidden;
-    setMeta({ ...meta, isHidden: next });
-    setToggleBusy(true);
-    setError(null);
-    try {
-      const cleaned = cleanLinks(meta.links);
-      const saved = await saveOwnProfileMeta({
-        bio: meta.bio.trim() || null,
-        links: cleaned,
-        isHidden: next,
-      });
-      setMeta({
-        bio: saved.bio ?? '',
-        links:
-          saved.links.length > 0
-            ? saved.links.map((l) => ({ url: l.url, label: l.label ?? '' }))
-            : [emptyLink()],
-        isHidden: saved.isHidden,
-      });
-    } catch (err) {
-      setMeta({ ...meta, isHidden: previous });
-      setError(err instanceof Error ? err.message : 'Could not update visibility');
-    } finally {
-      setToggleBusy(false);
-    }
-  }
-
-  if (loading || !meta) {
-    return (
-      <View style={styles.stack}>
-        <ActivityIndicator color={colors.accent} />
-        <ErrorText message={error} />
-      </View>
-    );
-  }
-
-  return (
-    <View style={styles.stack}>
-      <SettingsLockedRow
-        label="Bio"
-        value={meta.bio}
-        placeholder="Add bio"
-        onPress={() => setBioOpen(true)}
-      />
-      <SettingsLockedRow
-        label="Links"
-        value={linksSummary(meta.links)}
-        placeholder="Add links"
-        onPress={() => setLinksOpen(true)}
-      />
-      <View style={styles.switchRow}>
-        <Text style={styles.switchLabel}>Hide my public profile</Text>
-        <Switch
-          value={meta.isHidden}
-          onValueChange={(value) => void onToggleHidden(value)}
-          disabled={toggleBusy}
-          trackColor={{ false: colors.border, true: colors.accentMuted }}
-          thumbColor={meta.isHidden ? colors.accent : colors.textMuted}
-        />
-      </View>
-      <ErrorText message={error} />
-      <BioEditSheet
-        visible={bioOpen}
-        meta={meta}
-        onClose={() => setBioOpen(false)}
-        onSaved={setMeta}
-      />
-      <LinksEditSheet
-        visible={linksOpen}
-        meta={meta}
-        onClose={() => setLinksOpen(false)}
-        onSaved={setMeta}
-      />
-    </View>
-  );
-}
-
 export function ProfileSection({ aside }: { aside?: ReactNode }) {
   const { mode } = useExperienceMode();
   const wide = mode === 'desktop';
+  const router = useRouter();
   const { user, identity, loading, error, reload, setIdentity } = useOwnIdentity();
   const [usernameOpen, setUsernameOpen] = useState(false);
   const [avatarOpen, setAvatarOpen] = useState(false);
@@ -1115,6 +791,8 @@ export function ProfileSection({ aside }: { aside?: ReactNode }) {
     </View>
   );
 
+  const profileKey = publicProfileKey(identity);
+
   const fields = (
     <View style={wide ? undefined : styles.lockedBlock}>
       <SettingsLockedRow
@@ -1124,6 +802,11 @@ export function ProfileSection({ aside }: { aside?: ReactNode }) {
         onPress={() => setDisplayOpen(true)}
       />
       <PublicProfileLockedSection />
+      <Btn
+        label="View public profile"
+        variant="secondary"
+        onPress={() => router.push(creatorProfileHref(profileKey) as Href)}
+      />
       <ErrorText message={error} />
     </View>
   );

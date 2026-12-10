@@ -150,7 +150,14 @@ export type WatchlistVisibility = 'household' | 'private' | 'people' | 'global';
 
 export type WatchlistListKind = 'custom' | 'watched_family' | 'watched_private';
 
+/** @deprecated Prefer WatchedContext + WatchedVisibility. Kept for MCP/list kind compat. */
 export type WatchedScope = 'private' | 'family';
+
+/** Who you watched with. */
+export type WatchedContext = 'alone' | 'family';
+
+/** Who can see this watched title. */
+export type WatchedVisibility = 'only_me' | 'family' | 'public';
 
 export type WatchlistMediaType = 'movie' | 'tv';
 
@@ -249,6 +256,10 @@ export type WatchlistItem = {
   status: WatchlistItemStatus;
   notes: string | null;
   addedAt: string;
+  /** Meaningful on watched_private history rows. */
+  withFamily: boolean;
+  /** Meaningful on watched_private history rows. */
+  watchedVisibility: WatchedVisibility | null;
 };
 
 export type WatchlistEntry = {

@@ -234,7 +234,7 @@ describe('copy + picker', () => {
     ]);
     expect(trainVisibilityLabel('private')).toBe('Private');
     expect(trainVisibilityLabel('household')).toBe('Family');
-    expect(trainVisibilityLabel('all')).toBe('All');
+    expect(trainVisibilityLabel('all')).toBe('Family & buddies');
     expect(allowedFamilyPlanShares('child')).toEqual(['off', 'plan']);
   });
 });

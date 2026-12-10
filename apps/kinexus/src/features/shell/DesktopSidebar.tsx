@@ -6,6 +6,7 @@ import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { RolePreviewSwitcher } from '@/src/features/household/RolePreview';
 import { AlertsBell } from '@/src/features/alerts/AlertsBell';
 import { AppMark } from '@/src/features/shell/AppMark';
+import { HeaderDate } from '@/src/features/shell/HeaderDate';
 import { ModuleGlyph, type ModuleGlyphName } from '@/src/features/shell/ModuleGlyph';
 import { isModulePathActive, SETTINGS_HREF, SETTINGS_PATH, visibleModules } from '@/src/features/shell/modules';
 import { colors, radius, space } from '@/src/features/shell/theme';
@@ -134,13 +135,14 @@ export function DesktopSidebar() {
         {collapsed ? null : (
           <View style={styles.brandCopy}>
             <Text style={styles.wordmark}>Kinexus</Text>
-            <Text style={styles.tagline}>Today · Meals · Lists · Money · Nutrition · Train</Text>
+            <HeaderDate style={styles.headerDate} />
           </View>
         )}
         {collapsed ? null : <CollapseButton collapsed={false} tip={tip} onTip={setTip} onPress={toggle} />}
       </View>
 
       {collapsed ? <CollapseButton collapsed tip={tip} onTip={setTip} onPress={toggle} /> : null}
+      {collapsed ? <HeaderDate compact style={styles.headerDateCollapsed} /> : null}
 
       <View style={styles.nav}>
         {visibleModules(role).map((mod) => {
@@ -231,10 +233,19 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: 0.3,
   },
-  tagline: {
+  headerDate: {
     color: colors.textDim,
-    fontSize: 11,
+    fontSize: 12,
+    fontWeight: '600',
     marginTop: 2,
+  },
+  headerDateCollapsed: {
+    color: colors.textDim,
+    fontSize: 10,
+    fontWeight: '700',
+    textAlign: 'center',
+    marginBottom: 12,
+    lineHeight: 13,
   },
   collapseBtn: {
     width: 28,

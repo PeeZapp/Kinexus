@@ -15,6 +15,7 @@ declare
   hh uuid := current_setting('test.household')::uuid;
   a_handle text;
   private_workout uuid;
+  shared_workout uuid;
   global_workout uuid;
   household_list uuid;
   global_list uuid;
@@ -99,6 +100,13 @@ begin
   )
   returning id into global_workout;
 
+  insert into public.workouts (
+    household_id, created_by, name, visibility, level, goal, equipment, is_shared
+  ) values (
+    hh, a, 'Link shared workout', 'private', 'beginner', 'strength', array['bodyweight']::text[], true
+  )
+  returning id into shared_workout;
+
   insert into public.watchlist_lists (household_id, created_by, name, visibility)
   values (hh, a, 'Family list', 'household')
   returning id into household_list;
@@ -109,18 +117,12 @@ begin
 
   perform set_config('request.jwt.claim.sub', b::text, true);
 
+  -- Train profile publishing paused: no workouts on profile items.
   select count(*) into visible
   from public.get_profile_items(a_handle, 'workout', 50, null)
-  where id = private_workout;
+  where id in (private_workout, global_workout, shared_workout);
   if visible <> 0 then
-    raise exception 'private workout leaked on profile items';
-  end if;
-
-  select count(*) into visible
-  from public.get_profile_items(a_handle, 'workout', 50, null)
-  where id = global_workout;
-  if visible <> 1 then
-    raise exception 'global workout missing from profile items';
+    raise exception 'train workouts should not appear on profile items while paused';
   end if;
 
   select count(*) into visible

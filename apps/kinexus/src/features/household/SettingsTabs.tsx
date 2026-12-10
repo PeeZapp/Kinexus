@@ -21,6 +21,7 @@ import { useDeveloperSettingsAccess } from '@/src/features/household/useDevelope
 import { UnitsSettings } from '@/src/features/household/UnitsSettings';
 import { LegalLinks } from '@/src/features/legal/LegalLinks';
 import { StaffSettingsLink } from '@/src/features/staff/StaffSettingsLink';
+import { StreamingServicesLink } from '@/src/features/stash/watchlist/StreamingServicesSettings';
 import { NewsTopicsLink } from '@/src/features/today/NewsTopicsScreen';
 import { colors } from '@/src/features/shell/theme';
 import { useExperienceMode } from '@/src/lib/experience-mode';
@@ -128,6 +129,7 @@ export function SettingsPreferencesTab() {
       {activeHousehold ? <LocationPanel /> : null}
       {activeHousehold ? <RolePreviewCard /> : null}
       <NewsTopicsLink />
+      <StreamingServicesLink />
       {activeHousehold ? <CreatorPanel /> : null}
       {!activeHousehold ? <CreateJoinPanel /> : null}
       <LegalLinks />

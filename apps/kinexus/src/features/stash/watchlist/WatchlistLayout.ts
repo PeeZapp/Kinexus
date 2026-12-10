@@ -10,9 +10,12 @@ import type {
 } from '@kinexus/domain';
 
 import type { WatchlistPersonHit, WatchlistSearchHitWithRole } from '@/src/features/stash/watchlist-api';
+import type { WatchlistHomeTab } from '@/src/features/stash/watchlist/WatchlistHome';
 import type { WatchlistCardReview, WatchlistListCardModel } from '@/src/features/stash/watchlist/WatchlistShared';
 
 export type WatchlistLayoutProps = {
+  homeTab: WatchlistHomeTab;
+  setHomeTab: (tab: WatchlistHomeTab) => void;
   desktop: boolean;
   catalogQuery: string;
   setCatalogQuery: (v: string) => void;
@@ -27,14 +30,12 @@ export type WatchlistLayoutProps = {
   onListKeys: ReadonlySet<string>;
   onPickHit: (hit: WatchlistSearchHit) => void;
   homeListMatches: WatchlistEntry[];
-  listQuery: string;
-  setListQuery: (v: string) => void;
-  findInList: boolean;
-  onToggleFindInList: () => void;
   listCards: WatchlistListCardModel[];
   watchedCards: WatchlistListCardModel[];
   watchedQuery: string;
   setWatchedQuery: (value: string) => void;
+  watchedMediaType: WatchlistMediaType | null;
+  setWatchedMediaType: (type: WatchlistMediaType | null) => void;
   watchedHits: readonly WatchlistSearchHitWithRole[];
   watchedSearching: boolean;
   watchedMessage: string | null;
@@ -65,7 +66,6 @@ export type WatchlistLayoutProps = {
   emptyLists: string;
   emptyItems: string;
   onAddList: () => void;
-  onAddTitle: () => void;
   onImport?: () => void;
   onExport?: () => void;
   exportLabel?: string;
@@ -74,9 +74,11 @@ export type WatchlistLayoutProps = {
   onSurprise: () => void;
   onLikeThis: () => void;
   onServices: () => void;
-  servicesLabel: string;
+  servicesSet: boolean;
   curatedQuery: string;
   setCuratedQuery: (value: string) => void;
+  curatedMediaType: WatchlistMediaType;
+  setCuratedMediaType: (value: WatchlistMediaType) => void;
   curatedMatches: readonly CuratedWatchlistMatch[];
   curatedList: CuratedWatchlist | null;
   onOpenCurated: (id: string) => void;

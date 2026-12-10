@@ -237,15 +237,19 @@ export async function syncFeed(
     const { data: accountRows, error: accountsError } = await admin
       .from('finance_bank_feed_accounts')
       .select(
-        'id, account_id, enabled, display_name, provider_name, product_category, finance_account_id, household_id',
+        'id, account_id, enabled, assets_enabled, display_name, provider_name, product_category, finance_account_id, household_id',
       )
       .eq('feed_id', feed.id);
     if (accountsError) throw accountsError;
     const shared = new Set(accounts.filter((a) => (a.status ?? 'OPEN') !== 'CLOSED').map((a) => a.accountId));
-    const enabledRows = (accountRows ?? []).filter(
+    // Budget and Assets pick accounts independently against the same OpenFeed grant.
+    const budgetRows = (accountRows ?? []).filter(
       (row) => row.enabled && shared.has(row.account_id as string),
     );
-    const enabled = enabledRows.map((row) => row.account_id as string);
+    const assetRows = (accountRows ?? []).filter(
+      (row) => row.assets_enabled && shared.has(row.account_id as string),
+    );
+    const enabled = budgetRows.map((row) => row.account_id as string);
 
     const oldest =
       range?.from ??
@@ -314,7 +318,7 @@ export async function syncFeed(
     if (promoteError) throw promoteError;
 
     await clearOwnTransfers(admin, feed.household_id);
-    await syncFeedAccountAssets(admin, feed.household_id, feed.connected_by, accessToken, enabledRows);
+    await syncFeedAccountAssets(admin, feed.household_id, feed.connected_by, accessToken, assetRows);
 
     await updateFeed(
       admin,
@@ -357,7 +361,7 @@ type FeedAccountAssetRow = {
 };
 
 /**
- * Pull live balances for enabled shared accounts and mirror them onto Assets
+ * Pull live balances for Assets-selected shared accounts and mirror them onto Assets
  * (create a finance_accounts row the first time, then keep value in sync).
  */
 async function syncFeedAccountAssets(

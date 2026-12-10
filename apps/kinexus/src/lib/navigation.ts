@@ -75,8 +75,11 @@ const LABELS: Record<string, string> = {
   '/settings/connections': 'Connections',
   '/settings/preferences': 'Preferences',
   '/settings/news': 'News topics',
+  '/settings/streaming': 'Streaming services',
   '/settings/developer': 'Developer',
   '/settings/recipe-images': 'Recipe images',
+
+  '/u/[key]': 'Profile',
 };
 
 function toPattern(names: string[]): string {

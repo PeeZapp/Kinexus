@@ -77,7 +77,10 @@ export function useCreator() {
     enabled,
     queryFn: async () => {
       const { error: grantError } = await supabase!.rpc(rpc.ensureCatalogOwnerAccess);
-      if (grantError && grantError.code !== 'PGRST202') throw grantError;
+      // Grant is best-effort; never block reading an already-approved creators row.
+      if (grantError && grantError.code !== 'PGRST202') {
+        console.warn('[creator] ensureCatalogOwnerAccess failed', grantError.message);
+      }
       const { data, error } = await supabase!
         .from('creators')
         .select('*')

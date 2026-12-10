@@ -856,7 +856,7 @@ async function ensureWatchedLists(
   }
 
   const familyId = await ensure('watched_family', 'Family', 'household');
-  const privateId = await ensure('watched_private', 'Private', 'private');
+  const privateId = await ensure('watched_private', 'Watched', 'private');
   return { familyId, privateId };
 }
 
@@ -899,8 +899,7 @@ async function executeWrite(
       if (error) throw new Error(error.message);
       return { affectedIds: [id], result: { itemId: id, titleId } };
     }
-    case 'remove_from_watchlist':
-    case 'unmark_watched': {
+    case 'remove_from_watchlist': {
       const { data, error } = await client
         .from('watchlist_items')
         .delete()
@@ -911,10 +910,36 @@ async function executeWrite(
       if (!data?.length) throw new Error(WATCHLIST_ITEM_NOT_FOUND);
       return { affectedIds: [payload.itemId], result: { deleted: payload.itemId } };
     }
+    case 'unmark_watched': {
+      const { data: row, error: loadError } = await client
+        .from('watchlist_items')
+        .select('id, title_id, list_id')
+        .eq('id', payload.itemId)
+        .eq('household_id', householdId)
+        .maybeSingle();
+      if (loadError) throw new Error(loadError.message);
+      if (!row) throw new Error(WATCHLIST_ITEM_NOT_FOUND);
+      const { familyId, privateId } = await ensureWatchedLists(client, householdId, userId);
+      const { data, error } = await client
+        .from('watchlist_items')
+        .delete()
+        .eq('household_id', householdId)
+        .eq('title_id', row.title_id)
+        .in('list_id', [familyId, privateId])
+        .select('id');
+      if (error) throw new Error(error.message);
+      if (!data?.length) throw new Error(WATCHLIST_ITEM_NOT_FOUND);
+      return {
+        affectedIds: data.map((item) => String(item.id)),
+        result: { deleted: payload.itemId, titleId: row.title_id },
+      };
+    }
     case 'mark_watched': {
       const { familyId, privateId } = await ensureWatchedLists(client, householdId, userId);
-      const targetId = payload.scope === 'family' ? familyId : privateId;
-      const otherId = payload.scope === 'family' ? privateId : familyId;
+      // MCP scope stays family|private; map onto history + optional family diary.
+      const withFamily = payload.scope === 'family';
+      const watchedVisibility = payload.scope === 'family' ? 'family' : 'only_me';
+      const onFamilyList = withFamily;
       const { titleId } = await upsertWatchlistTitle(
         client,
         householdId,
@@ -929,37 +954,61 @@ async function executeWrite(
         .eq('title_id', titleId);
       if (error) throw new Error(error.message);
       const saved = rows ?? [];
-      const target = saved.find((row) => row.list_id === targetId);
-      if (!target) {
+      const history = saved.find((row) => row.list_id === privateId);
+      if (!history) {
         const { error: insertError } = await client.from('watchlist_items').insert({
           id: randomUUID(),
           household_id: householdId,
-          list_id: targetId,
+          list_id: privateId,
           title_id: titleId,
           added_by: userId,
           status: 'watched',
+          with_family: withFamily,
+          watched_visibility: watchedVisibility,
         });
         if (insertError) throw new Error(insertError.message);
-      } else if (target.status !== 'watched') {
+      } else {
         const { error: updateError } = await client
           .from('watchlist_items')
-          .update({ status: 'watched' })
-          .eq('id', target.id);
+          .update({
+            status: 'watched',
+            with_family: withFamily,
+            watched_visibility: watchedVisibility,
+          })
+          .eq('id', history.id);
         if (updateError) throw new Error(updateError.message);
       }
-      const other = saved.find((row) => row.list_id === otherId);
-      if (other) {
-        const { error: deleteError } = await client.from('watchlist_items').delete().eq('id', other.id);
+      const familyRow = saved.find((row) => row.list_id === familyId);
+      if (onFamilyList) {
+        if (!familyRow) {
+          const { error: insertError } = await client.from('watchlist_items').insert({
+            id: randomUUID(),
+            household_id: householdId,
+            list_id: familyId,
+            title_id: titleId,
+            added_by: userId,
+            status: 'watched',
+          });
+          if (insertError) throw new Error(insertError.message);
+        } else if (familyRow.status !== 'watched') {
+          const { error: updateError } = await client
+            .from('watchlist_items')
+            .update({ status: 'watched' })
+            .eq('id', familyRow.id);
+          if (updateError) throw new Error(updateError.message);
+        }
+      } else if (familyRow) {
+        const { error: deleteError } = await client.from('watchlist_items').delete().eq('id', familyRow.id);
         if (deleteError) throw new Error(deleteError.message);
       }
-      if (payload.sourceItemId && payload.sourceItemId !== other?.id && payload.sourceItemId !== target?.id) {
+      if (payload.sourceItemId && payload.sourceItemId !== history?.id && payload.sourceItemId !== familyRow?.id) {
         const { error: statusError } = await client
           .from('watchlist_items')
           .update({ status: 'watched' })
           .eq('id', payload.sourceItemId);
         if (statusError) throw new Error(statusError.message);
       }
-      if (payload.queueListId && payload.queueListId !== targetId && payload.queueListId !== otherId) {
+      if (payload.queueListId && payload.queueListId !== privateId && payload.queueListId !== familyId) {
         const queued = saved.find((row) => row.list_id === payload.queueListId);
         if (!queued) {
           const { error: queueError } = await client.from('watchlist_items').insert({
@@ -979,7 +1028,10 @@ async function executeWrite(
           if (queueUpdate) throw new Error(queueUpdate.message);
         }
       }
-      return { affectedIds: [titleId, targetId], result: { titleId, listId: targetId, scope: payload.scope } };
+      return {
+        affectedIds: [titleId, privateId],
+        result: { titleId, listId: privateId, scope: payload.scope },
+      };
     }
     case 'add_wishlist_item': {
       const detailStatus = detailStatusForSave(payload.sourceUrl, payload.currentPrice);

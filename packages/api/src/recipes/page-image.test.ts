@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { absoluteHttpImage, imageUrlFromRecipeHtml } from './page-image.js';
+import { absoluteHttpImage, canonicalizeRecipeImageUrl, imageUrlFromRecipeHtml } from './page-image.js';
 
 const page = 'https://example.com/recipes/pie';
 
@@ -41,5 +41,33 @@ describe('absoluteHttpImage', () => {
   it('skips a site logo when that is the only image', () => {
     const html = `<meta property="og:image" content="https://en.wikibooks.org/static/images/project-logos/enwikibooks.png" />`;
     expect(imageUrlFromRecipeHtml(html, page)).toBeUndefined();
+  });
+
+  it('rewrites Wikimedia thumbs onto the upload host', () => {
+    const thumb =
+      'https://thumb.wikimedia.org/wikipedia/commons/thumb/3/36/Chimichurri3.jpg/1280px-Chimichurri3.jpg?utm_source=x';
+    expect(absoluteHttpImage(thumb, page)).toBe(
+      'https://upload.wikimedia.org/wikipedia/commons/thumb/3/36/Chimichurri3.jpg/1280px-Chimichurri3.jpg',
+    );
+  });
+});
+
+describe('canonicalizeRecipeImageUrl', () => {
+  it('leaves non-Wikimedia URLs alone', () => {
+    expect(canonicalizeRecipeImageUrl('https://cdn.example/pie.jpg')).toBe('https://cdn.example/pie.jpg');
+  });
+
+  it('adds a card-sized thumb for bare Wikimedia originals', () => {
+    expect(
+      canonicalizeRecipeImageUrl('https://upload.wikimedia.org/wikipedia/commons/d/de/Bowl.jpg'),
+    ).toBe('https://upload.wikimedia.org/wikipedia/commons/thumb/d/de/Bowl.jpg/1280px-Bowl.jpg');
+  });
+
+  it('caps oversized Wikimedia thumbs at 1280px', () => {
+    expect(
+      canonicalizeRecipeImageUrl(
+        'https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8f/Lomo.jpg/3840px-Lomo.jpg',
+      ),
+    ).toBe('https://upload.wikimedia.org/wikipedia/commons/thumb/8/8f/Lomo.jpg/1280px-Lomo.jpg');
   });
 });

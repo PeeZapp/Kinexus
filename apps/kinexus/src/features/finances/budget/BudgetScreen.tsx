@@ -35,7 +35,10 @@ import {
   txnsInMonth,
   visibleLinesForMonth,
   variableBillExpected,
+  budgetPaceHealth,
+  monthBudgetPaceHealth,
   type BudgetLineGroup,
+  type BudgetPaceHealth,
   type FinanceBudgetLine,
   type FinanceBudgetLineKind,
   type FinanceBudgetTxn,
@@ -259,6 +262,10 @@ export function BudgetScreen() {
     () => spendStatus(totals.expensePlanned, totals.expenseSpent),
     [totals.expensePlanned, totals.expenseSpent],
   );
+  const monthPace = useMemo(
+    () => monthBudgetPaceHealth(monthLines, { monthStart }),
+    [monthLines, monthStart],
+  );
   const visibleLines = useMemo(
     () => visibleLinesForMonth(monthLines, monthStart, monthView),
     [monthLines, monthStart, monthView],
@@ -406,6 +413,7 @@ export function BudgetScreen() {
               leftoverPlanned={incomeEffective - totals.expensePlanned}
               unspent={unspent}
               status={monthStatus}
+              pace={monthPace}
               currency={finances.currency}
               leftoverLabelName={surplusSink?.name ?? 'Leftover'}
               spreadPeriodical={spreadPeriodical}
@@ -497,6 +505,7 @@ export function BudgetScreen() {
               title="Income"
               groups={income}
               monthLines={monthLines}
+              monthStart={monthStart}
               currency={finances.currency}
               canManage={canManage}
               canEnter={canEnter}
@@ -509,6 +518,7 @@ export function BudgetScreen() {
               title="Expenses"
               groups={expenses}
               monthLines={monthLines}
+              monthStart={monthStart}
               currency={finances.currency}
               canManage={canManage}
               canEnter={canEnter}
@@ -761,6 +771,16 @@ export function BudgetScreen() {
             const rolled = rollupLine(option, monthLines);
             const status = spendStatus(rolled.planned, rolled.spent);
             const income = option.kind === 'income';
+            const pace = budgetPaceHealth(
+              {
+                kind: option.kind,
+                planned: rolled.planned,
+                spent: rolled.spent,
+                isBill: categoryBillMode(option, kids),
+                captureSurplus: option.captureSurplus,
+              },
+              { monthStart },
+            );
             const tracking = `${formatBudgetMoney(status.spent, finances.currency)} / ${formatBudgetMoney(status.budget, finances.currency)}`;
             const remainder = status.over
               ? income
@@ -777,7 +797,7 @@ export function BudgetScreen() {
               <Pressable
                 key={option.id}
                 accessibilityRole="button"
-                accessibilityLabel={`${option.name}, ${meta}, ${tracking}, ${remainder}`}
+                accessibilityLabel={`${option.name}, ${meta}, ${tracking}, ${remainder}${pace ? `, ${pace.label}` : ''}`}
                 onPress={() => {
                   const purpose = subPick?.purpose;
                   const standing = standingLine(option);
@@ -793,7 +813,10 @@ export function BudgetScreen() {
                 }}
                 style={({ pressed }) => [styles.subPickRow, pressed && styles.subPickRowPressed]}>
                 <View style={styles.subPickCopy}>
-                  <Text style={styles.subPickLabel}>{option.name}</Text>
+                  <View style={styles.categoryCardTitleRow}>
+                    <Text style={styles.subPickLabel}>{option.name}</Text>
+                    {pace ? <PacePip health={pace} /> : null}
+                  </View>
                   <Text style={styles.subPickMeta}>{meta}</Text>
                 </View>
                 <View style={styles.subPickFigures}>
@@ -802,6 +825,7 @@ export function BudgetScreen() {
                     style={[
                       styles.subPickRemainder,
                       !income && status.over && styles.figureDanger,
+                      !income && pace?.level === 'amber' && styles.figureWarn,
                       income && status.spent > 0 && styles.figureGood,
                     ]}>
                     {remainder}
@@ -1151,6 +1175,7 @@ function MonthStatus({
   leftoverPlanned,
   unspent,
   status,
+  pace,
   currency,
   leftoverLabelName,
   spreadPeriodical,
@@ -1162,6 +1187,7 @@ function MonthStatus({
   leftoverPlanned: number;
   unspent: number;
   status: SpendStatus;
+  pace: BudgetPaceHealth | null;
   currency: string;
   leftoverLabelName: string;
   spreadPeriodical: boolean;
@@ -1172,6 +1198,7 @@ function MonthStatus({
   const planLabel = deficit ? 'Deficit' : leftoverPlanned === 0 ? 'Balanced' : 'Surplus';
   const spendProgress = status.budget > 0 ? status.spent / status.budget : status.spent > 0 ? 1 : 0;
   const spendPct = Math.round(Math.min(100, Math.max(0, spendProgress * 100)));
+  const paceTone = pace?.level ?? (status.over ? 'red' : null);
   return (
     <View style={[styles.statusCard, deficit && styles.statusCardOver, surplus && styles.statusCardGood]}>
       <View style={styles.figures}>
@@ -1191,13 +1218,28 @@ function MonthStatus({
       </View>
       <View style={styles.hudSpendBlock}>
         <View style={styles.hudSpendHead}>
-          <Text style={[styles.hudSpendAmount, status.over && styles.figureDanger]}>
+          <Text
+            style={[
+              styles.hudSpendAmount,
+              paceTone === 'red' && styles.figureDanger,
+              paceTone === 'amber' && styles.figureWarn,
+            ]}>
             {formatBudgetMoney(status.spent, currency)}
             <Text style={styles.hudSpendOf}> / {formatBudgetMoney(status.budget, currency)}</Text>
           </Text>
-          <Text style={[styles.hudSpendPct, status.over && styles.figureDanger]}>{spendPct}%</Text>
+          <View style={styles.hudSpendMeta}>
+            {pace ? <PacePip health={pace} /> : null}
+            <Text
+              style={[
+                styles.hudSpendPct,
+                paceTone === 'red' && styles.figureDanger,
+                paceTone === 'amber' && styles.figureWarn,
+              ]}>
+              {spendPct}%
+            </Text>
+          </View>
         </View>
-        <HudBar progress={spendProgress} over={status.over} />
+        <HudBar progress={spendProgress} tone={paceTone} />
       </View>
       <View style={styles.hudDivider} />
       <View style={styles.hudSink}>
@@ -1226,12 +1268,34 @@ function MonthStatus({
   );
 }
 
-function HudBar({ progress, over }: { progress: number; over?: boolean }) {
+function HudBar({ progress, tone }: { progress: number; tone?: BudgetPaceHealth['level'] | null }) {
   const pct = Math.min(100, Math.max(0, progress * 100));
   return (
     <View style={styles.hudTrack}>
-      <View style={[styles.hudFill, over && styles.hudFillOver, { width: `${pct}%` }]} />
+      <View
+        style={[
+          styles.hudFill,
+          tone === 'amber' && styles.hudFillWarn,
+          tone === 'red' && styles.hudFillOver,
+          { width: `${pct}%` },
+        ]}
+      />
     </View>
+  );
+}
+
+function PacePip({ health }: { health: BudgetPaceHealth }) {
+  return (
+    <View
+      accessibilityRole="text"
+      accessibilityLabel={health.label}
+      style={[
+        styles.pacePip,
+        health.level === 'green' && styles.pacePipGreen,
+        health.level === 'amber' && styles.pacePipAmber,
+        health.level === 'red' && styles.pacePipRed,
+      ]}
+    />
   );
 }
 
@@ -1277,6 +1341,7 @@ function LineGroup({
   title,
   groups,
   monthLines,
+  monthStart,
   currency,
   canManage,
   canEnter,
@@ -1288,6 +1353,7 @@ function LineGroup({
   title: string;
   groups: BudgetLineGroup[];
   monthLines: FinanceBudgetLine[];
+  monthStart: string;
   currency: string;
   canManage: boolean;
   canEnter: boolean;
@@ -1306,6 +1372,7 @@ function LineGroup({
             key={group.parent.id}
             line={group.parent}
             monthLines={monthLines}
+            monthStart={monthStart}
             currency={currency}
             childCount={group.children.length}
             canManage={canManage}
@@ -1321,9 +1388,17 @@ function LineGroup({
   );
 }
 
+function categoryBillMode(line: FinanceBudgetLine, children: readonly FinanceBudgetLine[]): boolean {
+  if (children.length === 0) return Boolean(line.isBill);
+  const active = children.filter((child) => child.planned > 0 || child.spent > 0);
+  const sample = active.length > 0 ? active : children;
+  return sample.every((child) => child.isBill);
+}
+
 function BudgetLineCard({
   line,
   monthLines,
+  monthStart,
   currency,
   childCount = 0,
   canManage,
@@ -1335,6 +1410,7 @@ function BudgetLineCard({
 }: {
   line: FinanceBudgetLine;
   monthLines: FinanceBudgetLine[];
+  monthStart: string;
   currency: string;
   childCount?: number;
   canManage: boolean;
@@ -1345,8 +1421,23 @@ function BudgetLineCard({
   onOpen: () => void;
 }) {
   const grouped = childCount > 0;
+  const children = useMemo(() => (grouped ? childrenOf(monthLines, line.id) : []), [grouped, line.id, monthLines]);
   const rolled = useMemo(() => rollupLine(line, monthLines), [line, monthLines]);
   const status = spendStatus(rolled.planned, rolled.spent);
+  const pace = useMemo(
+    () =>
+      budgetPaceHealth(
+        {
+          kind: line.kind,
+          planned: rolled.planned,
+          spent: rolled.spent,
+          isBill: categoryBillMode(line, children),
+          captureSurplus: line.captureSurplus,
+        },
+        { monthStart },
+      ),
+    [children, line.captureSurplus, line.isBill, line.kind, monthStart, rolled.planned, rolled.spent],
+  );
   const capture = Boolean(line.captureSurplus);
   const expected = !grouped && variableBillExpected({ ...line, ...rolled });
   const schedule = grouped
@@ -1362,7 +1453,10 @@ function BudgetLineCard({
     <View style={styles.categoryCard}>
       <Pressable onPress={onOpen} accessibilityRole="button" style={styles.categoryCardTap}>
         <View style={styles.categoryCardHead}>
-          <Text style={styles.lineName}>{line.name}</Text>
+          <View style={styles.categoryCardTitleRow}>
+            <Text style={styles.lineName}>{line.name}</Text>
+            {pace ? <PacePip health={pace} /> : null}
+          </View>
           {schedule ? <Text style={styles.lineMeta}>{schedule}</Text> : null}
         </View>
         <View style={styles.lineFigures}>
@@ -1642,11 +1736,13 @@ const styles = StyleSheet.create({
   },
   figureHint: { color: colors.accent, fontSize: 11, fontWeight: '700' },
   figureDanger: { color: colors.danger },
+  figureWarn: { color: colors.warning },
   figureGood: { color: colors.accent },
   hudSpendBlock: { gap: 8 },
   hudSpendHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 12 },
   hudSpendAmount: { color: colors.text, fontSize: 13, fontWeight: '800' },
   hudSpendOf: { color: colors.textMuted, fontWeight: '600' },
+  hudSpendMeta: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   hudSpendPct: { color: colors.textMuted, fontSize: 12, fontWeight: '800', letterSpacing: 0.4 },
   hudTrack: {
     height: 10,
@@ -1659,9 +1755,22 @@ const styles = StyleSheet.create({
     borderRadius: 5,
     backgroundColor: colors.accent,
   },
+  hudFillWarn: {
+    backgroundColor: colors.warning,
+  },
   hudFillOver: {
     backgroundColor: colors.danger,
   },
+  pacePip: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: colors.textDim,
+  },
+  pacePipGreen: { backgroundColor: colors.accent },
+  pacePipAmber: { backgroundColor: colors.warning },
+  pacePipRed: { backgroundColor: colors.danger },
+  categoryCardTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   hudDivider: {
     height: StyleSheet.hairlineWidth,
     backgroundColor: colors.border,

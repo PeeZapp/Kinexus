@@ -78,6 +78,9 @@ export type PublicProfile = {
   permanentId: string;
   handle: string;
   avatarPreset: string | null;
+  avatarSource?: 'preset' | 'google' | 'facebook' | null;
+  avatarGoogleUrl?: string | null;
+  avatarFacebookId?: string | null;
   isVerified: boolean;
   bio: string | null;
   links: PublicProfileLink[];

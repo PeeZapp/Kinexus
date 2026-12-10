@@ -25,6 +25,9 @@ type ProfileRow = {
   permanent_id: string;
   handle: string;
   avatar_preset: string | null;
+  avatar_source?: string | null;
+  avatar_google_url?: string | null;
+  avatar_facebook_id?: string | null;
   is_verified: boolean;
   bio: string | null;
   links: unknown;
@@ -68,11 +71,24 @@ function parseLinks(value: unknown): PublicProfileLink[] {
   return out;
 }
 
+function mapAvatarSource(value: unknown): 'preset' | 'google' | 'facebook' | null {
+  if (value === 'google' || value === 'facebook' || value === 'preset') return value;
+  return null;
+}
+
 function mapProfile(row: ProfileRow): PublicProfile {
+  const avatarSource = mapAvatarSource(row.avatar_source);
   return {
     permanentId: row.permanent_id,
     handle: row.handle,
     avatarPreset: row.avatar_preset,
+    avatarSource,
+    avatarGoogleUrl:
+      avatarSource === 'google' && typeof row.avatar_google_url === 'string' ? row.avatar_google_url : null,
+    avatarFacebookId:
+      avatarSource === 'facebook' && typeof row.avatar_facebook_id === 'string'
+        ? row.avatar_facebook_id
+        : null,
     isVerified: Boolean(row.is_verified),
     bio: row.bio,
     links: parseLinks(row.links),

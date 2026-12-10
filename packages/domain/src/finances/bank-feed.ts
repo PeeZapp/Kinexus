@@ -126,7 +126,10 @@ export type BankFeedAccount = {
   providerName: string | null;
   maskedNumber: string | null;
   productCategory: string | null;
+  /** Include this account’s transactions in Budget. */
   enabled: boolean;
+  /** Mirror this account’s balance on Assets (independent of Budget). */
+  assetsEnabled: boolean;
   /** Linked Assets row when this feed account is tracked on the books. */
   financeAccountId: string | null;
   balance: number | null;

@@ -7,6 +7,8 @@ import {
   familyReviewAverage,
   filterWatchlistEntries,
   isWatchedList,
+  normalizeWatchedPlacement,
+  watchedPlacementFromItem,
   watchedScope,
   groupWatchlistProviders,
   parseStoredProviders,
@@ -70,6 +72,8 @@ function item(partial: Partial<WatchlistItem> & Pick<WatchlistItem, 'id' | 'list
     status: 'want',
     notes: null,
     addedAt: '2026-01-02',
+    withFamily: false,
+    watchedVisibility: null,
     ...partial,
   };
 }
@@ -205,13 +209,46 @@ describe('watchlist entries', () => {
 
   it('tells watched lists apart from queues', () => {
     const family = list({ id: 'fam', name: 'Family', kind: 'watched_family' });
-    const mine = list({ id: 'me', name: 'Private', kind: 'watched_private', visibility: 'private' });
+    const mine = list({ id: 'me', name: 'Watched', kind: 'watched_private', visibility: 'private' });
     const queue = list({ id: 'q', name: 'Weekend' });
     expect(isWatchedList(family)).toBe(true);
     expect(isWatchedList(queue)).toBe(false);
     expect(watchedScope(family)).toBe('family');
     expect(watchedScope(mine)).toBe('private');
     expect(watchedScope(queue)).toBeNull();
+  });
+
+  it('normalizes watched placement without exclusive homes', () => {
+    expect(normalizeWatchedPlacement({ context: 'alone', visibility: 'only_me' })).toEqual({
+      context: 'alone',
+      visibility: 'only_me',
+      onFamilyList: false,
+    });
+    expect(normalizeWatchedPlacement({ context: 'alone', visibility: 'family' })).toEqual({
+      context: 'alone',
+      visibility: 'family',
+      onFamilyList: false,
+    });
+    expect(normalizeWatchedPlacement({ context: 'alone', visibility: 'public' })).toEqual({
+      context: 'alone',
+      visibility: 'public',
+      onFamilyList: false,
+    });
+    expect(normalizeWatchedPlacement({ context: 'family', visibility: 'only_me' })).toEqual({
+      context: 'family',
+      visibility: 'family',
+      onFamilyList: true,
+    });
+    expect(watchedPlacementFromItem({ withFamily: true, watchedVisibility: 'family', published: true })).toEqual({
+      context: 'family',
+      visibility: 'public',
+      onFamilyList: true,
+    });
+    expect(watchedPlacementFromItem({ withFamily: false, watchedVisibility: null })).toEqual({
+      context: 'alone',
+      visibility: 'only_me',
+      onFamilyList: false,
+    });
   });
 
   it('picks the best YouTube trailer', () => {

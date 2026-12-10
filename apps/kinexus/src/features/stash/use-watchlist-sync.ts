@@ -16,7 +16,8 @@ import {
   serializeWatchlistProviders,
   viewerAudience,
   watchlistGlobalPublishError,
-  type WatchedScope,
+  type WatchedContext,
+  type WatchedVisibility,
   type WatchlistItemStatus,
   type WatchlistList,
   type WatchlistResolvedTitle,
@@ -25,6 +26,7 @@ import {
   type WatchlistTitle,
   type WatchlistVisibility,
   isWatchlistScore,
+  normalizeWatchedPlacement,
   WATCHLIST_REVIEW_LIMIT,
 } from '@kinexus/domain';
 
@@ -349,7 +351,7 @@ export function useWatchlistSync() {
     }
 
     const familyId = await ensure('watched_family', 'Family', 'household');
-    const privateId = await ensure('watched_private', 'Private', 'private');
+    const privateId = await ensure('watched_private', 'Watched', 'private');
     await queryClient.invalidateQueries({ queryKey: listsKey(householdId) });
     return { familyId, privateId };
   }, [householdId, queryClient]);
@@ -395,14 +397,17 @@ export function useWatchlistSync() {
     async (input: {
       hit: WatchlistSearchHit;
       sourceUrl?: string | null;
-      scope: WatchedScope;
+      context: WatchedContext;
+      visibility: WatchedVisibility;
       sourceItemId?: string | null;
       queueListId?: string | null;
     }): Promise<string> => {
       if (!householdId || !supabase || !userId) throw new Error('Sign in to keep a watched list');
       const { familyId, privateId } = await ensureWatchedLists();
-      const targetId = input.scope === 'family' ? familyId : privateId;
-      const otherId = input.scope === 'family' ? privateId : familyId;
+      const placement = normalizeWatchedPlacement({
+        context: input.context,
+        visibility: input.visibility,
+      });
       const resolved = await lookupWatchlistCatalog({
         tmdbId: input.hit.tmdbId,
         mediaType: input.hit.mediaType,
@@ -427,34 +432,66 @@ export function useWatchlistSync() {
         .eq('title_id', titleId);
       throwIfError(error);
       const saved = rows ?? [];
-      const target = saved.find((row) => row.list_id === targetId);
-      if (!target) {
-        const { error: insertError } = await supabase.from('watchlist_items').insert({
-          id: Crypto.randomUUID(),
-          household_id: householdId,
-          list_id: targetId,
-          title_id: titleId,
-          added_by: userId,
-          status: 'watched',
-        });
-        throwIfError(insertError);
-      } else if (target.status !== 'watched') {
-        const { error: updateError } = await supabase.from('watchlist_items').update({ status: 'watched' }).eq('id', target.id);
+
+      async function ensureOnList(
+        listId: string,
+        attrs?: { withFamily: boolean; watchedVisibility: WatchedVisibility },
+      ) {
+        const existing = saved.find((row) => row.list_id === listId);
+        if (!existing) {
+          const { error: insertError } = await supabase!.from('watchlist_items').insert({
+            id: Crypto.randomUUID(),
+            household_id: householdId!,
+            list_id: listId,
+            title_id: titleId,
+            added_by: userId!,
+            status: 'watched',
+            with_family: attrs?.withFamily ?? false,
+            watched_visibility: attrs?.watchedVisibility ?? null,
+          });
+          throwIfError(insertError);
+          return;
+        }
+        const patch: Database['public']['Tables']['watchlist_items']['Update'] = {};
+        if (existing.status !== 'watched') patch.status = 'watched';
+        if (attrs) {
+          patch.with_family = attrs.withFamily;
+          patch.watched_visibility = attrs.watchedVisibility;
+        }
+        if (Object.keys(patch).length === 0) return;
+        const { error: updateError } = await supabase!.from('watchlist_items').update(patch).eq('id', existing.id);
         throwIfError(updateError);
       }
-      const other = saved.find((row) => row.list_id === otherId);
-      if (other) {
-        const { error: deleteError } = await supabase.from('watchlist_items').delete().eq('id', other.id);
-        throwIfError(deleteError);
+
+      await ensureOnList(privateId, {
+        withFamily: placement.context === 'family',
+        watchedVisibility: placement.visibility,
+      });
+
+      if (placement.onFamilyList) {
+        await ensureOnList(familyId);
+      } else {
+        const familyRow = saved.find((row) => row.list_id === familyId);
+        if (familyRow) {
+          const { error: deleteError } = await supabase.from('watchlist_items').delete().eq('id', familyRow.id);
+          throwIfError(deleteError);
+        }
       }
-      if (input.sourceItemId && input.sourceItemId !== other?.id && input.sourceItemId !== target?.id) {
+
+      const history = saved.find((row) => row.list_id === privateId);
+      const familyRow = saved.find((row) => row.list_id === familyId);
+      if (
+        input.sourceItemId &&
+        input.sourceItemId !== history?.id &&
+        input.sourceItemId !== familyRow?.id
+      ) {
         const { error: statusError } = await supabase
           .from('watchlist_items')
           .update({ status: 'watched' })
           .eq('id', input.sourceItemId);
         throwIfError(statusError);
       }
-      if (input.queueListId && input.queueListId !== targetId && input.queueListId !== otherId) {
+      if (input.queueListId && input.queueListId !== privateId && input.queueListId !== familyId) {
         const queued = saved.find((row) => row.list_id === input.queueListId);
         if (!queued) {
           const { error: queueError } = await supabase.from('watchlist_items').insert({
@@ -479,6 +516,22 @@ export function useWatchlistSync() {
       return titleId;
     },
     [country, ensureWatchedLists, householdId, queryClient, upsertTitle, userId],
+  );
+
+  const removeWatched = useCallback(
+    async (titleId: string) => {
+      if (!householdId || !supabase || !userId) throw new Error('Sign in to keep a watched list');
+      const { familyId, privateId } = await ensureWatchedLists();
+      const { error } = await supabase
+        .from('watchlist_items')
+        .delete()
+        .eq('household_id', householdId)
+        .eq('title_id', titleId)
+        .in('list_id', [familyId, privateId]);
+      throwIfError(error);
+      await invalidate();
+    },
+    [ensureWatchedLists, householdId, invalidate, userId],
   );
 
   const addTitleToList = useCallback(
@@ -723,5 +776,6 @@ export function useWatchlistSync() {
     deleteReview,
     ensureWatchedLists,
     placeWatched,
+    removeWatched,
   };
 }

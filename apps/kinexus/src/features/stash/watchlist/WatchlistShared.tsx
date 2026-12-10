@@ -17,8 +17,9 @@ import {
 } from '@kinexus/domain';
 
 import { CreatorSearchHits } from '@/src/features/creators/CreatorSearchHits';
-import { Btn, Pill } from '@/src/features/household/ui';
+import { Pill } from '@/src/features/household/ui';
 import { FilterBar, FilterDropdown, useFilterMenus } from '@/src/features/shell/FilterMenu';
+import { PrivateSplit } from '@/src/features/shell/PrivateSection';
 import { colors, radius, space } from '@/src/features/shell/theme';
 import { StashPhoto } from '@/src/features/stash/StashShared';
 import type { WatchlistPersonHit, WatchlistSearchHitWithRole } from '@/src/features/stash/watchlist-api';
@@ -55,14 +56,10 @@ export function WatchlistDetailToolbar({
   addingKey,
   onListKeys,
   onPickHit,
-  searchPlaceholder = 'Search movies, shows, or people',
+  searchPlaceholder = 'Search or add',
   showStatus = true,
   addLabel = 'Add',
   onListLabel = 'On list',
-  listQuery,
-  setListQuery,
-  findInList,
-  onToggleFindInList,
   status,
   setStatus,
   mediaType,
@@ -89,10 +86,6 @@ export function WatchlistDetailToolbar({
   showStatus?: boolean;
   addLabel?: string;
   onListLabel?: string;
-  listQuery: string;
-  setListQuery: (v: string) => void;
-  findInList: boolean;
-  onToggleFindInList: () => void;
   status: WatchlistItemStatus | null;
   setStatus: (status: WatchlistItemStatus | null) => void;
   mediaType: WatchlistMediaType | null;
@@ -235,27 +228,7 @@ export function WatchlistDetailToolbar({
             onSelect={pick(setProviderId)}
           />
         ) : null}
-        <Pressable
-          onPress={onToggleFindInList}
-          style={[styles.findBtn, (findInList || listQuery.trim().length > 0) && styles.findBtnActive]}>
-          <Text style={[styles.findBtnLabel, (findInList || listQuery.trim().length > 0) && styles.findBtnLabelActive]}>
-            Find in list
-          </Text>
-        </Pressable>
       </FilterBar>
-
-      {findInList ? (
-        <TextInput
-          value={listQuery}
-          onChangeText={setListQuery}
-          placeholder="Search titles in this list"
-          placeholderTextColor={colors.textDim}
-          style={styles.listSearch}
-          autoCapitalize="none"
-          autoCorrect={false}
-          clearButtonMode="while-editing"
-        />
-      ) : null}
     </View>
   );
 }
@@ -264,10 +237,18 @@ export function WatchlistSectionTitle({ label }: { label: string }) {
   return <Text style={styles.listsLabel}>{label}</Text>;
 }
 
+const WATCHED_MEDIA_TABS: { id: WatchlistMediaType | null; label: string }[] = [
+  { id: null, label: 'All' },
+  { id: 'movie', label: 'Movies' },
+  { id: 'tv', label: 'Series' },
+];
+
 export function WatchedHomeSection({
   cards,
   query,
   setQuery,
+  mediaType = null,
+  setMediaType,
   hits,
   searching,
   message,
@@ -284,6 +265,8 @@ export function WatchedHomeSection({
   cards: readonly WatchlistListCardModel[];
   query: string;
   setQuery: (value: string) => void;
+  mediaType?: WatchlistMediaType | null;
+  setMediaType?: (type: WatchlistMediaType | null) => void;
   hits: readonly WatchlistSearchHitWithRole[];
   searching: boolean;
   message: string | null;
@@ -298,18 +281,42 @@ export function WatchedHomeSection({
   hideHeading?: boolean;
 }) {
   const showResults = query.trim().length >= 2;
+  const scopedHits = mediaType ? hits.filter((hit) => hit.mediaType === mediaType) : hits;
   return (
     <View style={styles.watched}>
       {hideHeading ? null : (
         <View style={styles.watchedHead}>
           <Text style={styles.watchedTitle}>Watched</Text>
-          <Text style={styles.watchedHint}>Private stays with you. Family is shared.</Text>
+          <Text style={styles.watchedHint}>Your history and family diary.</Text>
         </View>
       )}
+      {setMediaType ? (
+        <View style={styles.mediaTabs}>
+          {WATCHED_MEDIA_TABS.map((tab) => {
+            const on = tab.id === mediaType;
+            return (
+              <Pressable
+                key={tab.label}
+                onPress={() => setMediaType(tab.id)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: on }}
+                style={[styles.mediaTab, on && styles.mediaTabOn]}>
+                <Text style={[styles.mediaTabLabel, on && styles.mediaTabLabelOn]}>{tab.label}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
       <TextInput
         value={query}
         onChangeText={setQuery}
-        placeholder="Log a movie, show, or person"
+        placeholder={
+          mediaType === 'movie'
+            ? 'Log a movie or person'
+            : mediaType === 'tv'
+              ? 'Log a series or person'
+              : 'Log a movie, show, or person'
+        }
         placeholderTextColor={colors.textDim}
         style={styles.search}
         autoCapitalize="none"
@@ -319,8 +326,13 @@ export function WatchedHomeSection({
       />
       {showResults ? (
         <View style={styles.results}>
-          {searching && hits.length === 0 ? <Text style={styles.resultStatus}>Searching…</Text> : null}
+          {searching && scopedHits.length === 0 ? <Text style={styles.resultStatus}>Searching…</Text> : null}
           {!searching && message ? <Text style={styles.resultStatus}>{message}</Text> : null}
+          {!searching && !message && scopedHits.length === 0 && hits.length > 0 ? (
+            <Text style={styles.resultStatus}>
+              {mediaType === 'movie' ? 'No movies in these results.' : 'No series in these results.'}
+            </Text>
+          ) : null}
           {people.length > 1 && onPersonId ? (
             <View style={styles.peoplePills}>
               {people.map((person) => (
@@ -333,10 +345,10 @@ export function WatchedHomeSection({
               ))}
             </View>
           ) : null}
-          {personName && hits.length > 0 ? (
+          {personName && scopedHits.length > 0 ? (
             <Text style={styles.resultStatus}>Movies with {personName}</Text>
           ) : null}
-          {hits.map((hit) => {
+          {scopedHits.map((hit) => {
             const poster = tmdbImageUrl(hit.posterPath, 'w92');
             return (
               <Pressable
@@ -360,19 +372,24 @@ export function WatchedHomeSection({
                     </Text>
                   ) : null}
                 </View>
-                <Text style={styles.hitAction}>Add</Text>
+                <Text style={styles.hitAction}>Log</Text>
               </Pressable>
             );
           })}
         </View>
       ) : null}
-      <View style={styles.watchedRow}>
-        {cards.map((list) => (
-          <View key={list.id} style={styles.watchedSlot}>
-            <WatchlistListCard list={list} wide={wide} onPress={() => onOpenList(list.id)} />
+      <PrivateSplit
+        items={cards}
+        render={(visible) => (
+          <View style={styles.watchedRow}>
+            {visible.map((list) => (
+              <View key={list.id} style={styles.watchedSlot}>
+                <WatchlistListCard list={list} wide={wide} onPress={() => onOpenList(list.id)} />
+              </View>
+            ))}
           </View>
-        ))}
-      </View>
+        )}
+      />
     </View>
   );
 }
@@ -412,34 +429,6 @@ export function WatchlistListCard({
         ) : null}
       </View>
     </Pressable>
-  );
-}
-
-export function WatchlistIdeaActions({
-  onLookup,
-  onNext,
-  onSurprise,
-  onLike,
-  onServices,
-  servicesLabel,
-  disabled,
-}: {
-  onLookup: () => void;
-  onNext: () => void;
-  onSurprise: () => void;
-  onLike: () => void;
-  onServices: () => void;
-  servicesLabel: string;
-  disabled?: boolean;
-}) {
-  return (
-    <View style={styles.ideaRow}>
-      <Btn label="Look up" variant="ghost" onPress={onLookup} disabled={disabled} />
-      <Btn label="What next" variant="secondary" onPress={onNext} disabled={disabled} />
-      <Btn label="Surprise me" variant="ghost" onPress={onSurprise} disabled={disabled} />
-      <Btn label="Something like this" variant="ghost" onPress={onLike} disabled={disabled} />
-      <Btn label={servicesLabel} variant="ghost" onPress={onServices} disabled={disabled} />
-    </View>
   );
 }
 
@@ -560,11 +549,28 @@ export function WatchlistAttribution({
 }
 
 const styles = StyleSheet.create({
-  ideaRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   watched: { gap: 12 },
   watchedHead: { gap: 2 },
   watchedTitle: { color: colors.text, fontSize: 16, fontWeight: '800' },
   watchedHint: { color: colors.textMuted, fontSize: 13 },
+  mediaTabs: {
+    flexDirection: 'row',
+    backgroundColor: colors.bg,
+    borderRadius: 10,
+    padding: 3,
+    gap: 2,
+  },
+  mediaTab: {
+    flex: 1,
+    minHeight: 36,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  mediaTabOn: { backgroundColor: colors.accentSoft },
+  mediaTabLabel: { color: colors.textMuted, fontSize: 12, fontWeight: '700', textAlign: 'center' },
+  mediaTabLabelOn: { color: colors.accent },
   watchedRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md },
   watchedSlot: { flex: 1, minWidth: 160, maxWidth: 300 },
   listsLabel: { color: colors.text, fontSize: 16, fontWeight: '800', marginTop: 8 },
@@ -619,34 +625,6 @@ const styles = StyleSheet.create({
   hitMeta: { color: colors.textMuted, fontSize: 12 },
   hitAction: { color: colors.accent, fontSize: 13, fontWeight: '800', paddingHorizontal: 8 },
   hitActionDone: { color: colors.textDim, fontWeight: '700' },
-  findBtn: {
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.bgHover,
-    paddingVertical: 7,
-    paddingHorizontal: 12,
-    minHeight: 34,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  findBtnActive: {
-    borderColor: colors.accent,
-    backgroundColor: colors.accentSoft,
-  },
-  findBtnLabel: { color: colors.textMuted, fontSize: 13, fontWeight: '700' },
-  findBtnLabelActive: { color: colors.accent },
-  listSearch: {
-    backgroundColor: colors.bg,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.sm,
-    color: colors.textMuted,
-    fontSize: 13,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    minHeight: 34,
-  },
   listCard: {
     backgroundColor: colors.bgCard,
     borderWidth: 1,

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { mediaTypeLabel, tmdbImageUrl } from '@kinexus/domain';
@@ -16,6 +16,11 @@ import type { WatchlistLayoutProps } from '@/src/features/stash/watchlist/Watchl
 import { WatchlistListCard, WatchedHomeSection } from '@/src/features/stash/watchlist/WatchlistShared';
 import { CuratedListSection } from '@/src/features/stash/watchlist/CuratedLists';
 import { GlobalListsSection } from '@/src/features/stash/watchlist/GlobalSocial';
+import {
+  dismissStreamingServicesNudge,
+  loadStreamingServicesNudgeDismissed,
+} from '@/src/features/stash/watchlist-prefs';
+import { useAuth } from '@/src/lib/auth';
 
 export type WatchlistHomeTab = 'lists' | 'watched' | 'curated' | 'social';
 
@@ -177,10 +182,52 @@ function ListsSearch({ props }: { props: WatchlistLayoutProps }) {
   );
 }
 
+function ServicesSetupBanner({
+  visible,
+  onSet,
+  onDismiss,
+}: {
+  visible: boolean;
+  onSet: () => void;
+  onDismiss: () => void;
+}) {
+  if (!visible) return null;
+  return (
+    <View style={styles.servicesBanner}>
+      <Text style={styles.servicesBannerText}>Set streaming services for better recommendations</Text>
+      <View style={styles.servicesBannerActions}>
+        <Pressable onPress={onSet} accessibilityRole="button">
+          <Text style={styles.servicesBannerSet}>Set</Text>
+        </Pressable>
+        <Pressable onPress={onDismiss} accessibilityRole="button" accessibilityLabel="Dismiss">
+          <Text style={styles.servicesBannerDismiss}>Dismiss</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
 export function WatchlistHome({ props, wide }: { props: WatchlistLayoutProps; wide?: boolean }) {
-  const [tab, setTab] = useState<WatchlistHomeTab>('lists');
+  const { user } = useAuth();
+  const tab = props.homeTab;
+  const setTab = props.setHomeTab;
   const [findOpen, setFindOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [servicesNudgeDismissed, setServicesNudgeDismissed] = useState(true);
+
+  useEffect(() => {
+    if (!user || props.servicesSet) {
+      setServicesNudgeDismissed(true);
+      return;
+    }
+    let cancelled = false;
+    void loadStreamingServicesNudgeDismissed(user.id).then((dismissed) => {
+      if (!cancelled) setServicesNudgeDismissed(dismissed);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [props.servicesSet, user]);
 
   const findActions: MoreAction[] = [
     { label: 'Look up', onPress: props.onLookup },
@@ -196,9 +243,10 @@ export function WatchlistHome({ props, wide }: { props: WatchlistLayoutProps; wi
   if (props.onExport) {
     moreActions.push({ label: props.exportLabel ?? 'Export', onPress: props.onExport });
   }
-  moreActions.push({ label: props.servicesLabel, onPress: props.onServices });
+  moreActions.push({ label: 'Services', onPress: props.onServices });
 
   const writeDisabled = !props.online || Boolean(props.previewOnly);
+  const showServicesNudge = !props.servicesSet && !servicesNudgeDismissed && !props.previewOnly;
 
   return (
     <>
@@ -231,6 +279,14 @@ export function WatchlistHome({ props, wide }: { props: WatchlistLayoutProps; wi
               style={styles.actionBtn}
             />
           </ActionRow>
+          <ServicesSetupBanner
+            visible={showServicesNudge}
+            onSet={props.onServices}
+            onDismiss={() => {
+              setServicesNudgeDismissed(true);
+              if (user) void dismissStreamingServicesNudge(user.id);
+            }}
+          />
           {props.previewOnly ? <Text style={styles.previewHint}>Preview only</Text> : null}
           <ListsSearch props={props} />
           {props.listCards.length === 0 ? (
@@ -272,6 +328,8 @@ export function WatchlistHome({ props, wide }: { props: WatchlistLayoutProps; wi
           cards={props.watchedCards}
           query={props.watchedQuery}
           setQuery={props.setWatchedQuery}
+          mediaType={props.watchedMediaType}
+          setMediaType={props.setWatchedMediaType}
           hits={props.watchedHits}
           searching={props.watchedSearching}
           message={props.watchedMessage}
@@ -291,6 +349,8 @@ export function WatchlistHome({ props, wide }: { props: WatchlistLayoutProps; wi
         <CuratedListSection
           query={props.curatedQuery}
           setQuery={props.setCuratedQuery}
+          mediaType={props.curatedMediaType}
+          setMediaType={props.setCuratedMediaType}
           matches={props.curatedMatches}
           wide={wide}
           onOpen={props.onOpenCurated}
@@ -302,6 +362,7 @@ export function WatchlistHome({ props, wide }: { props: WatchlistLayoutProps; wi
         <GlobalListsSection
           allowedAudience={props.allowedAudience}
           viewerId={props.viewerId}
+          country={props.country}
           wide={wide}
           onOpen={props.onOpenGlobalList}
           hideHeading
@@ -333,6 +394,21 @@ const styles = StyleSheet.create({
   listStack: { gap: space.md },
   listGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md },
   actionBtn: { flexGrow: 1, flexBasis: '30%', minWidth: 96 },
+  servicesBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.bgElevated,
+  },
+  servicesBannerText: { flex: 1, color: colors.text, fontSize: 13, fontWeight: '600' },
+  servicesBannerActions: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  servicesBannerSet: { color: colors.accent, fontSize: 13, fontWeight: '800' },
+  servicesBannerDismiss: { color: colors.textMuted, fontSize: 12, fontWeight: '700' },
   previewHint: { color: colors.textMuted, fontSize: 12, fontWeight: '600' },
   searchBlock: { gap: 8 },
   search: {

@@ -1,16 +1,18 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
   familyReviewAverage,
   mediaTypeLabel,
+  normalizeWatchedPlacement,
   tmdbImageUrl,
-  type WatchedScope,
+  type WatchedContext,
+  type WatchedVisibility,
   type WatchlistReview,
   type WatchlistSearchHit,
 } from '@kinexus/domain';
 
-import { Btn, Field, Pill } from '@/src/features/household/ui';
+import { Btn, Field } from '@/src/features/household/ui';
 import { Sheet } from '@/src/features/meals/meals-kit';
 import { colors, radius } from '@/src/features/shell/theme';
 
@@ -19,12 +21,11 @@ const SCORES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
 export function WatchedSheet({
   visible,
   hit,
-  savedScope,
   savedItemId,
-  initialScope,
+  initialContext,
+  initialVisibility,
   myReview,
   otherScores,
-  published = true,
   onClose,
   onSave,
   onRemove,
@@ -33,51 +34,60 @@ export function WatchedSheet({
 }: {
   visible: boolean;
   hit: WatchlistSearchHit | null;
-  savedScope: WatchedScope | null;
   savedItemId: string | null;
-  initialScope: WatchedScope;
+  initialContext: WatchedContext;
+  initialVisibility: WatchedVisibility;
   myReview: WatchlistReview | null;
   otherScores: readonly number[];
-  published?: boolean;
   onClose: () => void;
   onSave: (
-    scope: WatchedScope,
+    placement: { context: WatchedContext; visibility: WatchedVisibility },
     review: { score: number | null; body: string },
-    opts: { showOnProfile: boolean },
   ) => Promise<void>;
   onRemove: (itemId: string) => Promise<void>;
   busy?: boolean;
   error?: string | null;
 }) {
-  const [scope, setScope] = useState<WatchedScope>(initialScope);
+  const [context, setContext] = useState<WatchedContext>(initialContext);
+  const [visibility, setVisibility] = useState<WatchedVisibility>(initialVisibility);
   const [score, setScore] = useState<number | null>(myReview?.score ?? null);
   const [body, setBody] = useState(myReview?.body ?? '');
-  const [showOnProfile, setShowOnProfile] = useState(true);
-  const profileTouched = useRef(false);
 
   useEffect(() => {
     if (!visible) return;
-    profileTouched.current = false;
-  }, [hit?.mediaType, hit?.tmdbId, visible]);
-
-  useEffect(() => {
-    if (!visible) return;
-    setScope(initialScope);
+    const next = normalizeWatchedPlacement({ context: initialContext, visibility: initialVisibility });
+    setContext(next.context);
+    setVisibility(next.visibility);
     setScore(myReview?.score ?? null);
     setBody(myReview?.body ?? '');
-  }, [hit?.mediaType, hit?.tmdbId, initialScope, myReview?.body, myReview?.score, myReview?.updatedAt, visible]);
-
-  useEffect(() => {
-    if (!visible || profileTouched.current) return;
-    setShowOnProfile(published);
-  }, [hit?.mediaType, hit?.tmdbId, published, visible]);
+  }, [
+    hit?.mediaType,
+    hit?.tmdbId,
+    initialContext,
+    initialVisibility,
+    myReview?.body,
+    myReview?.score,
+    myReview?.updatedAt,
+    visible,
+  ]);
 
   if (!hit) return null;
+  const placement = normalizeWatchedPlacement({ context, visibility });
   const poster = tmdbImageUrl(hit.posterPath, 'w185');
   const previewScores = score == null ? otherScores : [...otherScores, score];
-  const average = scope === 'family' ? familyReviewAverage(previewScores) : null;
-  const movingOffFamily = savedScope === 'family' && scope === 'private';
-  const sharing = savedScope === 'private' && scope === 'family';
+  const average = placement.context === 'family' ? familyReviewAverage(previewScores) : null;
+
+  function pickContext(next: WatchedContext) {
+    const normalized = normalizeWatchedPlacement({ context: next, visibility });
+    setContext(normalized.context);
+    setVisibility(normalized.visibility);
+  }
+
+  function pickVisibility(next: WatchedVisibility) {
+    const normalized = normalizeWatchedPlacement({ context, visibility: next });
+    setContext(normalized.context);
+    setVisibility(normalized.visibility);
+  }
 
   return (
     <Sheet visible={visible} title={savedItemId ? 'Watched' : 'Add to watched'} onClose={onClose}>
@@ -93,24 +103,36 @@ export function WatchedSheet({
           </View>
         </View>
 
-        <Text style={styles.label}>Save to</Text>
+        <Text style={styles.label}>With whom</Text>
+        <View style={styles.choices}>
+          <Choice title="Alone" active={placement.context === 'alone'} onPress={() => pickContext('alone')} />
+          <Choice
+            title="With family"
+            active={placement.context === 'family'}
+            onPress={() => pickContext('family')}
+          />
+        </View>
+        {average != null ? <Text style={styles.average}>Family score {average}</Text> : null}
+
+        <Text style={styles.label}>Visibility</Text>
         <View style={styles.choices}>
           <Choice
-            title="Private"
-            body="Only you"
-            active={scope === 'private'}
-            onPress={() => setScope('private')}
+            title="Only me"
+            active={placement.visibility === 'only_me'}
+            onPress={() => pickVisibility('only_me')}
+            disabled={placement.context === 'family'}
           />
           <Choice
             title="Family"
-            body="Shared"
-            active={scope === 'family'}
-            onPress={() => setScope('family')}
+            active={placement.visibility === 'family'}
+            onPress={() => pickVisibility('family')}
+          />
+          <Choice
+            title="Profile"
+            active={placement.visibility === 'public'}
+            onPress={() => pickVisibility('public')}
           />
         </View>
-        {movingOffFamily ? <Text style={styles.hint}>Only you will see this. It leaves the family list.</Text> : null}
-        {sharing ? <Text style={styles.hint}>The family can see this and add their own scores.</Text> : null}
-        {average != null ? <Text style={styles.average}>Family score {average}</Text> : null}
 
         <Text style={styles.label}>Review · optional</Text>
         <View style={styles.scores}>
@@ -136,29 +158,6 @@ export function WatchedSheet({
           autoCorrect
         />
 
-        <Text style={styles.label}>Public profile</Text>
-        <View style={styles.choices}>
-          <Pill
-            label="Show on my profile"
-            active={showOnProfile}
-            onPress={() => {
-              profileTouched.current = true;
-              setShowOnProfile(true);
-            }}
-          />
-          <Pill
-            label="Keep private"
-            active={!showOnProfile}
-            onPress={() => {
-              profileTouched.current = true;
-              setShowOnProfile(false);
-            }}
-          />
-        </View>
-        <Text style={styles.hint}>
-          The score and note above are the public review on your profile. Real names stay hidden.
-        </Text>
-
         {error ? <Text style={styles.error}>{error}</Text> : null}
         <View style={styles.actions}>
           <View style={styles.action}>
@@ -166,20 +165,20 @@ export function WatchedSheet({
           </View>
           <View style={styles.action}>
             <Btn
-              label={savedItemId ? 'Save' : scope === 'family' ? 'Add to family' : 'Add to private'}
-              onPress={() => void onSave(scope, { score, body }, { showOnProfile })}
+              label={savedItemId ? 'Save' : 'Add to watched'}
+              onPress={() =>
+                void onSave(
+                  { context: placement.context, visibility: placement.visibility },
+                  { score, body },
+                )
+              }
               busy={busy}
               disabled={busy}
             />
           </View>
         </View>
         {savedItemId ? (
-          <Btn
-            label={savedScope === 'family' ? 'Remove from family' : 'Remove from private'}
-            variant="ghost"
-            onPress={() => void onRemove(savedItemId)}
-            disabled={busy}
-          />
+          <Btn label="Remove from watched" variant="ghost" onPress={() => void onRemove(savedItemId)} disabled={busy} />
         ) : null}
       </View>
     </Sheet>
@@ -188,19 +187,23 @@ export function WatchedSheet({
 
 function Choice({
   title,
-  body,
   active,
   onPress,
+  disabled,
 }: {
   title: string;
-  body: string;
   active: boolean;
   onPress: () => void;
+  disabled?: boolean;
 }) {
   return (
-    <Pressable onPress={onPress} style={[styles.choice, active && styles.choiceOn]}>
-      <Text style={[styles.choiceTitle, active && styles.choiceTitleOn]}>{title}</Text>
-      <Text style={styles.choiceBody}>{body}</Text>
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      style={[styles.choice, active && styles.choiceOn, disabled && styles.choiceDisabled]}>
+      <Text style={[styles.choiceTitle, active && styles.choiceTitleOn, disabled && styles.choiceTitleDisabled]}>
+        {title}
+      </Text>
     </Pressable>
   );
 }
@@ -213,21 +216,25 @@ const styles = StyleSheet.create({
   title: { color: colors.text, fontSize: 18, fontWeight: '800' },
   hint: { color: colors.textMuted, fontSize: 13, lineHeight: 18 },
   label: { color: colors.textMuted, fontSize: 12, fontWeight: '700', letterSpacing: 0.4, textTransform: 'uppercase' },
-  choices: { flexDirection: 'row', gap: 8 },
+  choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   choice: {
-    flex: 1,
-    gap: 2,
-    paddingVertical: 14,
-    paddingHorizontal: 12,
+    flexGrow: 1,
+    flexBasis: '30%',
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 10,
     borderRadius: radius.md,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.bgHover,
   },
   choiceOn: { borderColor: colors.accent, backgroundColor: colors.accentSoft },
-  choiceTitle: { color: colors.text, fontSize: 16, fontWeight: '800' },
+  choiceDisabled: { opacity: 0.45 },
+  choiceTitle: { color: colors.text, fontSize: 15, fontWeight: '800', textAlign: 'center' },
   choiceTitleOn: { color: colors.accent },
-  choiceBody: { color: colors.textMuted, fontSize: 13 },
+  choiceTitleDisabled: { color: colors.textMuted },
   average: { color: colors.text, fontSize: 15, fontWeight: '800' },
   scores: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   score: {

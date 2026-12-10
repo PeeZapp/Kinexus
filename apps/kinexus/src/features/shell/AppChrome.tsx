@@ -9,6 +9,7 @@ import { MobileTabBar } from '@/src/features/shell/MobileTabBar';
 import { PhoneFrame } from '@/src/features/shell/PhoneFrame';
 import { PreviewToggle } from '@/src/features/shell/PreviewToggle';
 import { PwaInstallHint } from '@/src/features/shell/PwaInstallHint';
+import { HeaderDate } from '@/src/features/shell/HeaderDate';
 import { titleFromPath } from '@/src/features/shell/modules';
 import { colors } from '@/src/features/shell/theme';
 import { RestTimerRibbon } from '@/src/features/train/RestTimerRibbon';
@@ -87,6 +88,9 @@ function DesktopShell({ children, showToolbar }: { children: ReactNode; showTool
   );
 }
 
+/** date line + gap + sign-out line — keep in sync with mobileDate / mobileMeta / signOut */
+const MOBILE_META_HEIGHT = 16 + 6 + 16;
+
 function MobileShell({ children }: { children: ReactNode }) {
   const insets = useSafeAreaInsets();
   const pathname = usePathname();
@@ -96,15 +100,18 @@ function MobileShell({ children }: { children: ReactNode }) {
   return (
     <View style={styles.mobileRoot}>
       <View style={[styles.mobileHeader, { paddingTop: Math.max(insets.top, 12) }]}>
-        <View>
+        <View style={styles.mobileTitleBlock}>
           <Text style={styles.mobileBrand}>Kinexus</Text>
           <Text style={styles.mobileTitle}>{title}</Text>
         </View>
         <View style={styles.mobileActions}>
-          <AlertsBell compact />
-          <Pressable onPress={() => void signOut()} hitSlop={8}>
-            <Text style={styles.signOut}>{user?.isDevBypass ? 'Leave dev' : 'Sign out'}</Text>
-          </Pressable>
+          <View style={styles.mobileMeta}>
+            <HeaderDate compact style={styles.mobileDate} />
+            <Pressable onPress={() => void signOut()} hitSlop={8}>
+              <Text style={styles.signOut}>{user?.isDevBypass ? 'Leave dev' : 'Sign out'}</Text>
+            </Pressable>
+          </View>
+          <AlertsBell size={Math.round(MOBILE_META_HEIGHT * 0.7)} />
         </View>
       </View>
       <RolePreviewBar />
@@ -154,6 +161,11 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
     backgroundColor: colors.bgSidebar,
   },
+  mobileTitleBlock: {
+    flexShrink: 1,
+    minWidth: 0,
+    paddingRight: 12,
+  },
   mobileBrand: {
     color: colors.accent,
     fontSize: 11,
@@ -171,14 +183,22 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    paddingBottom: 2,
+  },
+  mobileMeta: {
+    alignItems: 'flex-end',
+    gap: 6,
+  },
+  mobileDate: {
+    textAlign: 'right',
+    lineHeight: 16,
   },
   signOut: {
     color: colors.accent,
     fontSize: 13,
     fontWeight: '600',
-    paddingBottom: 4,
+    lineHeight: 16,
   },
+
   mobileBody: {
     flex: 1,
   },

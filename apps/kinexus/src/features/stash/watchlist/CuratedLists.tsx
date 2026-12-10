@@ -1,18 +1,25 @@
 import { Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import {
+  curatedWatchlistMediaType,
   mediaTypeLabel,
   tmdbImageUrl,
   watchlistTitleKey,
   type CuratedWatchlist,
   type CuratedWatchlistMatch,
   type CuratedWatchlistTitle,
+  type WatchlistMediaType,
   type WatchlistSearchHit,
 } from '@kinexus/domain';
 
 import { EmptyState } from '@/src/features/shell/states';
 import { colors, radius, space } from '@/src/features/shell/theme';
 import { ListBackLink } from '@/src/features/stash/StashShared';
+
+const MEDIA_TABS: { id: WatchlistMediaType; label: string }[] = [
+  { id: 'tv', label: 'TV' },
+  { id: 'movie', label: 'Movies' },
+];
 
 export function curatedTitleHit(title: CuratedWatchlistTitle): WatchlistSearchHit {
   return {
@@ -30,6 +37,8 @@ export function curatedTitleHit(title: CuratedWatchlistTitle): WatchlistSearchHi
 export function CuratedListSection({
   query,
   setQuery,
+  mediaType,
+  setMediaType,
   matches,
   wide,
   onOpen,
@@ -37,21 +46,37 @@ export function CuratedListSection({
 }: {
   query: string;
   setQuery: (value: string) => void;
+  mediaType: WatchlistMediaType;
+  setMediaType: (value: WatchlistMediaType) => void;
   matches: readonly CuratedWatchlistMatch[];
   wide?: boolean;
   onOpen: (id: string) => void;
   hideHeading?: boolean;
 }) {
+  const filtered = matches.filter((match) => curatedWatchlistMediaType(match.list) === mediaType);
+
   return (
     <View style={styles.section}>
       {hideHeading ? null : (
         <View style={styles.heading}>
           <Text style={styles.kicker}>Curated lists</Text>
-          <Text style={styles.blurb}>
-            Search a few lists of movies and shows, open one, and add a title to a watchlist you keep.
-          </Text>
         </View>
       )}
+      <View style={styles.mediaTabs}>
+        {MEDIA_TABS.map((tab) => {
+          const on = tab.id === mediaType;
+          return (
+            <Pressable
+              key={tab.id}
+              onPress={() => setMediaType(tab.id)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: on }}
+              style={[styles.mediaTab, on && styles.mediaTabOn]}>
+              <Text style={[styles.mediaTabLabel, on && styles.mediaTabLabelOn]}>{tab.label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
       <TextInput
         value={query}
         onChangeText={setQuery}
@@ -62,11 +87,11 @@ export function CuratedListSection({
         autoCorrect={false}
         clearButtonMode="while-editing"
       />
-      {matches.length === 0 ? (
-        <EmptyState title="No lists match" body="Try a movie, a show, or a word from the description." />
+      {filtered.length === 0 ? (
+        <EmptyState title="No lists match" body="Try another search, or switch TV and Movies." />
       ) : (
         <View style={[styles.cards, wide && styles.cardsWide]}>
-          {matches.map((match) => (
+          {filtered.map((match) => (
             <CuratedListCard key={match.list.id} match={match} wide={wide} onPress={() => onOpen(match.list.id)} />
           ))}
         </View>
@@ -163,6 +188,24 @@ const styles = StyleSheet.create({
   heading: { gap: 4 },
   kicker: { color: colors.text, fontSize: 18, fontWeight: '800' },
   blurb: { color: colors.textMuted, fontSize: 13, lineHeight: 18 },
+  mediaTabs: {
+    flexDirection: 'row',
+    backgroundColor: colors.bg,
+    borderRadius: 10,
+    padding: 3,
+    gap: 2,
+  },
+  mediaTab: {
+    flex: 1,
+    minHeight: 36,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  mediaTabOn: { backgroundColor: colors.accentSoft },
+  mediaTabLabel: { color: colors.textMuted, fontSize: 12, fontWeight: '700', textAlign: 'center' },
+  mediaTabLabelOn: { color: colors.accent },
   search: {
     backgroundColor: colors.bgElevated,
     borderWidth: 1,

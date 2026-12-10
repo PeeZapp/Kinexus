@@ -24,7 +24,7 @@ export const TRAIN_VISIBILITY_OPTIONS: readonly TrainVisibilityOption[] = [
   { value: 'private', label: 'Private', icon: '●' },
   { value: 'household', label: 'Family', icon: '◎' },
   { value: 'buddies', label: 'Buddies', icon: '◇' },
-  { value: 'all', label: 'All', icon: '○' },
+  { value: 'all', label: 'Family & buddies', icon: '○' },
 ];
 
 export const FAMILY_PLAN_SHARES = ['off', 'plan', 'plan_activity'] as const;

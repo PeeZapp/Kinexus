@@ -24,9 +24,37 @@ export function absoluteHttpImage(raw: string | undefined, base: string): string
     const url = new URL(trimmed, base);
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return undefined;
     if (/\.svg$/i.test(url.pathname)) return undefined;
-    return url.href;
+    return canonicalizeRecipeImageUrl(url.href);
   } catch {
     return undefined;
+  }
+}
+
+/**
+ * Prefer durable Wikimedia URLs over the rate-limited thumb CDN.
+ * thumb.wikimedia.org/.../commons/thumb/a/ab/File.jpg/1280px-File.jpg
+ * → upload.wikimedia.org/.../commons/thumb/a/ab/File.jpg/1280px-File.jpg
+ */
+export function canonicalizeRecipeImageUrl(href: string): string {
+  try {
+    const url = new URL(href);
+    const host = url.hostname.toLowerCase();
+    if (host !== 'thumb.wikimedia.org' && host !== 'upload.wikimedia.org') return href;
+    const match = url.pathname.match(
+      /^\/wikipedia\/commons\/(?:thumb\/)?([^/]+)\/([^/]+)\/([^/]+?)(?:\/(\d+)px-.+)?$/i,
+    );
+    if (!match) {
+      url.hostname = 'upload.wikimedia.org';
+      url.search = '';
+      return url.href;
+    }
+    const [, a, ab, file, width] = match;
+    if (!a || !ab || !file) return href;
+    if (/\.svg$/i.test(file)) return href;
+    const px = Math.min(Math.max(Number(width) || 1280, 640), 1280);
+    return `https://upload.wikimedia.org/wikipedia/commons/thumb/${a}/${ab}/${file}/${px}px-${file}`;
+  } catch {
+    return href;
   }
 }
 

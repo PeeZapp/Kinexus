@@ -82,6 +82,7 @@ export function watchlistReviewFromRow(row: ReviewRow): WatchlistReview {
 }
 
 export function watchlistItemFromRow(row: ItemRow): WatchlistItem {
+  const visibility = row.watched_visibility;
   return {
     id: row.id,
     householdId: row.household_id,
@@ -91,5 +92,8 @@ export function watchlistItemFromRow(row: ItemRow): WatchlistItem {
     status: isWatchlistItemStatus(row.status) ? row.status : 'want',
     notes: row.notes,
     addedAt: row.added_at,
+    withFamily: Boolean(row.with_family),
+    watchedVisibility:
+      visibility === 'only_me' || visibility === 'family' || visibility === 'public' ? visibility : null,
   };
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import type { Href } from 'expo-router';
 
 import {
@@ -13,6 +13,7 @@ import {
   isWatchedList,
   parseWatchlistUrl,
   tmdbImageUrl,
+  watchedPlacementFromItem,
   watchedScope,
   watchlistRecommendSeeds,
   watchlistEntries,
@@ -20,7 +21,8 @@ import {
   watchlistProviderOptions,
   searchCuratedWatchlists,
   watchlistVisibilityLabel,
-  type WatchedScope,
+  type WatchedContext,
+  type WatchedVisibility,
   type WatchlistEntry,
   type WatchlistItemStatus,
   type HouseholdPerson,
@@ -34,16 +36,15 @@ import { LoadingState } from '@/src/features/shell/states';
 import { buildShareUrl } from '@/src/features/share/share-url';
 import { sharePreview } from '@/src/features/share/link-share';
 import { WatchlistDesktop, type WatchlistLayoutProps } from '@/src/features/stash/watchlist/WatchlistDesktop';
+import type { WatchlistHomeTab } from '@/src/features/stash/watchlist/WatchlistHome';
 import { WatchlistMobile } from '@/src/features/stash/watchlist/WatchlistMobile';
 import { WatchlistProviderToggle } from '@/src/features/stash/watchlist/WatchlistProviderToggle';
 import type { WatchlistCardReview, WatchlistListCardModel } from '@/src/features/stash/watchlist/WatchlistShared';
 import { IdeasSheet, type WatchlistIdeaSource, type WatchlistIdeasMode } from '@/src/features/stash/watchlist/IdeasSheet';
-import { ServicesSheet } from '@/src/features/stash/watchlist/ServicesSheet';
 import { useWatchlistCatalogProvider } from '@/src/features/stash/watchlist-provider-switch';
 import {
   EMPTY_STREAMING_PREFS,
   loadWatchlistStreamingPrefs,
-  saveWatchlistStreamingPrefs,
   type WatchlistStreamingPrefs,
 } from '@/src/features/stash/watchlist-prefs';
 import {
@@ -118,10 +119,13 @@ export function WatchlistScreen() {
     shareUrl?: string | string[];
     listId?: string | string[];
     titleId?: string | string[];
+    globalListId?: string | string[];
   }>();
   const shareUrl = typeof params.shareUrl === 'string' ? params.shareUrl : params.shareUrl?.[0] ?? null;
   const shareListId = typeof params.listId === 'string' ? params.listId : params.listId?.[0] ?? null;
   const deepTitleId = typeof params.titleId === 'string' ? params.titleId : params.titleId?.[0] ?? null;
+  const deepGlobalListId =
+    typeof params.globalListId === 'string' ? params.globalListId : params.globalListId?.[0] ?? null;
   const shareHandled = useRef(false);
   const titleDeepLink = useRef<string | null>(null);
   const { people, role, activeHousehold, refresh } = useHousehold();
@@ -140,9 +144,10 @@ export function WatchlistScreen() {
   const [catalogPersonName, setCatalogPersonName] = useState<string | null>(null);
   const [catalogPersonPick, setCatalogPersonPick] = useState<number | null>(null);
   const [addingKey, setAddingKey] = useState<string | null>(null);
-  const [listQuery, setListQuery] = useState('');
-  const [findInList, setFindInList] = useState(false);
   const [selectedListId, setSelectedListId] = useState<string | null>(null);
+  const [homeTab, setHomeTab] = useState<WatchlistHomeTab>('lists');
+  const [watchedFacet, setWatchedFacet] = useState<'all' | 'family' | 'hidden' | null>(null);
+  const [watchedMediaType, setWatchedMediaType] = useState<WatchlistMediaType | null>(null);
   const [status, setStatus] = useState<WatchlistItemStatus | null>(null);
   const [mediaType, setMediaType] = useState<WatchlistMediaType | null>(null);
   const [providerId, setProviderId] = useState<number | null>(null);
@@ -151,12 +156,9 @@ export function WatchlistScreen() {
   const [sorting, setSorting] = useState<ShareInboxItem | null>(null);
   const shareInbox = useShareInbox('watchlist');
   const [ideasMode, setIdeasMode] = useState<WatchlistIdeasMode | null>(null);
-  const [servicesOpen, setServicesOpen] = useState(false);
   const [streaming, setStreaming] = useState<WatchlistStreamingPrefs>(EMPTY_STREAMING_PREFS);
-  const [streamingError, setStreamingError] = useState<string | null>(null);
-  const streamingSave = useRef(Promise.resolve());
-  const streamingTouched = useRef(false);
   const [curatedQuery, setCuratedQuery] = useState('');
+  const [curatedMediaType, setCuratedMediaType] = useState<WatchlistMediaType>('tv');
   const [curatedId, setCuratedId] = useState<string | null>(null);
   const [curatedHit, setCuratedHit] = useState<WatchlistSearchHit | null>(null);
   const [lookupOpen, setLookupOpen] = useState(false);
@@ -185,7 +187,8 @@ export function WatchlistScreen() {
     sourceUrl: string | null;
     sourceItemId: string | null;
     queueListId: string | null;
-    preferScope: WatchedScope | null;
+    preferContext: WatchedContext | null;
+    preferVisibility: WatchedVisibility | null;
   } | null>(null);
   const [watchedPublished, setWatchedPublished] = useState<boolean | null>(null);
   const [ownPublicReview, setOwnPublicReview] = useState<{
@@ -226,47 +229,22 @@ export function WatchlistScreen() {
     };
   }, [watchedDraft, watchlist.userId]);
 
-  useEffect(() => {
-    if (!user) return;
-    let cancelled = false;
-    void loadWatchlistStreamingPrefs(user)
-      .then((prefs) => {
-        if (!cancelled && !streamingTouched.current) setStreaming(prefs);
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) {
-          setStreamingError(err instanceof Error ? err.message : 'Could not load your streaming services');
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [user]);
-
-  function updateStreaming(next: WatchlistStreamingPrefs) {
-    if (!user) {
-      setStreamingError('Sign in to save your streaming services.');
-      return;
-    }
-    streamingTouched.current = true;
-    setStreaming(next);
-    const current = user;
-    streamingSave.current = streamingSave.current.then(async () => {
-      try {
-        await saveWatchlistStreamingPrefs(current, next);
-        setStreamingError(null);
-      } catch (err) {
-        setStreamingError(err instanceof Error ? err.message : 'Could not save your streaming services');
-      }
-    });
-  }
-
-  const servicesLabel =
-    streaming.providerIds.length === 0
-      ? 'Services'
-      : streaming.recommendScope === 'subscribed'
-        ? `My services (${streaming.providerIds.length})`
-        : `Services (${streaming.providerIds.length})`;
+  useFocusEffect(
+    useCallback(() => {
+      if (!user) return;
+      let cancelled = false;
+      void loadWatchlistStreamingPrefs(user)
+        .then((prefs) => {
+          if (!cancelled) setStreaming(prefs);
+        })
+        .catch(() => {
+          if (!cancelled) setStreaming(EMPTY_STREAMING_PREFS);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }, [user]),
+  );
 
   const entries = useMemo(
     () => watchlistEntries(watchlist.lists, watchlist.titles, watchlist.items),
@@ -293,20 +271,48 @@ export function WatchlistScreen() {
   );
 
   const watchedCards = useMemo(() => {
-    function card(list: WatchlistList | null, scope: WatchedScope) {
-      const name = scope === 'family' ? 'Family' : 'Private';
-      const rows = list ? entries.filter((entry) => entry.list.id === list.id) : [];
+    const byMedia = (rows: readonly WatchlistEntry[]) =>
+      watchedMediaType ? rows.filter((entry) => entry.title.mediaType === watchedMediaType) : rows;
+    const historyAll = privateList ? entries.filter((entry) => entry.list.id === privateList.id) : [];
+    const historyRows = byMedia(historyAll);
+    const withFamilyTitleIds = new Set(
+      historyAll.filter((entry) => entry.item.withFamily).map((entry) => entry.title.id),
+    );
+    // Family diary = co-watched only. Alone titles may still sit on the family list from older writes.
+    const familyRows = byMedia(
+      familyList
+        ? entries.filter((entry) => {
+            if (entry.list.id !== familyList.id) return false;
+            const mine = historyAll.find((row) => row.title.id === entry.title.id);
+            if (mine) return mine.item.withFamily;
+            return withFamilyTitleIds.has(entry.title.id) || entry.item.withFamily;
+          })
+        : [],
+    );
+    const hiddenRows = historyRows.filter((entry) => entry.item.watchedVisibility === 'only_me');
+    function card(
+      id: string,
+      name: string,
+      rows: readonly WatchlistEntry[],
+      shareLabel: string,
+      isPrivate = false,
+    ): WatchlistListCardModel {
       const cover = rows.find((entry) => entry.title.posterPath)?.title.posterPath ?? null;
       return {
-        id: list?.id ?? scope,
-        name: list?.name || name,
+        id,
+        name,
         coverUrl: tmdbImageUrl(cover, 'w342'),
         itemCount: rows.length,
-        shareLabel: scope === 'family' ? 'Family' : 'Only you',
+        shareLabel,
+        isPrivate,
       };
     }
-    return [card(privateList, 'private'), card(familyList, 'family')];
-  }, [entries, familyList, privateList]);
+    return [
+      card(privateList?.id ?? 'watched', 'Watched', historyRows, 'You'),
+      card(familyList?.id ?? 'family', 'Family', familyRows, 'Family'),
+      card('hidden', 'Hidden', hiddenRows, 'Only you', true),
+    ];
+  }, [entries, familyList, privateList, watchedMediaType]);
 
   const providerScope = useMemo(
     () =>
@@ -320,14 +326,41 @@ export function WatchlistScreen() {
   const providerOptions = useMemo(() => watchlistProviderOptions(providerScope), [providerScope]);
   const visible = useMemo(() => {
     if (!selectedListId) return [];
-    return filterWatchlistEntries(entries, {
+    const rows = filterWatchlistEntries(entries, {
       listId: selectedListId,
       status,
       mediaType,
       providerId,
-      search: findInList ? listQuery : '',
+      search: catalogQuery,
     });
-  }, [entries, findInList, listQuery, mediaType, providerId, selectedListId, status]);
+    if (watchedFacet === 'hidden') {
+      return rows.filter((entry) => entry.item.watchedVisibility === 'only_me');
+    }
+    if (watchedFacet === 'family') {
+      const historyByTitle = new Map(
+        privateList
+          ? entries
+              .filter((entry) => entry.list.id === privateList.id)
+              .map((entry) => [entry.title.id, entry] as const)
+          : [],
+      );
+      return rows.filter((entry) => {
+        const mine = historyByTitle.get(entry.title.id);
+        if (mine) return mine.item.withFamily;
+        return entry.item.withFamily;
+      });
+    }
+    return rows;
+  }, [
+    catalogQuery,
+    entries,
+    mediaType,
+    privateList,
+    providerId,
+    selectedListId,
+    status,
+    watchedFacet,
+  ]);
 
   const onListKeys = useMemo(() => {
     const keys = new Set<string>();
@@ -553,8 +586,6 @@ export function WatchlistScreen() {
     const entry = entries.find((row) => row.title.id === deepTitleId) ?? null;
     if (entry) {
       setSelectedListId(entry.list.id);
-      setListQuery('');
-      setFindInList(false);
       setStatus(null);
       setMediaType(null);
       setProviderId(null);
@@ -563,6 +594,11 @@ export function WatchlistScreen() {
     }
     router.replace('/lists/watchlist' as Href);
   }, [deepTitleId, entries, router, watchlist.loading, watchlist.refreshTitle]);
+
+  useEffect(() => {
+    if (!deepGlobalListId) return;
+    setGlobalListId(deepGlobalListId);
+  }, [deepGlobalListId]);
 
   const selectedList = watchlist.lists.find((list) => list.id === selectedListId) ?? null;
   const openEntry: WatchlistEntry | null = entries.find((entry) => entry.item.id === openItemId) ?? null;
@@ -582,8 +618,6 @@ export function WatchlistScreen() {
     setCatalogPersonId(null);
     setCatalogPersonName(null);
     setCatalogPersonPick(null);
-    setListQuery('');
-    setFindInList(false);
     setStatus(null);
     setMediaType(null);
     setProviderId(null);
@@ -601,26 +635,52 @@ export function WatchlistScreen() {
 
   async function openList(id: string) {
     let next = id;
-    if (id === 'family' || id === 'private') {
+    let facet: 'all' | 'family' | 'hidden' | null = null;
+    let nextHomeTab: WatchlistHomeTab | null = null;
+    const openingWatched =
+      id === 'family' ||
+      id === 'private' ||
+      id === 'watched' ||
+      id === 'hidden' ||
+      id === privateList?.id ||
+      id === familyList?.id;
+    if (openingWatched) {
       setActionError(null);
       setBusy(true);
       try {
         const ensured = await watchlist.ensureWatchedLists();
-        next = id === 'family' ? ensured.familyId : ensured.privateId;
+        if (id === 'family' || id === familyList?.id) {
+          next = ensured.familyId;
+          facet = 'family';
+        } else if (id === 'hidden') {
+          next = ensured.privateId;
+          facet = 'hidden';
+        } else {
+          next = ensured.privateId;
+          facet = 'all';
+        }
+        nextHomeTab = 'watched';
       } catch (err) {
         setActionError(watchlistActionError(err));
         setBusy(false);
         return;
       }
       setBusy(false);
+    } else {
+      nextHomeTab = 'lists';
     }
     setCuratedId(null);
+    if (nextHomeTab) setHomeTab(nextHomeTab);
+    setWatchedFacet(facet);
     setSelectedListId(next);
     resetListFilters();
+    // Carry the Watched hub Movies/Series splitter into the facet detail.
+    if (openingWatched) setMediaType(watchedMediaType);
   }
 
   function goBack() {
     setSelectedListId(null);
+    setWatchedFacet(null);
     resetListFilters();
   }
 
@@ -648,7 +708,8 @@ export function WatchlistScreen() {
     sourceUrl?: string | null;
     sourceItemId?: string | null;
     queueListId?: string | null;
-    preferScope?: WatchedScope | null;
+    preferContext?: WatchedContext | null;
+    preferVisibility?: WatchedVisibility | null;
   }) {
     setActionError(null);
     setWatchedDraft({
@@ -656,14 +717,8 @@ export function WatchlistScreen() {
       sourceUrl: draft.sourceUrl ?? null,
       sourceItemId: draft.sourceItemId ?? null,
       queueListId: draft.queueListId ?? null,
-      preferScope: draft.preferScope ?? null,
-    });
-  }
-
-  function toggleFindInList() {
-    setFindInList((open) => {
-      if (open) setListQuery('');
-      return !open;
+      preferContext: draft.preferContext ?? null,
+      preferVisibility: draft.preferVisibility ?? null,
     });
   }
 
@@ -699,7 +754,9 @@ export function WatchlistScreen() {
       openWatched({
         hit,
         sourceUrl: catalogSourceUrl,
-        preferScope: watchedScope(selectedList),
+        preferContext:
+          watchedFacet === 'family' || selectedList.kind === 'watched_family' ? 'family' : 'alone',
+        preferVisibility: watchedFacet === 'hidden' ? 'only_me' : 'family',
       });
       setCatalogQuery('');
       return;
@@ -839,15 +896,15 @@ export function WatchlistScreen() {
     onPickHit: (hit: WatchlistSearchHit) => {
       void pickHit(hit);
     },
+    homeTab,
+    setHomeTab,
     homeListMatches,
-    listQuery,
-    setListQuery,
-    findInList,
-    onToggleFindInList: toggleFindInList,
     listCards,
     watchedCards,
     watchedQuery,
     setWatchedQuery: updateWatchedQuery,
+    watchedMediaType,
+    setWatchedMediaType,
     watchedHits,
     watchedSearching,
     watchedMessage,
@@ -858,12 +915,17 @@ export function WatchlistScreen() {
     onPickWatched: (hit: WatchlistSearchHit) => {
       const sourceUrl = watchedSourceUrl;
       updateWatchedQuery('');
-      openWatched({ hit, sourceUrl });
+      openWatched({
+        hit,
+        sourceUrl,
+        preferContext: 'alone',
+        preferVisibility: 'public',
+      });
     },
     scoreFor: (titleId: string) => {
       if (!selectedList || !isWatchedList(selectedList)) return null;
       const rows = watchlist.reviews.filter((review) => review.titleId === titleId);
-      if (selectedList.kind === 'watched_family') {
+      if (selectedList.kind === 'watched_family' || watchedFacet === 'family') {
         const average = familyReviewAverage(rows.map((review) => review.score));
         return average == null ? null : `Family ${average}`;
       }
@@ -871,16 +933,18 @@ export function WatchlistScreen() {
       return mine ? `You ${mine.score}` : null;
     },
     searchPlaceholder:
-      selectedList && isWatchedList(selectedList)
-        ? 'Search a movie, show, or person you watched'
-        : 'Search movies, shows, or people',
+      selectedList && isWatchedList(selectedList) ? 'Search or add a watched title' : 'Search or add',
     showStatus: !selectedList || !isWatchedList(selectedList),
     catalogAddLabel: 'Add',
     catalogOnListLabel: selectedList && isWatchedList(selectedList) ? 'Open' : 'On list',
     selectedListId,
     selectedListName: selectedList
       ? isWatchedList(selectedList)
-        ? `Watched · ${selectedList.name}`
+        ? watchedFacet === 'hidden'
+          ? 'Watched · Hidden'
+          : watchedFacet === 'family'
+            ? 'Watched · Family'
+            : 'Watched'
         : selectedList.name
       : 'Watchlist',
     onBack: goBack,
@@ -891,17 +955,35 @@ export function WatchlistScreen() {
     status,
     setStatus,
     mediaType,
-    setMediaType,
+    setMediaType: (type: WatchlistMediaType | null) => {
+      setMediaType(type);
+      if (watchedFacet != null) setWatchedMediaType(type);
+    },
     providerId,
     setProviderId,
     providerOptions,
     emptyLists: 'Create a household or personal list, then search for a movie or paste an IMDb link.',
     emptyItems:
       selectedList && isWatchedList(selectedList)
-        ? 'Search above to add a movie, show, or person you watched. A review is optional.'
+        ? (() => {
+            const media =
+              mediaType === 'movie' ? 'movies' : mediaType === 'tv' ? 'series' : null;
+            if (watchedFacet === 'hidden') {
+              return media
+                ? `No hidden ${media} yet.`
+                : 'Titles only you can see show up here.';
+            }
+            if (watchedFacet === 'family') {
+              return media
+                ? `No family ${media} logged yet.`
+                : 'Log something you watched with family.';
+            }
+            return media
+              ? `No ${media} watched yet. Search above to log one.`
+              : 'Search above to add something you watched. A review is optional.';
+          })()
         : 'Search above for a movie, show, or person, then tap a title to add it.',
     onAddList: () => setAddList(true),
-    onAddTitle: () => setAddTitle(true),
     onImport: () => setImportOpen(true),
     onExport: selectedListId ? () => setExportOpen(true) : undefined,
     exportLabel: 'Share',
@@ -909,10 +991,12 @@ export function WatchlistScreen() {
     onWhatNext: () => setIdeasMode('next'),
     onSurprise: () => setIdeasMode('surprise'),
     onLikeThis: () => setIdeasMode('like'),
-    onServices: () => setServicesOpen(true),
-    servicesLabel,
+    onServices: () => router.push('/settings/streaming' as Href),
+    servicesSet: streaming.providerIds.length > 0,
     curatedQuery,
     setCuratedQuery,
+    curatedMediaType,
+    setCuratedMediaType,
     curatedMatches: searchCuratedWatchlists(
       curatedQuery,
       curatedWatchlistsForAudience(watchlist.allowedAudience),
@@ -944,23 +1028,22 @@ export function WatchlistScreen() {
         (title) => title.tmdbId === watchedDraft.hit.tmdbId && title.mediaType === watchedDraft.hit.mediaType,
       ) ?? null)
     : null;
-  const familyItem = watchedTitle
-    ? (watchlist.items.find((item) => item.titleId === watchedTitle.id && item.listId === familyList?.id) ?? null)
-    : null;
   const privateItem = watchedTitle
     ? (watchlist.items.find((item) => item.titleId === watchedTitle.id && item.listId === privateList?.id) ?? null)
     : null;
-  const savedWatchedItem =
-    (watchedDraft?.preferScope === 'family' ? familyItem : null) ??
-    (watchedDraft?.preferScope === 'private' ? privateItem : null) ??
-    familyItem ??
-    privateItem;
-  const savedWatchedScope: WatchedScope | null =
-    savedWatchedItem && familyList && savedWatchedItem.listId === familyList.id
-      ? 'family'
-      : savedWatchedItem
-        ? 'private'
-        : null;
+  const familyItem = watchedTitle
+    ? (watchlist.items.find((item) => item.titleId === watchedTitle.id && item.listId === familyList?.id) ?? null)
+    : null;
+  const savedWatchedItem = privateItem ?? familyItem;
+  const savedPlacement = privateItem
+    ? watchedPlacementFromItem({
+        withFamily: privateItem.withFamily,
+        watchedVisibility: privateItem.watchedVisibility,
+        published: watchedPublished === true,
+      })
+    : familyItem
+      ? { context: 'family' as const, visibility: 'family' as const, onFamilyList: true }
+      : null;
   const myWatchedReview =
     watchedTitle && selfId
       ? (watchlist.reviews.find((review) => review.titleId === watchedTitle.id && review.personId === selfId) ?? null)
@@ -1024,13 +1107,13 @@ export function WatchlistScreen() {
           if (lookupReturn.current) setLookupOpen(true);
           lookupReturn.current = false;
         }}
+        onWatched={(hit) => {
+          lookupReturn.current = false;
+          setCuratedHit(null);
+          openWatched({ hit });
+        }}
         onAdd={async (hit, listId, nextStatus) => {
           lookupReturn.current = false;
-          if (nextStatus === 'watched') {
-            setCuratedHit(null);
-            openWatched({ hit, queueListId: listId });
-            return;
-          }
           const ok = await run(() => watchlist.addTitleToList(listId, hit, { status: nextStatus }));
           if (ok) setCuratedHit(null);
         }}
@@ -1063,15 +1146,15 @@ export function WatchlistScreen() {
           setAddTitle(false);
           setSorting(null);
         }}
+        onWatched={(hit, sourceUrl) => {
+          const sorted = sorting;
+          setAddTitle(false);
+          setSorting(null);
+          if (sorted) void shareInbox.remove(sorted.id).catch(() => undefined);
+          openWatched({ hit, sourceUrl });
+        }}
         onAdd={async (hit, listId, nextStatus, sourceUrl) => {
           const sorted = sorting;
-          if (nextStatus === 'watched') {
-            setAddTitle(false);
-            setSorting(null);
-            if (sorted) void shareInbox.remove(sorted.id).catch(() => undefined);
-            openWatched({ hit, sourceUrl, queueListId: listId });
-            return;
-          }
           const ok = await run(() => watchlist.addTitleToList(listId, hit, { status: nextStatus, sourceUrl }));
           if (ok) {
             setAddTitle(false);
@@ -1207,11 +1290,29 @@ export function WatchlistScreen() {
         onMarkWatched={() => {
           if (!openEntry) return;
           const scope = watchedScope(openEntry.list);
+          const history =
+            privateList &&
+            watchlist.items.find(
+              (item) => item.titleId === openEntry.title.id && item.listId === privateList.id,
+            );
+          const placement = history
+            ? watchedPlacementFromItem({
+                withFamily: history.withFamily,
+                watchedVisibility: history.watchedVisibility,
+                published: false,
+              })
+            : scope === 'family'
+              ? { context: 'family' as const, visibility: 'family' as const }
+              : scope === 'private'
+                ? { context: 'alone' as const, visibility: 'only_me' as const }
+                : null;
           openWatched({
             hit: hitFromEntry(openEntry),
             sourceUrl: openEntry.title.sourceUrl,
             sourceItemId: scope ? null : openEntry.item.id,
-            preferScope: scope,
+            preferContext: placement?.context ?? (watchedFacet === 'family' ? 'family' : 'alone'),
+            preferVisibility:
+              placement?.visibility ?? (watchedFacet === 'hidden' ? 'only_me' : watchedFacet === 'family' ? 'family' : 'family'),
           });
         }}
         onSaveNotes={async (notes) => {
@@ -1220,7 +1321,13 @@ export function WatchlistScreen() {
         }}
         onRemove={async () => {
           if (!openEntry) return;
-          const ok = await run(() => watchlist.removeItem(openEntry.item.id));
+          const ok = await run(async () => {
+            if (isWatchedList(openEntry.list)) {
+              await watchlist.removeWatched(openEntry.title.id);
+              return;
+            }
+            await watchlist.removeItem(openEntry.item.id);
+          });
           if (ok) setOpenItemId(null);
         }}
         lists={customLists}
@@ -1235,16 +1342,23 @@ export function WatchlistScreen() {
       <WatchedSheet
         visible={watchedDraft != null}
         hit={watchedDraft?.hit ?? null}
-        savedScope={savedWatchedScope}
         savedItemId={savedWatchedItem?.id ?? null}
-        initialScope={watchedDraft?.preferScope ?? savedWatchedScope ?? 'family'}
+        initialContext={
+          watchedDraft?.preferContext ??
+          savedPlacement?.context ??
+          (watchedFacet === 'family' ? 'family' : 'alone')
+        }
+        initialVisibility={
+          watchedDraft?.preferVisibility ??
+          savedPlacement?.visibility ??
+          (watchedFacet === 'hidden' ? 'only_me' : watchedFacet === 'family' ? 'family' : 'public')
+        }
         myReview={myWatchedReview}
         otherScores={otherWatchedScores}
-        published={savedWatchedItem == null ? true : watchedPublished === true}
         busy={busy}
         error={actionError}
         onClose={() => setWatchedDraft(null)}
-        onSave={async (scope, review, opts) => {
+        onSave={async (placement, review) => {
           if (!watchedDraft) return;
           const draft = watchedDraft;
           const ok = await run(async () => {
@@ -1254,7 +1368,8 @@ export function WatchlistScreen() {
             const titleId = await watchlist.placeWatched({
               hit: draft.hit,
               sourceUrl: draft.sourceUrl,
-              scope,
+              context: placement.context,
+              visibility: placement.visibility,
               sourceItemId: draft.sourceItemId,
               queueListId: draft.queueListId,
             });
@@ -1276,13 +1391,13 @@ export function WatchlistScreen() {
                 year: draft.hit.year,
                 posterPath: draft.hit.posterPath,
               };
-              if (opts.showOnProfile && review.score != null) {
+              if (placement.visibility === 'public' && review.score != null) {
                 await saveGlobalReview({
                   ...titleFields,
                   score: review.score,
                   body: review.body,
                 });
-              } else if (opts.showOnProfile) {
+              } else if (placement.visibility === 'public') {
                 await deleteGlobalReviewForTitle(titleFields);
                 await upsertPublicWatched({ ...titleFields, score: null });
               } else {
@@ -1293,10 +1408,12 @@ export function WatchlistScreen() {
           });
           if (ok) setWatchedDraft(null);
         }}
-        onRemove={async (itemId) => {
-          const ok = await run(() => watchlist.removeItem(itemId));
+        onRemove={async () => {
+          if (!watchedTitle) return;
+          const ok = await run(() => watchlist.removeWatched(watchedTitle.id));
           if (ok) {
-            if (openItemId === itemId) setOpenItemId(null);
+            if (savedWatchedItem && openItemId === savedWatchedItem.id) setOpenItemId(null);
+            if (familyItem && openItemId === familyItem.id) setOpenItemId(null);
             setWatchedDraft(null);
           }
         }}
@@ -1317,24 +1434,23 @@ export function WatchlistScreen() {
         busy={busy}
         error={actionError}
         onClose={() => setIdeasMode(null)}
+        onOpenServices={() => {
+          setIdeasMode(null);
+          router.push('/settings/streaming' as Href);
+        }}
         onAdd={async (hit, listId) => {
           await run(() => watchlist.addTitleToList(listId, hit, { status: 'want' }));
         }}
-      />
-      <ServicesSheet
-        visible={servicesOpen}
-        country={watchlist.country}
-        prefs={streaming}
-        error={streamingError}
-        onChange={updateStreaming}
-        onClose={() => setServicesOpen(false)}
       />
       <GlobalListSheet
         visible={Boolean(globalListId)}
         listId={globalListId}
         allowedAudience={watchlist.allowedAudience}
         viewerId={watchlist.userId}
-        onClose={() => setGlobalListId(null)}
+        onClose={() => {
+          setGlobalListId(null);
+          if (deepGlobalListId) router.replace('/lists/watchlist' as Href);
+        }}
         onOpenList={setGlobalListId}
         onAddTitle={(hit) => {
           const activeCustom =

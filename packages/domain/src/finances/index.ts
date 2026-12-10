@@ -280,6 +280,10 @@ export {
   lineProgress,
   lineRemaining,
   spendStatus,
+  BUDGET_PACE_BUFFER,
+  monthPaceFraction,
+  budgetPaceHealth,
+  monthBudgetPaceHealth,
   budgetTxnDisplayAmount,
   lineSpendTotals,
   linesForMonth,
@@ -301,7 +305,21 @@ export {
   txnsForMerchant,
   txnsInMonth,
 } from './budget';
-export type { BudgetLineMerchant, BudgetMonthSummary, BudgetMonthView, BudgetLineGroup, BudgetLinePosition, AutoApplyDraft, AutoApplyOptions, DueBillStatus, SurplusAllocateAction, DefaultBudgetSeed, SpendStatus } from './budget';
+export type {
+  BudgetLineMerchant,
+  BudgetMonthSummary,
+  BudgetMonthView,
+  BudgetLineGroup,
+  BudgetLinePosition,
+  AutoApplyDraft,
+  AutoApplyOptions,
+  DueBillStatus,
+  SurplusAllocateAction,
+  DefaultBudgetSeed,
+  SpendStatus,
+  BudgetPaceLevel,
+  BudgetPaceHealth,
+} from './budget';
 export {
   applyQuotes,
   formatHolderId,

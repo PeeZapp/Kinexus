@@ -291,7 +291,7 @@ export const previewMarkWatchedTool: McpToolDefinition<typeof markWatchedInput, 
   name: 'preview_mark_watched',
   title: 'Preview mark watched',
   description:
-    'Preview marking a title watched on family or private (same who\'s-watching rules as the app). Ambiguous names return candidates only.',
+    'Preview marking a title watched. scope=family logs with-family history + family diary; scope=private logs hidden personal history. Ambiguous names return candidates only.',
   inputSchema: markWatchedInput,
   outputSchema: previewResultSchema,
   scope: 'watchlists:write',
@@ -305,7 +305,7 @@ const unmarkWatchedInput = z.object({ itemId: z.string() });
 export const previewUnmarkWatchedTool: McpToolDefinition<typeof unmarkWatchedInput, typeof previewResultSchema> = {
   name: 'preview_unmark_watched',
   title: 'Preview unmark watched',
-  description: 'Preview removing a title from the family or private watched list.',
+  description: 'Preview removing a title from watched history (personal + family diary rows).',
   inputSchema: unmarkWatchedInput,
   outputSchema: previewResultSchema,
   scope: 'watchlists:write',

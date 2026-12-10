@@ -44,6 +44,9 @@ import { ProviderChips, openExternal } from '@/src/features/stash/watchlist/Watc
 import { GlobalReviewsBlock } from '@/src/features/stash/watchlist/GlobalSocial';
 import { PersonMovies, TitleCast, type WatchlistCastMember } from '@/src/features/stash/watchlist/TitleCast';
 
+/** Statuses when adding to a custom watchlist (watched is its own flow). */
+const LIST_ADD_STATUSES = ['want', 'watching'] as const satisfies readonly WatchlistItemStatus[];
+
 function GlobalPublishFields({
   publish,
   onChange,
@@ -319,6 +322,7 @@ export function AddTitleSheet({
   country,
   onClose,
   onAdd,
+  onWatched,
   busy,
   error,
 }: {
@@ -330,6 +334,7 @@ export function AddTitleSheet({
   country: string;
   onClose: () => void;
   onAdd: (hit: WatchlistSearchHit, listId: string, status: WatchlistItemStatus, sourceUrl?: string | null) => Promise<void>;
+  onWatched?: (hit: WatchlistSearchHit, sourceUrl?: string | null) => void;
   busy?: boolean;
   error?: string | null;
 }) {
@@ -504,6 +509,14 @@ export function AddTitleSheet({
               </Text>
             ) : null}
             <ProviderChips providers={resolved?.providers ?? []} />
+            {onWatched ? (
+              <Btn
+                label="Watched"
+                onPress={() => onWatched(picked, sourceUrl)}
+                busy={busy}
+                disabled={busy}
+              />
+            ) : null}
             {lists.length > 0 ? (
               <OptionTiles
                 label="Add to"
@@ -519,7 +532,7 @@ export function AddTitleSheet({
             )}
             <OptionTiles
               label="Status"
-              rows={WATCHLIST_ITEM_STATUSES.map((item) => ({
+              rows={LIST_ADD_STATUSES.map((item) => ({
                 key: item,
                 label: itemStatusLabel(item),
                 active: status === item,
@@ -550,6 +563,7 @@ export function CuratedTitleSheet({
   onAddFromCast,
   onClose,
   onAdd,
+  onWatched,
   busy,
   error,
 }: {
@@ -562,6 +576,7 @@ export function CuratedTitleSheet({
   onAddFromCast: (hit: WatchlistSearchHit, listId: string) => Promise<boolean>;
   onClose: () => void;
   onAdd: (hit: WatchlistSearchHit, listId: string, status: WatchlistItemStatus) => Promise<void>;
+  onWatched?: (hit: WatchlistSearchHit) => void;
   busy?: boolean;
   error?: string | null;
 }) {
@@ -623,6 +638,15 @@ export function CuratedTitleSheet({
   const selected = lists.find((list) => list.id === listId) ?? null;
   const already = selected ? savedListIds.has(selected.id) : false;
   const savedNames = lists.filter((list) => savedListIds.has(list.id)).map((list) => list.name);
+  const identity = (
+    <TitleIdentity
+      posterUri={poster}
+      year={hit.year}
+      mediaType={hit.mediaType}
+      director={resolved?.director ?? hit.director}
+      context={savedNames.length > 0 ? `Already on ${savedNames.join(', ')}` : null}
+    />
+  );
   const watch = (
     <WatchAvailability
       providers={resolved?.providers ?? []}
@@ -633,17 +657,11 @@ export function CuratedTitleSheet({
       loading={loading}
     />
   );
-  const about = (
+  const actions = (
     <>
-      <TitleIdentity
-        posterUri={poster}
-        year={hit.year}
-        mediaType={hit.mediaType}
-        director={resolved?.director ?? hit.director}
-        context={savedNames.length > 0 ? `Already on ${savedNames.join(', ')}` : null}
-      />
-      <Synopsis text={overview} />
-      <TitleCast tmdbId={hit.tmdbId} mediaType={hit.mediaType} active={visible} onPick={setCastPerson} />
+      {onWatched ? (
+        <Btn label="Watched" onPress={() => onWatched(hit)} busy={busy} disabled={busy} />
+      ) : null}
       {lists.length > 0 ? (
         <View style={detail.section}>
           <SectionHead label="Add to" />
@@ -668,18 +686,20 @@ export function CuratedTitleSheet({
             })}
           </View>
           <SectionHead label="Status" />
-          <StatusSegment value={status} onChange={setStatus} />
+          <StatusSegment value={status} onChange={setStatus} statuses={LIST_ADD_STATUSES} />
         </View>
-      ) : (
+      ) : onWatched ? null : (
         <Text style={detail.quiet}>Create a watchlist first, then you can add this title.</Text>
       )}
       {error ? <Text style={styles.error}>{error}</Text> : null}
-      <Btn
-        label={already && selected ? `Already on ${selected.name}` : selected ? `Add to ${selected.name}` : 'Add to a watchlist'}
-        onPress={() => selected && !already && void onAdd(hit, selected.id, status)}
-        busy={busy}
-        disabled={!selected || already || busy}
-      />
+      {lists.length > 0 ? (
+        <Btn
+          label={already && selected ? `Already on ${selected.name}` : selected ? `Add to ${selected.name}` : 'Add to a watchlist'}
+          onPress={() => selected && !already && void onAdd(hit, selected.id, status)}
+          busy={busy}
+          disabled={!selected || already || busy}
+        />
+      ) : null}
     </>
   );
 
@@ -700,57 +720,21 @@ export function CuratedTitleSheet({
         />
       ) : desktop ? (
         <View style={detail.split}>
-          <View style={detail.mainCol}>{about}</View>
+          <View style={detail.mainCol}>
+            {identity}
+            <Synopsis text={overview} />
+            <TitleCast tmdbId={hit.tmdbId} mediaType={hit.mediaType} active={visible} onPick={setCastPerson} />
+            {actions}
+          </View>
           <View style={detail.sideCol}>{watch}</View>
         </View>
       ) : (
         <View style={detail.stack}>
-          <TitleIdentity
-            posterUri={poster}
-            year={hit.year}
-            mediaType={hit.mediaType}
-            director={resolved?.director ?? hit.director}
-            context={savedNames.length > 0 ? `Already on ${savedNames.join(', ')}` : null}
-          />
+          {identity}
           <Synopsis text={overview} />
           <TitleCast tmdbId={hit.tmdbId} mediaType={hit.mediaType} active={visible} onPick={setCastPerson} />
           {watch}
-          {lists.length > 0 ? (
-            <View style={detail.section}>
-              <SectionHead label="Add to" />
-              <View style={detail.choices}>
-                {lists.map((list) => {
-                  const on = listId === list.id;
-                  const saved = savedListIds.has(list.id);
-                  return (
-                    <Pressable
-                      key={list.id}
-                      onPress={() => setListId(list.id)}
-                      accessibilityRole="radio"
-                      accessibilityState={{ selected: on }}
-                      style={[detail.choice, on && detail.choiceOn]}>
-                      <View style={[detail.radio, on && detail.radioOn]}>{on ? <View style={detail.radioDot} /> : null}</View>
-                      <Text style={detail.choiceLabel} numberOfLines={1}>
-                        {list.name}
-                      </Text>
-                      {saved ? <Text style={detail.choiceMeta}>On list</Text> : null}
-                    </Pressable>
-                  );
-                })}
-              </View>
-              <SectionHead label="Status" />
-              <StatusSegment value={status} onChange={setStatus} />
-            </View>
-          ) : (
-            <Text style={detail.quiet}>Create a watchlist first, then you can add this title.</Text>
-          )}
-          {error ? <Text style={styles.error}>{error}</Text> : null}
-          <Btn
-            label={already && selected ? `Already on ${selected.name}` : selected ? `Add to ${selected.name}` : 'Add to a watchlist'}
-            onPress={() => selected && !already && void onAdd(hit, selected.id, status)}
-            busy={busy}
-            disabled={!selected || already || busy}
-          />
+          {actions}
         </View>
       )}
     </Sheet>
@@ -933,13 +917,15 @@ function WatchAvailability({
 function StatusSegment({
   value,
   onChange,
+  statuses = WATCHLIST_ITEM_STATUSES,
 }: {
   value: WatchlistItemStatus;
   onChange: (status: WatchlistItemStatus) => void;
+  statuses?: readonly WatchlistItemStatus[];
 }) {
   return (
     <View style={detail.segment}>
-      {WATCHLIST_ITEM_STATUSES.map((item) => {
+      {statuses.map((item) => {
         const on = value === item;
         return (
           <Pressable
@@ -1320,8 +1306,8 @@ export function TitleSheet({
       {entry.list.kind === 'watched_family' ? (
         <Text style={detail.quiet}>The family score is the average of everyone’s ratings.</Text>
       ) : null}
-      {entry.list.kind === 'watched_private' ? (
-        <Text style={detail.quiet}>Only you can see this. Watched moves it to the family list.</Text>
+      {entry.list.kind === 'watched_private' && entry.item.watchedVisibility === 'only_me' ? (
+        <Text style={detail.quiet}>Only you can see this.</Text>
       ) : null}
     </View>
   );
@@ -1370,34 +1356,32 @@ export function TitleSheet({
     </View>
   );
   const removeLabel = entry.list.kind === 'custom' ? 'Remove from list' : 'Remove from watched';
+  const titleActions = castPerson ? null : (
+    <View style={detail.headerActions}>
+      <Pressable
+        onPress={() => void onRemove()}
+        disabled={busy}
+        accessibilityRole="button"
+        accessibilityLabel={removeLabel}
+        style={[detail.headerBtn, busy && detail.linkDisabled]}>
+        <Text style={detail.headerRemoveLabel}>{removeLabel}</Text>
+      </Pressable>
+      <Pressable
+        onPress={() => void onRefresh()}
+        disabled={busy}
+        accessibilityRole="button"
+        style={[detail.headerBtn, busy && detail.linkDisabled]}>
+        <Text style={detail.headerBtnLabel}>Refresh</Text>
+      </Pressable>
+    </View>
+  );
   return (
     <>
       <Sheet
         visible={visible}
         title={castPerson?.name ?? entry.title.title}
         onClose={onClose}
-        desktopMaxWidth={1080}
-        action={
-          castPerson ? undefined : (
-            <View style={detail.headerActions}>
-              <Pressable
-                onPress={() => void onRemove()}
-                disabled={busy}
-                accessibilityRole="button"
-                accessibilityLabel={removeLabel}
-                style={[detail.headerBtn, busy && detail.linkDisabled]}>
-                <Text style={detail.headerRemoveLabel}>{removeLabel}</Text>
-              </Pressable>
-              <Pressable
-                onPress={() => void onRefresh()}
-                disabled={busy}
-                accessibilityRole="button"
-                style={[detail.headerBtn, busy && detail.linkDisabled]}>
-                <Text style={detail.headerBtnLabel}>Refresh</Text>
-              </Pressable>
-            </View>
-          )
-        }>
+        desktopMaxWidth={1080}>
         {castPerson ? (
           <PersonMovies
             person={castPerson}
@@ -1414,6 +1398,7 @@ export function TitleSheet({
         ) : desktop ? (
           <View style={detail.split}>
             <View style={detail.mainCol}>
+              {titleActions}
               {identity}
               <Synopsis text={entry.title.overview} />
               <TitleCast
@@ -1434,6 +1419,7 @@ export function TitleSheet({
           </View>
         ) : (
           <View style={detail.stack}>
+            {titleActions}
             {identity}
             <Synopsis text={entry.title.overview} />
             <TitleCast
@@ -1552,7 +1538,13 @@ const detail = StyleSheet.create({
   serviceName: { color: colors.text, fontSize: 11, lineHeight: 14, fontWeight: '600', textAlign: 'center' },
   actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   actionSlot: { flex: 1, minWidth: 140 },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  headerActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+    paddingBottom: 4,
+  },
   headerBtn: {
     minHeight: 32,
     paddingHorizontal: 12,

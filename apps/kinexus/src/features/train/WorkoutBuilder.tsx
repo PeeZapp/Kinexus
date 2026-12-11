@@ -2067,7 +2067,7 @@ function SelectedExercise({
                 keyboard="number-pad"
                 value={exercise.targetSets}
                 onChangeText={onSets}
-                width={64}
+                width={84}
                 faded={setsFaded}
               />
               <Text style={[styles.times, setsFaded && styles.slotFaded]}>×</Text>
@@ -2113,7 +2113,7 @@ function SelectedExercise({
                   keyboard="decimal-pad"
                   value={exercise.distanceRaw}
                   onChangeText={(value) => onDistance(value.replace(/[^\d.]/g, ''))}
-                  width={64}
+                  width={84}
                 />
               ) : null}
               {exercise.targetUnit === 'sec' ? (
@@ -2123,7 +2123,7 @@ function SelectedExercise({
                   keyboard="number-pad"
                   value={exercise.restRaw}
                   onChangeText={(value) => onRest(value.replace(/[^\d]/g, ''))}
-                  width={72}
+                  width={100}
                 />
               ) : null}
               <Pressable
@@ -2383,7 +2383,7 @@ const styles = StyleSheet.create({
   slotLabel: { color: colors.textDim, fontSize: 12, fontWeight: '700', flexShrink: 0 },
   slotInput: {
     flex: 1,
-    minWidth: 40,
+    minWidth: 0,
     height: 38,
     paddingVertical: 0,
     paddingHorizontal: 0,
@@ -2392,7 +2392,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     textAlign: 'center',
   },
-  slotInputFill: { textAlign: 'left', minWidth: 56 },
+  slotInputFill: { textAlign: 'left', minWidth: 40 },
   unitButton: {
     flexShrink: 0,
     minHeight: 30,

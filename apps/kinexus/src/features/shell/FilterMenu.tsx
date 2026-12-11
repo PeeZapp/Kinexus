@@ -1,7 +1,19 @@
 import { useState, type ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
 
 import { colors, radius } from '@/src/features/shell/theme';
+
+/** Roughly 10 rows; longer lists scroll inside the menu. */
+const MENU_MAX_HEIGHT = 372;
 
 export type FilterOption<T extends string | number | null> = {
   value: T;
@@ -53,6 +65,8 @@ export function FilterDropdown<T extends string | number | null>({
   style?: StyleProp<ViewStyle>;
 }) {
   const highlighted = active ?? value != null;
+  const { height: windowHeight } = useWindowDimensions();
+  const menuMaxHeight = Math.min(MENU_MAX_HEIGHT, Math.max(180, Math.round(windowHeight * 0.45)));
   return (
     <View style={[styles.dropdown, style, open && styles.dropdownOpen]} collapsable={false}>
       {open ? (
@@ -79,27 +93,34 @@ export function FilterDropdown<T extends string | number | null>({
         <Text style={styles.dropdownChevron}>{open ? '▴' : '▾'}</Text>
       </Pressable>
       {open ? (
-        <View style={styles.dropdownMenu} pointerEvents="auto">
-          {options.map((option, index) => {
-            const selected = option.value === value;
-            return (
-              <Pressable
-                key={`${id}-${String(option.value)}`}
-                onPress={(event) => {
-                  event.stopPropagation?.();
-                  onSelect(option.value);
-                }}
-                style={[
-                  styles.dropdownItem,
-                  index > 0 && styles.dropdownItemBorder,
-                  selected && styles.dropdownItemActive,
-                ]}>
-                <Text style={[styles.dropdownItemLabel, selected && styles.dropdownItemLabelActive]}>
-                  {option.label}
-                </Text>
-              </Pressable>
-            );
-          })}
+        <View style={[styles.dropdownMenu, { maxHeight: menuMaxHeight }]} pointerEvents="auto">
+          <ScrollView
+            style={{ maxHeight: menuMaxHeight }}
+            nestedScrollEnabled
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator
+            bounces={false}>
+            {options.map((option, index) => {
+              const selected = option.value === value;
+              return (
+                <Pressable
+                  key={`${id}-${String(option.value)}`}
+                  onPress={(event) => {
+                    event.stopPropagation?.();
+                    onSelect(option.value);
+                  }}
+                  style={[
+                    styles.dropdownItem,
+                    index > 0 && styles.dropdownItemBorder,
+                    selected && styles.dropdownItemActive,
+                  ]}>
+                  <Text style={[styles.dropdownItemLabel, selected && styles.dropdownItemLabelActive]}>
+                    {option.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
         </View>
       ) : null}
     </View>

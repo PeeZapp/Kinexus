@@ -59,6 +59,7 @@ import {
   type WorkoutFormat,
 } from '@kinexus/domain';
 
+import { OptionTiles } from '@/src/features/household/option-tiles';
 import { AppModal } from '@/src/features/shell/AppModal';
 import { FilterBar, FilterDropdown, useFilterMenus } from '@/src/features/shell/FilterMenu';
 import { ErrorBanner, LoadingState } from '@/src/features/shell/states';
@@ -77,7 +78,6 @@ import { normaliseRepsTarget } from '@/src/features/train/normalise-reps-target'
 import { useAuth } from '@/src/lib/auth';
 import { useHousehold } from '@/src/lib/household';
 import {
-  Choice,
   ExerciseSteps,
   Field,
   MediaGallery,
@@ -239,6 +239,36 @@ function fadeSets(unit: TargetUnit, setsRaw: string): boolean {
   return (unit === 'min' || unit === 'km' || unit === 'm') && (parseSets(setsRaw) ?? 1) === 1;
 }
 
+function targetText(exercise: BuiltExercise): string {
+  const unit = exercise.targetUnit;
+  const amount = Number.parseFloat(exercise.targetReps);
+  const kmRaw = exercise.distanceRaw.trim();
+  const optionalKm = kmRaw ? Number.parseFloat(kmRaw) : null;
+  return formatTrackingTarget({
+    tracking: unitToTracking(unit),
+    targetUnit: unit,
+    targetSets: parseSets(exercise.targetSets) ?? 1,
+    targetReps: exercise.targetReps,
+    targetDurationSec:
+      unit === 'min'
+        ? (Number.parseInt(exercise.targetReps, 10) || 30) * 60
+        : unit === 'sec'
+          ? Number.parseInt(exercise.targetReps, 10) || 30
+          : null,
+    targetRestSec: unit === 'sec' && restValid(exercise.restRaw) ? Number.parseInt(exercise.restRaw, 10) : null,
+    targetDistanceKm:
+      unit === 'km'
+        ? Number.isFinite(amount)
+          ? amount
+          : 2
+        : unit === 'm'
+          ? (Number.parseInt(exercise.targetReps, 10) || 200) / 1000
+          : optionalKm != null && Number.isFinite(optionalKm)
+            ? optionalKm
+            : null,
+  });
+}
+
 type CatalogRow = {
   exercise: LibraryExercise;
   category: RemixCategory | null;
@@ -309,6 +339,7 @@ export function WorkoutBuilder({
   onCopy,
   onSubmit,
   onPersonalNotes,
+  saveOnly = false,
 }: {
   presentation: 'modal' | 'page';
   seed: WorkoutBuilderSeed;
@@ -325,6 +356,8 @@ export function WorkoutBuilder({
   onCopy?: () => void | Promise<void>;
   onSubmit: (result: WorkoutBuilderResult) => Promise<void>;
   onPersonalNotes?: (notes: { position: number; body: string }[]) => Promise<void>;
+  /** Draft editing (Generate review): Save only, no Start. */
+  saveOnly?: boolean;
 }) {
   const creator = useCreator();
   const { user } = useAuth();
@@ -369,6 +402,7 @@ export function WorkoutBuilder({
   const [libraryReady, setLibraryReady] = useState(cachedLibrary !== null);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<RemixCategory | ''>('');
+  const [inWorkoutOnly, setInWorkoutOnly] = useState(false);
   const [preview, setPreview] = useState<LibraryExercise | null>(null);
   const [returnToWorkout, setReturnToWorkout] = useState(false);
   const [pairFrom, setPairFrom] = useState<string | null>(null);
@@ -376,6 +410,7 @@ export function WorkoutBuilder({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [highlightKey, setHighlightKey] = useState<string | null>(null);
+  const [openKey, setOpenKey] = useState<string | null>(null);
   const [mobilePane, setMobilePane] = useState<'details' | 'workout' | 'library'>('workout');
   const [detailsOpen, setDetailsOpen] = useState(() => !seed.name.trim());
   const nameRef = useRef<TextInput>(null);
@@ -447,7 +482,8 @@ export function WorkoutBuilder({
   const matches = useMemo(() => {
     const ranked: { row: CatalogRow; score: number }[] = [];
     for (const row of catalog) {
-      if (split && selectedIds.has(row.exercise.id)) continue;
+      const taken = selectedIds.has(row.exercise.id);
+      if (inWorkoutOnly ? !taken : split && taken) continue;
       if (category && !exerciseMatchesRemixCategory(row.exercise, category)) continue;
       const score = exerciseSearchScore(query, row.haystack);
       if (score === null) continue;
@@ -455,7 +491,7 @@ export function WorkoutBuilder({
     }
     ranked.sort((a, b) => a.score - b.score);
     return ranked.map((item) => item.row);
-  }, [catalog, category, query, selectedIds, split]);
+  }, [catalog, category, inWorkoutOnly, query, selectedIds, split]);
 
   const estimate = useMemo(
     () =>
@@ -492,11 +528,20 @@ export function WorkoutBuilder({
     }
     if (!split) setMobilePane('workout');
     setHighlightKey(key ?? null);
+    if (key) setOpenKey(key);
     requestAnimationFrame(() => {
       if (!key) return;
       const node = rowNodes.current[key] as { scrollIntoView?: (opts: object) => void } | null;
       node?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
     });
+  }
+
+  function openLibrary() {
+    setPreview(null);
+    setPairFrom(null);
+    setSwapFrom(null);
+    setReturnToWorkout(false);
+    if (!split) setMobilePane('library');
   }
 
   function builtFromLibrary(exercise: LibraryExercise): Omit<BuiltExercise, 'key' | 'note' | 'personalNote' | 'supersetId'> {
@@ -556,6 +601,7 @@ export function WorkoutBuilder({
         },
       ];
     });
+    setOpenKey(exercise.id);
     setPreview(null);
   }
 
@@ -587,6 +633,7 @@ export function WorkoutBuilder({
       return normalizeSupersets(next);
     });
     setPairFrom((current) => (current === key ? exercise.id : current));
+    setOpenKey((current) => (current === key ? exercise.id : current));
     setSwapFrom(null);
     setPreview(null);
     if (!split) setMobilePane('workout');
@@ -616,6 +663,12 @@ export function WorkoutBuilder({
       void persistPersonal(next, workoutNote);
       return next;
     });
+  }
+
+  function removeLibraryExercise(exerciseId: string) {
+    if (!editable) return;
+    const row = selected.find((item) => item.exerciseId === exerciseId);
+    if (row) removeExercise(row.key);
   }
 
   function moveExercise(key: string, direction: -1 | 1) {
@@ -901,87 +954,78 @@ export function WorkoutBuilder({
         }}
       />
       {visibility === 'people' ? (
-        <View style={styles.people}>
-          {people.map((person) => {
+        <OptionTiles
+          rows={people.map((person) => {
             const on = personIds.includes(person.id);
-            return (
-              <Choice
-                key={person.id}
-                label={person.name}
-                active={on}
-                onPress={() => {
-                  if (!editable) return;
-                  setPersonIds((current) => (on ? current.filter((id) => id !== person.id) : [...current, person.id]));
-                }}
-              />
-            );
+            return {
+              key: person.id,
+              label: person.name,
+              active: on,
+              onPress: editable
+                ? () =>
+                    setPersonIds((current) =>
+                      on ? current.filter((id) => id !== person.id) : [...current, person.id],
+                    )
+                : undefined,
+            };
           })}
-        </View>
+        />
       ) : null}
       {visibility === 'buddies_selected' ? (
-        <View style={styles.people}>
-          {buddies.map((buddy) => {
+        <OptionTiles
+          rows={buddies.map((buddy) => {
             const on = buddyUserIds.includes(buddy.id);
-            return (
-              <Choice
-                key={buddy.id}
-                label={buddy.name}
-                active={on}
-                onPress={() => {
-                  if (!editable) return;
-                  setBuddyUserIds((current) => (on ? current.filter((id) => id !== buddy.id) : [...current, buddy.id]));
-                }}
-              />
-            );
+            return {
+              key: buddy.id,
+              label: buddy.name,
+              active: on,
+              onPress: editable
+                ? () =>
+                    setBuddyUserIds((current) =>
+                      on ? current.filter((id) => id !== buddy.id) : [...current, buddy.id],
+                    )
+                : undefined,
+            };
           })}
-        </View>
+        />
       ) : null}
       {visibility === 'global' ? (
         <View style={styles.globalTags}>
-          <View style={styles.people}>
-            {TRAIN_GLOBAL_LEVELS.map((value) => (
-              <Choice
-                key={value}
-                label={trainGlobalLevelLabel(value)}
-                active={level === value}
-                onPress={() => {
-                  if (!editable) return;
-                  setLevel(value);
-                }}
-              />
-            ))}
-          </View>
-          <View style={styles.people}>
-            {TRAIN_GLOBAL_GOALS.map((value) => (
-              <Choice
-                key={value}
-                label={trainGlobalGoalLabel(value)}
-                active={goal === value}
-                onPress={() => {
-                  if (!editable) return;
-                  setGoal(value);
-                }}
-              />
-            ))}
-          </View>
-          <View style={styles.people}>
-            {TRAIN_GLOBAL_EQUIPMENT.map((value) => {
+          <OptionTiles
+            label="Level"
+            rows={TRAIN_GLOBAL_LEVELS.map((value) => ({
+              key: value,
+              label: trainGlobalLevelLabel(value),
+              active: level === value,
+              onPress: editable ? () => setLevel(value) : undefined,
+            }))}
+          />
+          <OptionTiles
+            label="Goal"
+            rows={TRAIN_GLOBAL_GOALS.map((value) => ({
+              key: value,
+              label: trainGlobalGoalLabel(value),
+              active: goal === value,
+              onPress: editable ? () => setGoal(value) : undefined,
+            }))}
+          />
+          <OptionTiles
+            label="Equipment"
+            rows={TRAIN_GLOBAL_EQUIPMENT.map((value) => {
               const on = equipment.includes(value);
-              return (
-                <Choice
-                  key={value}
-                  label={trainGlobalEquipmentLabel(value)}
-                  active={on}
-                  onPress={() => {
-                    if (!editable) return;
-                    setEquipment((current) =>
-                      on ? current.filter((item) => item !== value) : [...current, value],
-                    );
-                  }}
-                />
-              );
+              return {
+                key: value,
+                label: trainGlobalEquipmentLabel(value),
+                active: on,
+                onPress: editable
+                  ? () =>
+                      setEquipment((current) =>
+                        on ? current.filter((item) => item !== value) : [...current, value],
+                      )
+                  : undefined,
+              };
             })}
-          </View>
+          />
         </View>
       ) : null}
     </>
@@ -996,52 +1040,54 @@ export function WorkoutBuilder({
         editable={editable}
         inputRef={nameRef}
       />
-      <Text style={styles.section}>Format</Text>
-      <Segmented
-        compact
-        value={format}
-        options={[
-          { value: 'standard', label: 'Standard' },
-          { value: 'for_time', label: 'For Time' },
+      <OptionTiles
+        label="Format"
+        rows={[
+          {
+            key: 'standard',
+            label: 'Standard',
+            active: format === 'standard',
+            onPress: editable ? () => setFormat('standard') : undefined,
+          },
+          {
+            key: 'for_time',
+            label: 'For Time',
+            active: format === 'for_time',
+            onPress: editable ? () => setFormat('for_time') : undefined,
+          },
         ]}
-        onChange={(next) => {
-          if (editable) setFormat(next);
-        }}
       />
       {format === 'for_time' ? (
-        <>
-          <Text style={styles.formatHint}>Race through every exercise, each round, against the clock.</Text>
-          <View style={styles.formatRow}>
-            <View style={styles.formatCell}>
-              <Text style={styles.section}>Rounds</Text>
-              <Field
-                value={roundsRaw}
-                onChangeText={(value) => {
-                  const digits = value.replace(/[^d]/g, '').slice(0, 2);
-                  setRoundsRaw(digits);
-                  const rounds = parseSets(digits);
-                  if (rounds !== null) {
-                    setSelected((current) => current.map((row) => ({ ...row, targetSets: String(rounds) })));
-                  }
-                }}
-                keyboard="numeric"
-                editable={editable}
-                compact
-              />
-            </View>
-            <View style={styles.formatCell}>
-              <Text style={styles.section}>Time cap (min)</Text>
-              <Field
-                value={capRaw}
-                onChangeText={(value) => setCapRaw(value.replace(/[^d]/g, '').slice(0, 3))}
-                placeholder="None"
-                keyboard="numeric"
-                editable={editable}
-                compact
-              />
-            </View>
+        <View style={styles.formatRow}>
+          <View style={styles.formatCell}>
+            <Text style={styles.section}>Rounds</Text>
+            <Field
+              value={roundsRaw}
+              onChangeText={(value) => {
+                const digits = value.replace(/[^\d]/g, '').slice(0, 2);
+                setRoundsRaw(digits);
+                const rounds = parseSets(digits);
+                if (rounds !== null) {
+                  setSelected((current) => current.map((row) => ({ ...row, targetSets: String(rounds) })));
+                }
+              }}
+              keyboard="numeric"
+              editable={editable}
+              compact
+            />
           </View>
-        </>
+          <View style={styles.formatCell}>
+            <Text style={styles.section}>Time cap (min)</Text>
+            <Field
+              value={capRaw}
+              onChangeText={(value) => setCapRaw(value.replace(/[^\d]/g, '').slice(0, 3))}
+              placeholder="None"
+              keyboard="numeric"
+              editable={editable}
+              compact
+            />
+          </View>
+        </View>
       ) : null}
       {visibilityControls}
       {onPersonalNotes ? (
@@ -1073,41 +1119,13 @@ export function WorkoutBuilder({
             (exercise.exerciseId ? library.find((item) => item.id === exercise.exerciseId) : undefined) ??
             library.find((item) => item.name.toLowerCase() === exercise.name.toLowerCase());
           if (!editable && !onPersonalNotes) {
-            const unit = exercise.targetUnit;
-            const amount = Number.parseFloat(exercise.targetReps);
-            const kmRaw = exercise.distanceRaw.trim();
-            const optionalKm = kmRaw ? Number.parseFloat(kmRaw) : null;
             return (
               <View key={exercise.key} style={styles.selectedRow}>
                 <Text style={styles.selectedTitle}>
                   {exerciseTitle(exercise.name)}
                   {cluster.type === 'superset' ? ` · Part ${part + 1}` : ''}
                 </Text>
-                <Text style={styles.meta}>
-                  {formatTrackingTarget({
-                    tracking: unitToTracking(unit),
-                    targetUnit: unit,
-                    targetSets: parseSets(exercise.targetSets) ?? 1,
-                    targetReps: exercise.targetReps,
-                    targetDurationSec:
-                      unit === 'min'
-                        ? (Number.parseInt(exercise.targetReps, 10) || 30) * 60
-                        : unit === 'sec'
-                          ? Number.parseInt(exercise.targetReps, 10) || 30
-                          : null,
-                    targetRestSec: unit === 'sec' && restValid(exercise.restRaw) ? Number.parseInt(exercise.restRaw, 10) : null,
-                    targetDistanceKm:
-                      unit === 'km'
-                        ? Number.isFinite(amount)
-                          ? amount
-                          : 2
-                        : unit === 'm'
-                          ? (Number.parseInt(exercise.targetReps, 10) || 200) / 1000
-                          : optionalKm != null && Number.isFinite(optionalKm)
-                            ? optionalKm
-                            : null,
-                  })}
-                </Text>
+                <Text style={styles.meta}>{targetText(exercise)}</Text>
                 {exercise.personalNote ? (
                   <NoteLine label="Mine" value={exercise.personalNote} editable={false} onSave={() => undefined} />
                 ) : null}
@@ -1123,6 +1141,8 @@ export function WorkoutBuilder({
               swapping={swapFrom !== null}
               isSource={pairFrom === exercise.key || swapFrom === exercise.key}
               highlighted={highlightKey === exercise.key}
+              open={openKey === exercise.key}
+              onToggle={() => setOpenKey((current) => (current === exercise.key ? null : exercise.key))}
               editable={editable}
               canPair={selected.length > 1}
               canMoveUp={clusterIndex > 0}
@@ -1259,6 +1279,20 @@ export function WorkoutBuilder({
             onToggle={toggleMenu}
             onSelect={pick(setCategory)}
           />
+          <FilterDropdown
+            id="show"
+            label="Show"
+            value={inWorkoutOnly ? 'workout' : 'all'}
+            valueLabel={inWorkoutOnly ? `In workout (${selectedIds.size})` : 'All'}
+            open={openMenu === 'show'}
+            options={[
+              { value: 'all' as const, label: 'All' },
+              { value: 'workout' as const, label: 'In workout' },
+            ]}
+            active={inWorkoutOnly}
+            onToggle={toggleMenu}
+            onSelect={pick((value: 'all' | 'workout') => setInWorkoutOnly(value === 'workout'))}
+          />
           {editable && userId && !swapFrom ? (
             <TrainButton label="Add custom exercise" tone="ghost" compact onPress={() => setCustomOpen(true)} />
           ) : null}
@@ -1301,16 +1335,19 @@ export function WorkoutBuilder({
             contentContainerStyle={styles.listContent}
             initialNumToRender={16}
             windowSize={8}
-            ListEmptyComponent={<Text style={styles.empty}>No exercises</Text>}
+            ListEmptyComponent={<Text style={styles.empty}>{inWorkoutOnly ? 'Nothing added yet' : 'No exercises'}</Text>}
             renderItem={({ item }) => {
               const taken = selectedIds.has(item.exercise.id);
-              const line = taken ? 'Selected' : [item.category, prettyLabel(item.exercise.equipment)].filter(Boolean).join(' · ');
+              const removable = taken && editable && !swapFrom;
+              const line = taken ? 'In workout' : [item.category, prettyLabel(item.exercise.equipment)].filter(Boolean).join(' · ');
               return (
                 <View style={styles.libraryRow}>
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={
-                      taken
+                      removable
+                        ? `Remove ${exerciseTitle(item.exercise.name)}`
+                        : taken
                         ? `${exerciseTitle(item.exercise.name)} selected`
                         : editable
                           ? swapFrom
@@ -1318,8 +1355,10 @@ export function WorkoutBuilder({
                             : `Add ${exerciseTitle(item.exercise.name)}`
                           : exerciseTitle(item.exercise.name)
                     }
-                    disabled={!editable || taken}
-                    onPress={() => pickLibraryExercise(item.exercise)}
+                    disabled={!editable || (taken && !removable)}
+                    onPress={() =>
+                      removable ? removeLibraryExercise(item.exercise.id) : pickLibraryExercise(item.exercise)
+                    }
                     style={({ pressed }) => [
                       styles.libraryCopy,
                       taken && styles.libraryTaken,
@@ -1330,6 +1369,9 @@ export function WorkoutBuilder({
                     </Text>
                     {line ? <Text style={[styles.meta, taken && styles.takenName]}>{line}</Text> : null}
                   </Pressable>
+                  {removable ? (
+                    <TrainButton label="Remove" tone="danger" compact onPress={() => removeLibraryExercise(item.exercise.id)} />
+                  ) : null}
                   <TrainButton
                     label="Details"
                     onPress={() => {
@@ -1418,7 +1460,12 @@ export function WorkoutBuilder({
                   </ScrollView>
                 ) : null}
                 {split || mobilePane === 'workout' ? (
-                  <View style={[styles.selectedBlock, styles.selectedBlockSplit]}>{selectedList}</View>
+                  <View style={[styles.selectedBlock, styles.selectedBlockSplit]}>
+                    {selectedList}
+                    {editable && !split ? (
+                      <TrainButton label="Add exercise" block onPress={openLibrary} disabled={busy} />
+                    ) : null}
+                  </View>
                 ) : null}
               </View>
             ) : null}
@@ -1463,12 +1510,19 @@ export function WorkoutBuilder({
             />
           ) : null}
           {editable ? (
-            <TrainButton label="Save" tone="ghost" fill compact={narrow} disabled={!canSubmit} onPress={() => void submit(false)} />
+            <TrainButton
+              label="Save"
+              tone={saveOnly ? 'accent' : 'ghost'}
+              fill
+              compact={narrow}
+              disabled={!canSubmit}
+              onPress={() => void submit(false)}
+            />
           ) : null}
           {!editable && onEdit ? (
             <TrainButton label="Edit" fill compact={narrow} onPress={onEdit} />
           ) : null}
-          {editable || !onEdit ? (
+          {(editable || !onEdit) && !saveOnly ? (
             <TrainButton label="Start" fill compact={narrow} disabled={!canSubmit} onPress={() => void submit(true)} />
           ) : null}
         </View>
@@ -1551,15 +1605,6 @@ function BuilderModal({ children, onClose }: { children: ReactNode; onClose: () 
   );
 }
 
-function CategoryMark({ category }: { category: RemixCategory }) {
-  const color = REMIX_CATEGORY_COLOR[category];
-  return (
-    <View style={[styles.mark, { backgroundColor: `${color}22` }]}>
-      <Text style={[styles.markLabel, { color }]}>{category}</Text>
-    </View>
-  );
-}
-
 function IconButton({
   label,
   glyph,
@@ -1633,6 +1678,39 @@ function ExercisePreview({
   );
 }
 
+function CardChip({
+  label,
+  onPress,
+  active = false,
+  tone = 'muted',
+  grow = false,
+}: {
+  label: string;
+  onPress: () => void;
+  active?: boolean;
+  tone?: 'muted' | 'accent';
+  grow?: boolean;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected: active }}
+      onPress={onPress}
+      hitSlop={4}
+      style={({ pressed }) => [
+        styles.chip,
+        grow && styles.chipGrow,
+        tone === 'accent' && styles.chipAccent,
+        active && styles.chipActive,
+        pressed && styles.chipPressed,
+      ]}>
+      <Text style={[styles.chipLabel, tone === 'accent' && styles.chipLabelAccent, active && styles.chipLabelActive]}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
 function LabeledSlot({
   label,
   value,
@@ -1666,15 +1744,16 @@ function LabeledSlot({
   );
 }
 
-const REORDER_STEP_PX = 72;
+const REORDER_STEP_PX = 60;
 const DRAG_HOLD_MS = 160;
 
-function GripMark() {
+function GripMark({ color }: { color?: string | null }) {
+  const line = [styles.gripLine, color ? { backgroundColor: color } : null];
   return (
     <View style={styles.gripMark} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <View style={styles.gripLine} />
-      <View style={styles.gripLine} />
-      <View style={styles.gripLine} />
+      <View style={line} />
+      <View style={line} />
+      <View style={line} />
     </View>
   );
 }
@@ -1686,6 +1765,8 @@ function SelectedExercise({
   swapping,
   isSource,
   highlighted,
+  open,
+  onToggle,
   editable,
   canPair,
   canMoveUp,
@@ -1716,6 +1797,8 @@ function SelectedExercise({
   swapping: boolean;
   isSource: boolean;
   highlighted: boolean;
+  open: boolean;
+  onToggle: () => void;
   editable: boolean;
   canPair: boolean;
   canMoveUp: boolean;
@@ -1743,6 +1826,20 @@ function SelectedExercise({
   const guideKind = exerciseGuideKind(exercise.category);
   const guideOptions = guideOptionsFor(guideKind);
   const [unitOpen, setUnitOpen] = useState(false);
+  const [effortOpen, setEffortOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [noteOpen, setNoteOpen] = useState(false);
+  const effortLabel = guideOptions.find((option) => option.level === exercise.targetEffort)?.label ?? null;
+  const categoryColor = exercise.category ? REMIX_CATEGORY_COLOR[exercise.category] : null;
+  const summary = [targetText(exercise), effortLabel].filter(Boolean).join(' · ');
+
+  useEffect(() => {
+    if (open) return;
+    setUnitOpen(false);
+    setEffortOpen(false);
+    setMenuOpen(false);
+    setNoteOpen(false);
+  }, [open]);
   const setsFaded = fadeSets(exercise.targetUnit, exercise.targetSets);
   const amountKeyboard =
     exercise.targetUnit === 'reps'
@@ -1837,24 +1934,28 @@ function SelectedExercise({
     [translateY],
   );
 
-  const swapAction = editable ? (
+  const pickAction =
     swapping && isSource ? (
-      <TextAction label="Cancel" onPress={onCancelSwap} />
-    ) : (
-      <TextAction label="Swap" tone="accent" onPress={onSwap} />
-    )
-  ) : null;
-
-  const linkAction =
-    editable && canPair && !swapping ? (
-      isSource && pairing ? (
-        <TextAction label="Cancel" onPress={onCancelPair} />
-      ) : pairing ? (
-        <TextAction label="Pair" tone="accent" onPress={onPair} />
-      ) : (
-        <TextAction label="Superset" tone="accent" onPress={onSuperset} />
-      )
+      <CardChip label="Cancel" onPress={onCancelSwap} />
+    ) : pairing && isSource ? (
+      <CardChip label="Cancel" onPress={onCancelPair} />
+    ) : pairing && !swapping && editable ? (
+      <CardChip label="Pair" tone="accent" onPress={onPair} />
     ) : null;
+
+  const menuActions = [
+    detailsReady ? { key: 'details', label: 'Details', tone: 'muted' as const, onPress: onDetails } : null,
+    editable && !swapping && !pairing ? { key: 'swap', label: 'Swap', tone: 'accent' as const, onPress: onSwap } : null,
+    editable && canPair && !swapping && !pairing
+      ? { key: 'superset', label: 'Superset', tone: 'accent' as const, onPress: onSuperset }
+      : null,
+    editable && canPair && exercise.supersetId && !pairing && !swapping
+      ? { key: 'unlink', label: 'Unlink', tone: 'muted' as const, onPress: onUnlink }
+      : null,
+    onPersonalNote && !exercise.personalNote && !noteOpen
+      ? { key: 'note', label: 'Add note', tone: 'muted' as const, onPress: () => setNoteOpen(true) }
+      : null,
+  ].filter((action): action is NonNullable<typeof action> => action !== null);
 
   const webNoSelect =
     Platform.OS === 'web' ? ({ userSelect: 'none', WebkitUserSelect: 'none' } as Record<string, string>) : null;
@@ -1885,164 +1986,210 @@ function SelectedExercise({
                 },
               }
             : null)}
-          style={[styles.dragRail, dragging && styles.dragRailActive, webNoSelect, webGrab]}
+          style={[
+            styles.dragRail,
+            categoryColor ? { backgroundColor: `${categoryColor}22`, borderRightColor: `${categoryColor}55` } : null,
+            dragging && styles.dragRailActive,
+            webNoSelect,
+            webGrab,
+          ]}
           accessibilityRole="adjustable"
           accessibilityLabel={`Reorder ${exerciseTitle(exercise.name)}`}
           accessibilityHint={
             Platform.OS === 'web' ? 'Drag up or down to reorder' : 'Press and hold, then drag up or down'
           }>
           <View style={[styles.dragHit, webNoSelect]}>
-            <GripMark />
+            <GripMark color={categoryColor} />
           </View>
         </View>
+      ) : categoryColor ? (
+        <View style={[styles.categoryStripe, { backgroundColor: categoryColor }]} />
       ) : null}
       <View style={styles.selectedBody} pointerEvents={dragging ? 'none' : 'auto'}>
         <View style={styles.selectedHeader}>
-          <Text style={styles.selectedTitle}>{exerciseTitle(exercise.name)}</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: open }}
+            accessibilityLabel={`${exerciseTitle(exercise.name)}${exercise.category ? `, ${exercise.category}` : ''}, ${summary}`}
+            onPress={onToggle}
+            style={({ pressed }) => [styles.headerMain, pressed && styles.pressed]}>
+            <View style={styles.headerText}>
+              <Text style={styles.selectedTitle} numberOfLines={open ? 2 : 1}>
+                {exerciseTitle(exercise.name)}
+                {part ? <Text style={styles.part}>{`  Part ${part}`}</Text> : null}
+              </Text>
+              {!open ? (
+                <Text style={styles.summary} numberOfLines={1}>
+                  {summary}
+                </Text>
+              ) : null}
+            </View>
+            <Text style={styles.chevron}>{open ? '▴' : '▾'}</Text>
+          </Pressable>
           <View style={styles.selectedTools}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Details for ${exerciseTitle(exercise.name)}`}
-              disabled={!detailsReady}
-              onPress={onDetails}
-              hitSlop={8}
-              style={({ pressed }) => [
-                styles.infoButton,
-                !detailsReady && styles.infoButtonDisabled,
-                pressed && detailsReady && styles.pressed,
-              ]}>
-              <Text style={styles.infoGlyph}>i</Text>
-            </Pressable>
+            {pickAction}
+            {open && menuActions.length > 0 ? (
+              <IconButton
+                label={`More for ${exerciseTitle(exercise.name)}`}
+                glyph="⋯"
+                tone="info"
+                compact
+                onPress={() => setMenuOpen((value) => !value)}
+              />
+            ) : null}
             {editable ? (
               <IconButton label={`Remove ${exerciseTitle(exercise.name)}`} glyph="×" tone="remove" compact onPress={onRemove} />
             ) : null}
           </View>
         </View>
-        <View style={styles.selectedSub}>
-          {exercise.category ? <CategoryMark category={exercise.category} /> : null}
-          {part ? <Text style={styles.part}>Part {part}</Text> : null}
-        </View>
-        <View style={styles.targets}>
-          <LabeledSlot
-            label="Sets"
-            editable={editable}
-            keyboard="number-pad"
-            value={exercise.targetSets}
-            onChangeText={onSets}
-            width={72}
-            faded={setsFaded}
-          />
-          <Text style={[styles.times, setsFaded && styles.slotFaded]}>×</Text>
-          <View style={[styles.slot, styles.slotFill, styles.amountSlot]}>
-            <TextInput
-              editable={editable}
-              keyboardType={amountKeyboard}
-              value={exercise.targetReps ?? ''}
-              onChangeText={(value) => {
-                if (exercise.targetUnit === 'reps') {
-                  onReps(value);
-                  return;
-                }
-                if (exercise.targetUnit === 'km') {
-                  onReps(value.replace(/[^\d.]/g, ''));
-                  return;
-                }
-                onReps(value.replace(/[^\d]/g, ''));
-              }}
-              style={[styles.slotInput, styles.slotInputFill]}
-            />
-            <View style={styles.unitWrap}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Unit ${targetUnitLabel(exercise.targetUnit)}`}
-                disabled={!editable}
-                onPress={() => setUnitOpen((open) => !open)}
-                hitSlop={6}
-                style={({ pressed }) => [styles.unitButton, pressed && editable && styles.pressed]}>
-                <Text style={styles.unitLabel}>{targetUnitLabel(exercise.targetUnit)} ▾</Text>
-              </Pressable>
-              {unitOpen && editable ? (
-                <View style={styles.unitMenu}>
-                  {TARGET_UNITS.map((unit) => (
-                    <Pressable
-                      key={unit}
-                      accessibilityRole="button"
-                      onPress={() => {
-                        onUnit(unit);
-                        setUnitOpen(false);
-                      }}
-                      style={({ pressed }) => [
-                        styles.unitOption,
-                        unit === exercise.targetUnit && styles.unitOptionOn,
-                        pressed && styles.pressed,
-                      ]}>
-                      <Text
-                        style={[
-                          styles.unitOptionLabel,
-                          unit === exercise.targetUnit && styles.unitOptionLabelOn,
-                        ]}>
-                        {targetUnitLabel(unit)}
-                      </Text>
-                    </Pressable>
-                  ))}
-                </View>
-              ) : null}
-            </View>
-          </View>
-          {exercise.targetUnit === 'min' ? (
-            <LabeledSlot
-              label="km"
-              editable={editable}
-              keyboard="decimal-pad"
-              value={exercise.distanceRaw}
-              onChangeText={(value) => onDistance(value.replace(/[^\d.]/g, ''))}
-              width={72}
-            />
-          ) : null}
-          {exercise.targetUnit === 'sec' ? (
-            <LabeledSlot
-              label="Rest s"
-              editable={editable}
-              keyboard="number-pad"
-              value={exercise.restRaw}
-              onChangeText={(value) => onRest(value.replace(/[^\d]/g, ''))}
-              width={72}
-            />
-          ) : null}
-        </View>
-        <View style={styles.loadGuide}>
-          <Text style={styles.loadGuideLabel}>{guideTitleFor(guideKind)}</Text>
-          <View style={styles.effortRow}>
-            {guideOptions.map((option) => (
-              <Choice
-                key={option.level}
-                label={option.label}
-                active={exercise.targetEffort === option.level}
+        {open && menuOpen ? (
+          <View style={styles.pickerRow}>
+            {menuActions.map((action) => (
+              <CardChip
+                key={action.key}
+                label={action.label}
+                tone={action.tone === 'accent' ? 'accent' : 'muted'}
+                grow
                 onPress={() => {
-                  if (!editable) return;
-                  onEffort(exercise.targetEffort === option.level ? null : option.level);
+                  setMenuOpen(false);
+                  action.onPress();
                 }}
               />
             ))}
           </View>
-        </View>
-        {onPersonalNote || exercise.personalNote ? (
+        ) : null}
+        {open ? (
+          <>
+            <View style={styles.targets}>
+              <LabeledSlot
+                label="Sets"
+                editable={editable}
+                keyboard="number-pad"
+                value={exercise.targetSets}
+                onChangeText={onSets}
+                width={64}
+                faded={setsFaded}
+              />
+              <Text style={[styles.times, setsFaded && styles.slotFaded]}>×</Text>
+              <View style={[styles.slot, styles.slotFill, styles.amountSlot]}>
+                <TextInput
+                  editable={editable}
+                  keyboardType={amountKeyboard}
+                  value={exercise.targetReps ?? ''}
+                  onChangeText={(value) => {
+                    if (exercise.targetUnit === 'reps') {
+                      onReps(value);
+                      return;
+                    }
+                    if (exercise.targetUnit === 'km') {
+                      onReps(value.replace(/[^\d.]/g, ''));
+                      return;
+                    }
+                    onReps(value.replace(/[^\d]/g, ''));
+                  }}
+                  style={[styles.slotInput, styles.slotInputFill]}
+                />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Unit ${targetUnitLabel(exercise.targetUnit)}`}
+                  accessibilityState={{ expanded: unitOpen }}
+                  disabled={!editable}
+                  onPress={() => {
+                    setEffortOpen(false);
+                    setUnitOpen((value) => !value);
+                  }}
+                  hitSlop={6}
+                  style={({ pressed }) => [styles.unitButton, pressed && editable && styles.pressed]}>
+                  <Text style={styles.unitLabel}>
+                    {targetUnitLabel(exercise.targetUnit)}
+                    {editable ? ' ▾' : ''}
+                  </Text>
+                </Pressable>
+              </View>
+              {exercise.targetUnit === 'min' ? (
+                <LabeledSlot
+                  label="km"
+                  editable={editable}
+                  keyboard="decimal-pad"
+                  value={exercise.distanceRaw}
+                  onChangeText={(value) => onDistance(value.replace(/[^\d.]/g, ''))}
+                  width={64}
+                />
+              ) : null}
+              {exercise.targetUnit === 'sec' ? (
+                <LabeledSlot
+                  label="Rest s"
+                  editable={editable}
+                  keyboard="number-pad"
+                  value={exercise.restRaw}
+                  onChangeText={(value) => onRest(value.replace(/[^\d]/g, ''))}
+                  width={72}
+                />
+              ) : null}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${guideTitleFor(guideKind)} ${effortLabel ?? 'not set'}`}
+                accessibilityState={{ expanded: effortOpen }}
+                disabled={!editable}
+                onPress={() => {
+                  setUnitOpen(false);
+                  setEffortOpen((value) => !value);
+                }}
+                style={({ pressed }) => [
+                  styles.slot,
+                  styles.effortButton,
+                  effortLabel ? styles.effortButtonOn : null,
+                  pressed && editable && styles.pressed,
+                ]}>
+                <Text style={styles.slotLabel}>{guideTitleFor(guideKind)}</Text>
+                <Text style={[styles.effortValue, !effortLabel && styles.effortValueEmpty]}>
+                  {effortLabel ?? '—'}
+                  {editable ? ' ▾' : ''}
+                </Text>
+              </Pressable>
+            </View>
+            {unitOpen && editable ? (
+              <View style={styles.pickerRow}>
+                {TARGET_UNITS.map((unit) => (
+                  <CardChip
+                    grow
+                    key={unit}
+                    label={targetUnitLabel(unit)}
+                    active={unit === exercise.targetUnit}
+                    onPress={() => {
+                      if (unit !== exercise.targetUnit) onUnit(unit);
+                      setUnitOpen(false);
+                    }}
+                  />
+                ))}
+              </View>
+            ) : null}
+            {effortOpen && editable ? (
+              <View style={styles.pickerRow}>
+                {guideOptions.map((option) => (
+                  <CardChip
+                    grow
+                    key={option.level}
+                    label={option.label}
+                    active={exercise.targetEffort === option.level}
+                    onPress={() => {
+                      onEffort(exercise.targetEffort === option.level ? null : option.level);
+                      setEffortOpen(false);
+                    }}
+                  />
+                ))}
+              </View>
+            ) : null}
+          </>
+        ) : null}
+        {exercise.personalNote || (open && noteOpen && onPersonalNote) ? (
           <NoteLine
             label="Mine"
             value={exercise.personalNote}
-            editable={Boolean(onPersonalNote)}
+            editable={Boolean(onPersonalNote) && open}
             maxLength={280}
             onSave={(bodyText) => onPersonalNote?.(bodyText)}
           />
-        ) : null}
-        {swapAction || linkAction || (editable && canPair && exercise.supersetId && !pairing && !swapping) ? (
-          <View style={styles.linkRow}>
-            {swapAction}
-            {linkAction}
-            {editable && canPair && exercise.supersetId && !pairing && !swapping ? (
-              <TextAction label="Unlink" onPress={onUnlink} />
-            ) : null}
-          </View>
         ) : null}
       </View>
     </Animated.View>
@@ -2100,12 +2247,10 @@ const styles = StyleSheet.create({
     minHeight: 32,
   },
   detailsContent: { gap: 10, paddingBottom: 8 },
-  people: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   globalTags: { gap: 8 },
   sectionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   filters: { zIndex: 20 },
   section: { color: colors.textMuted, fontSize: 13, fontWeight: '700' },
-  formatHint: { color: colors.textMuted, fontSize: 13 },
   formatRow: { flexDirection: 'row', gap: 10 },
   formatCell: { flex: 1, gap: 6 },
   count: { color: colors.textDim, fontSize: 13, fontWeight: '700', fontVariant: ['tabular-nums'] },
@@ -2113,7 +2258,7 @@ const styles = StyleSheet.create({
   selectedBlockSplit: { flex: 1, minHeight: 0, flexShrink: 1 },
   selectedScroll: { maxHeight: 280 },
   selectedScrollSplit: { flex: 1 },
-  selectedContent: { gap: 8 },
+  selectedContent: { gap: 6 },
   selectedRow: {
     flexDirection: 'row',
     alignItems: 'stretch',
@@ -2136,8 +2281,9 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 10 },
     elevation: 12,
   },
+  categoryStripe: { width: 3 },
   dragRail: {
-    width: 28,
+    width: 20,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.bg,
@@ -2153,11 +2299,11 @@ const styles = StyleSheet.create({
     width: '100%',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 12,
+    paddingVertical: 8,
   },
   gripMark: { gap: 3, alignItems: 'center', justifyContent: 'center' },
   gripLine: {
-    width: 12,
+    width: 10,
     height: 2,
     borderRadius: 999,
     backgroundColor: colors.textDim,
@@ -2165,42 +2311,45 @@ const styles = StyleSheet.create({
   selectedBody: {
     flex: 1,
     minWidth: 0,
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
   },
   selectedHeader: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     gap: 8,
   },
-  selectedTitle: {
-    flex: 1,
-    minWidth: 0,
-    color: colors.text,
-    fontSize: 16,
-    fontWeight: '700',
-    lineHeight: 22,
-  },
-  selectedTools: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 },
-  infoButton: {
-    width: 30,
-    height: 30,
-    borderRadius: 999,
+  headerMain: { flex: 1, minWidth: 0, minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  headerText: { flex: 1, minWidth: 0, gap: 1 },
+  chevron: { color: colors.textDim, fontSize: 12, fontWeight: '700' },
+  chip: {
+    minHeight: 40,
+    minWidth: 56,
+    paddingHorizontal: 14,
+    borderRadius: radius.sm,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.bgHover,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  infoButtonDisabled: { opacity: 0.35 },
-  infoGlyph: {
-    color: colors.textMuted,
-    fontSize: 14,
-    fontWeight: '800',
-    fontStyle: 'italic',
-    lineHeight: 16,
+  chipGrow: { flexGrow: 1, flexBasis: 0 },
+  chipAccent: { borderColor: colors.accentMuted, backgroundColor: colors.accentSoft },
+  chipActive: { borderColor: colors.accent, backgroundColor: colors.accentSoft },
+  chipPressed: { opacity: 0.7, transform: [{ scale: 0.97 }] },
+  chipLabel: { color: colors.textMuted, fontSize: 14, fontWeight: '700' },
+  chipLabelAccent: { color: colors.accent },
+  chipLabelActive: { color: colors.text },
+  selectedTitle: {
+    minWidth: 0,
+    color: colors.text,
+    fontSize: 15,
+    fontWeight: '700',
+    lineHeight: 20,
   },
+  summary: { color: colors.textMuted, fontSize: 13, lineHeight: 17, fontVariant: ['tabular-nums'] },
+  selectedTools: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 0 },
   superset: {
     gap: 6,
     borderWidth: 1,
@@ -2210,15 +2359,15 @@ const styles = StyleSheet.create({
     padding: 8,
   },
   supersetLabel: { color: colors.accent, fontSize: 11, fontWeight: '800', paddingHorizontal: 2 },
-  selectedSub: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
-  targets: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8, zIndex: 2 },
-  loadGuide: { gap: 6, minWidth: 0, maxWidth: '100%' },
-  loadGuideLabel: { color: colors.textDim, fontSize: 11, fontWeight: '700' },
-  effortRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, minWidth: 0 },
-  linkRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12, paddingTop: 2 },
+  targets: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
+  pickerRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, minWidth: 0 },
+  effortButton: { flexShrink: 0, backgroundColor: colors.bgHover },
+  effortButtonOn: { borderColor: colors.accentMuted },
+  effortValue: { color: colors.text, fontSize: 14, fontWeight: '700' },
+  effortValueEmpty: { color: colors.textDim },
   times: { color: colors.textDim, fontSize: 14, fontWeight: '700' },
   slot: {
-    height: 36,
+    height: 40,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -2228,47 +2377,34 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     paddingHorizontal: 10,
   },
-  amountSlot: { position: 'relative', zIndex: 4, minWidth: 120, flexBasis: 120 },
+  amountSlot: { minWidth: 112, flexBasis: 112 },
   slotFaded: { opacity: 0.4 },
   slotFill: { flex: 1, minWidth: 88, flexBasis: 88 },
-  slotLabel: { color: colors.textDim, fontSize: 11, fontWeight: '700', flexShrink: 0 },
+  slotLabel: { color: colors.textDim, fontSize: 12, fontWeight: '700', flexShrink: 0 },
   slotInput: {
     flex: 1,
     minWidth: 40,
-    height: 34,
+    height: 38,
     paddingVertical: 0,
     paddingHorizontal: 0,
     color: colors.text,
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '700',
     textAlign: 'center',
   },
   slotInputFill: { textAlign: 'left', minWidth: 56 },
-  unitWrap: { position: 'relative', flexShrink: 0, zIndex: 5 },
-  unitButton: { paddingHorizontal: 2, paddingVertical: 2 },
-  unitLabel: { color: colors.textDim, fontSize: 11, fontWeight: '700' },
-  unitMenu: {
-    position: 'absolute',
-    top: '100%',
-    right: 0,
-    marginTop: 4,
-    minWidth: 72,
-    backgroundColor: colors.bgElevated,
+  unitButton: {
+    flexShrink: 0,
+    minHeight: 30,
+    paddingHorizontal: 10,
+    justifyContent: 'center',
+    borderRadius: radius.sm,
+    backgroundColor: colors.bgHover,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: radius.sm,
-    paddingVertical: 4,
-    zIndex: 20,
-    elevation: 6,
-    shadowColor: '#000',
-    shadowOpacity: 0.18,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 4 },
+    marginRight: -6,
   },
-  unitOption: { paddingHorizontal: 10, paddingVertical: 8 },
-  unitOptionOn: { backgroundColor: colors.bgHover },
-  unitOptionLabel: { color: colors.textMuted, fontSize: 12, fontWeight: '700' },
-  unitOptionLabelOn: { color: colors.text },
+  unitLabel: { color: colors.textMuted, fontSize: 13, fontWeight: '700' },
   part: { color: colors.textDim, fontSize: 12, fontWeight: '700' },
   listWrap: { flex: 1, minHeight: 180 },
   listWrapSplit: { gap: 10 },
@@ -2306,8 +2442,6 @@ const styles = StyleSheet.create({
   footerViewer: { justifyContent: 'flex-end' },
   footerActions: { flexGrow: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 8, minWidth: 160 },
   selectedRowProblem: { borderColor: colors.danger },
-  mark: { borderRadius: 999, paddingHorizontal: 6, paddingVertical: 1 },
-  markLabel: { fontSize: 11, fontWeight: '800' },
   icon: {
     width: 36,
     height: 36,
@@ -2315,7 +2449,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  iconCompact: { width: 28, height: 28 },
+  iconCompact: { width: 38, height: 38 },
   iconAdd: { backgroundColor: colors.accentSoft },
   iconInfo: { backgroundColor: colors.bgHover },
   iconRemove: { backgroundColor: colors.dangerBg },

@@ -22,6 +22,7 @@ export function TrainButton({
   disabled = false,
   fill = false,
   compact = false,
+  block = false,
 }: {
   label: string;
   onPress: () => void;
@@ -29,6 +30,8 @@ export function TrainButton({
   disabled?: boolean;
   fill?: boolean;
   compact?: boolean;
+  /** Full width without growing in height (for vertical stacks). */
+  block?: boolean;
 }) {
   return (
     <Pressable
@@ -41,6 +44,7 @@ export function TrainButton({
         tone === 'ghost' && styles.buttonGhost,
         tone === 'danger' && styles.buttonDanger,
         fill && styles.fill,
+        block && styles.block,
         disabled && styles.disabled,
         pressed && !disabled && styles.pressed,
       ]}>
@@ -146,7 +150,7 @@ export function VisibilityPicker<T extends string>({
   editable?: boolean;
 }) {
   return (
-    <View style={styles.visibilityRow}>
+    <View style={styles.visibilityGrid}>
       {options.map((option) => {
         const active = option.value === value;
         return (
@@ -157,9 +161,8 @@ export function VisibilityPicker<T extends string>({
             accessibilityRole="button"
             accessibilityState={{ selected: active, disabled: !editable }}
             accessibilityLabel={option.label}
-            style={[styles.visibilityChip, active && styles.visibilityChipOn, !editable && styles.disabled]}>
-            <Text style={[styles.visibilityIcon, active && styles.visibilityIconOn]}>{option.icon}</Text>
-            <Text style={[styles.visibilityLabel, active && styles.visibilityLabelOn]} numberOfLines={1}>
+            style={[styles.visibilityTile, active && styles.visibilityTileOn, !editable && styles.disabled]}>
+            <Text style={[styles.visibilityLabel, active && styles.visibilityLabelOn]} numberOfLines={2}>
               {option.label}
             </Text>
           </Pressable>
@@ -528,6 +531,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   buttonCompact: { minHeight: 40, paddingHorizontal: 10 },
+  block: { alignSelf: 'stretch' },
   buttonGhost: { backgroundColor: colors.bgCard, borderWidth: 1, borderColor: colors.border },
   buttonDanger: { backgroundColor: 'transparent' },
   buttonLabel: { color: colors.bg, fontWeight: '700', fontSize: 15 },
@@ -752,21 +756,22 @@ const styles = StyleSheet.create({
   noteIcon: { width: 28, height: 28, alignItems: 'center', justifyContent: 'center', marginTop: 2 },
   notePencil: { color: colors.accent, fontSize: 16, fontWeight: '700' },
   noteSave: { color: colors.accent, fontSize: 16, fontWeight: '800' },
-  visibilityRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  visibilityChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
+  visibilityGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  visibilityTile: {
+    flexGrow: 1,
+    flexBasis: '46%',
+    maxWidth: '48.5%',
+    minHeight: 48,
+    borderRadius: radius.md,
     borderWidth: 1,
     borderColor: colors.border,
-    backgroundColor: colors.bgElevated,
-    borderRadius: radius.md,
-    paddingVertical: 8,
+    backgroundColor: colors.bgHover,
+    alignItems: 'center',
+    justifyContent: 'center',
     paddingHorizontal: 10,
+    paddingVertical: 12,
   },
-  visibilityChipOn: { borderColor: colors.accent, backgroundColor: colors.accentSoft },
-  visibilityIcon: { color: colors.textMuted, fontSize: 12, fontWeight: '800' },
-  visibilityIconOn: { color: colors.accent },
-  visibilityLabel: { color: colors.textMuted, fontSize: 13, fontWeight: '700' },
+  visibilityTileOn: { borderColor: colors.accent, backgroundColor: colors.accentSoft },
+  visibilityLabel: { color: colors.textMuted, fontSize: 13, fontWeight: '700', textAlign: 'center' },
   visibilityLabelOn: { color: colors.accent },
 });

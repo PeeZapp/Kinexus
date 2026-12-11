@@ -23,6 +23,7 @@ import {
   parseElapsed,
   parseRemixSplit,
   parseWeight,
+  REMIX_CATEGORIES,
   remixCategoryOf,
   sessionHasLoggedSets,
   shuffledRestQuiz,
@@ -33,6 +34,7 @@ import {
   trackingTypeFrom,
   unitToTracking,
   type ExerciseCluster,
+  type RemixCategory,
   type RestExtra,
   type TargetUnit,
   type TrackingType,
@@ -40,6 +42,7 @@ import {
 
 import { Sheet } from '@/src/features/meals/meals-kit';
 import { AppModal } from '@/src/features/shell/AppModal';
+import { FilterBar, FilterDropdown, useFilterMenus } from '@/src/features/shell/FilterMenu';
 import { useRestTimer } from '@/src/features/train/rest-timer-context';
 import { IntervalTimer, primeIntervalAudio, type IntervalJob } from '@/src/features/train/IntervalTimer';
 import {
@@ -366,6 +369,12 @@ export function SessionScreen({
   const [detailId, setDetailId] = useState<string | null>(null);
   const [mode, setMode] = useState<'full' | 'compact'>('full');
   const [scoreOpen, setScoreOpen] = useState(false);
+  const [changesOpen, setChangesOpen] = useState(false);
+  const [finishSaveAsOpen, setFinishSaveAsOpen] = useState(false);
+  const [finishLibraryChoice, setFinishLibraryChoice] = useState<'update' | 'saveAs' | 'sessionOnly' | null>(
+    null,
+  );
+  const [finishSaveAsName, setFinishSaveAsName] = useState('');
   const [saveOpen, setSaveOpen] = useState(false);
   const [saveName, setSaveName] = useState('');
   const [saveVisibility, setSaveVisibility] = useState<WorkoutDraft['visibility']>('private');
@@ -386,6 +395,8 @@ export function SessionScreen({
   const [addOpen, setAddOpen] = useState(false);
   const [pickMode, setPickMode] = useState<PickMode>({ kind: 'add' });
   const [addQuery, setAddQuery] = useState('');
+  const [addMuscle, setAddMuscle] = useState<'' | RemixCategory>('');
+  const { openMenu: addFilterMenu, toggleMenu: toggleAddFilter, pick: pickAddFilter } = useFilterMenus();
   const [adding, setAdding] = useState(false);
   const rest = useRestTimer();
   const restLabelRef = useRef('Rest');
@@ -610,6 +621,7 @@ export function SessionScreen({
       swapCategory ? exerciseMatchesRemixCategory(exercise, swapCategory) : false;
     const scored = library
       .filter((exercise) => exercise.status === 'active' && !exercise.mergedInto)
+      .filter((exercise) => !addMuscle || exerciseMatchesRemixCategory(exercise, addMuscle))
       .map((exercise) => {
         const haystack = [
           exercise.name,
@@ -633,16 +645,24 @@ export function SessionScreen({
           Number(b.similar) - Number(a.similar) ||
           a.exercise.name.localeCompare(b.exercise.name),
       );
-    return scored.slice(0, query ? 40 : 30).map((row) => row.exercise);
-  }, [addQuery, library, sets, swapCategory]);
+    const limit = query || addMuscle ? 60 : 30;
+    return scored.slice(0, limit).map((row) => row.exercise);
+  }, [addMuscle, addQuery, library, sets, swapCategory]);
 
   async function openAddExercise(mode: PickMode = { kind: 'add' }) {
     setPickMode(mode);
     setAddOpen(true);
     setAddQuery('');
+    setAddMuscle('');
     setError(null);
     try {
-      await ensureLibrary();
+      const catalog = await ensureLibrary();
+      if (mode.kind === 'swap') {
+        const sourceId = groups.find(([item]) => item === mode.position)?.[1][0]?.exerciseId;
+        const source = sourceId ? catalog.find((exercise) => exercise.id === sourceId) : undefined;
+        const category = source ? remixCategoryOf(source) : null;
+        setAddMuscle(category ?? '');
+      }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Could not load exercises');
     }
@@ -1401,19 +1421,44 @@ export function SessionScreen({
       if (ownsWorkout && activeHousehold && workout && linkedWorkoutId) {
         const templateEmpty = workout.exercises.length === 0;
         const signatureChanged = savedSignature !== exerciseSignature(sets);
-        if (sessionExercises.length > 0 && (templateEmpty || signatureChanged || remixDirty)) {
-          await saveWorkout(linkedWorkoutId, activeHousehold.id, {
-            name: workout.name,
-            visibility: workout.visibility,
-            splitId: workout.splitId,
-            durationMin: workout.durationMin,
-            level: workout.level,
-            goal: workout.goal,
-            equipment: workout.equipment,
-            personIds: workout.personIds,
-            buddyUserIds: workout.buddyUserIds,
-            exercises: sessionExercises,
-          });
+        const libraryDirty = sessionExercises.length > 0 && (templateEmpty || signatureChanged || remixDirty);
+        if (libraryDirty) {
+          const choice = finishLibraryChoice ?? 'sessionOnly';
+          if (choice === 'update') {
+            await saveWorkout(linkedWorkoutId, activeHousehold.id, {
+              name: workout.name,
+              visibility: workout.visibility,
+              splitId: workout.splitId,
+              durationMin: workout.durationMin,
+              level: workout.level,
+              goal: workout.goal,
+              equipment: workout.equipment,
+              personIds: workout.personIds,
+              buddyUserIds: workout.buddyUserIds,
+              exercises: sessionExercises,
+            });
+          } else if (choice === 'saveAs') {
+            const name =
+              finishSaveAsName.trim() || `${workout.name.trim() || 'Workout'} (copy)`;
+            linkedWorkoutId = await createWorkout({
+              householdId: activeHousehold.id,
+              userId,
+              name,
+              visibility: workout.visibility,
+              splitId: workout.splitId,
+              durationMin: workout.durationMin,
+              format: workout.format,
+              timeCapSec: workout.timeCapSec,
+              level: workout.level,
+              goal: workout.goal,
+              equipment: workout.equipment,
+              sourceWorkoutId: workout.id,
+              personIds: workout.personIds,
+              buddyUserIds: [],
+              exercises: sessionExercises,
+            });
+            await linkSessionWorkout(sessionId, linkedWorkoutId, name);
+          }
         }
       } else if (
         planDayId &&
@@ -1490,20 +1535,53 @@ export function SessionScreen({
     return { activeSec: result.sec, format, capped: result.capped || !allDone };
   }
 
+  function libraryChangedOnFinish() {
+    if (!workout?.id || !userId || workout.createdBy !== userId) return false;
+    const templateEmpty = workout.exercises.length === 0;
+    const signatureChanged = savedSignature !== exerciseSignature(sets);
+    return templateEmpty || signatureChanged || remixDirty;
+  }
+
   function openFinish() {
     if (!sessionId || finishing) return;
+    if (changesOpen || finishSaveAsOpen || scoreOpen) return;
     resumeOnCloseRef.current = sessionClock.running;
     if (sessionClock.running) sessionClock.pause();
     const measured = sessionClock.elapsedNow();
     const shown = forTime ? forTimeResult(measured, timeCapSec, allDone).sec : measured;
     setFinishTime(formatElapsed(shown));
+    if (libraryChangedOnFinish()) {
+      setFinishLibraryChoice(null);
+      setChangesOpen(true);
+      return;
+    }
+    setFinishLibraryChoice(null);
     setScoreOpen(true);
   }
 
   function closeFinish() {
     setScoreOpen(false);
+    setChangesOpen(false);
+    setFinishSaveAsOpen(false);
     if (resumeOnCloseRef.current) sessionClock.resume();
     resumeOnCloseRef.current = false;
+  }
+
+  function pickFinishLibrary(choice: 'update' | 'saveAs' | 'sessionOnly') {
+    setFinishLibraryChoice(choice);
+    setChangesOpen(false);
+    if (choice === 'saveAs') {
+      setFinishSaveAsName(`${workout?.name?.trim() || 'Workout'} (copy)`);
+      setFinishSaveAsOpen(true);
+      return;
+    }
+    setScoreOpen(true);
+  }
+
+  function confirmFinishSaveAs() {
+    if (!finishSaveAsName.trim()) return;
+    setFinishSaveAsOpen(false);
+    setScoreOpen(true);
   }
 
   async function askFinish() {
@@ -1514,13 +1592,23 @@ export function SessionScreen({
   const openFinishRef = useRef(openFinish);
   openFinishRef.current = openFinish;
   useEffect(() => {
-    if (!forTime || !sessionClock.running || scoreOpen || finishing) return;
+    if (!forTime || !sessionClock.running || scoreOpen || changesOpen || finishSaveAsOpen || finishing) return;
     const capHit = timeCapSec != null && sessionClock.elapsedSec >= timeCapSec;
     if (allDone || capHit) {
       openFinishRef.current();
       resumeOnCloseRef.current = !allDone && !capHit;
     }
-  }, [forTime, allDone, timeCapSec, sessionClock.running, sessionClock.elapsedSec, scoreOpen, finishing]);
+  }, [
+    forTime,
+    allDone,
+    timeCapSec,
+    sessionClock.running,
+    sessionClock.elapsedSec,
+    scoreOpen,
+    changesOpen,
+    finishSaveAsOpen,
+    finishing,
+  ]);
 
   useEffect(() => {
     if (!forTime || !userId || !workout?.id) {
@@ -2079,13 +2167,23 @@ export function SessionScreen({
       </View>
       <Sheet visible={addOpen} title={pickTitle} onClose={() => setAddOpen(false)}>
         <View style={styles.addSheet}>
-          {pickMode.kind === 'swap' ? (
-            <Text style={styles.addHint}>Similar exercises first. Search to find anything else.</Text>
-          ) : null}
           {pickMode.kind === 'superset' ? (
             <Text style={styles.addHint}>Pick an exercise to do back-to-back with {pickAnchorName}.</Text>
           ) : null}
           <Field value={addQuery} onChangeText={setAddQuery} placeholder="Search exercises" editable={!adding} />
+          <FilterBar>
+            <FilterDropdown
+              id="muscle"
+              label="Muscle"
+              value={addMuscle}
+              valueLabel={addMuscle || 'All'}
+              open={addFilterMenu === 'muscle'}
+              options={[{ value: '' as const, label: 'All' }, ...REMIX_CATEGORIES.map((item) => ({ value: item, label: item }))]}
+              active={addMuscle !== ''}
+              onToggle={toggleAddFilter}
+              onSelect={pickAddFilter(setAddMuscle)}
+            />
+          </FilterBar>
           <ScrollView style={styles.addList} keyboardShouldPersistTaps="handled">
             {pickMode.kind === 'swap' && swapCategory ? (
               <Pressable
@@ -2181,6 +2279,48 @@ export function SessionScreen({
           </Pressable>
         </Pressable>
       </AppModal>
+      <Sheet visible={changesOpen} title="You changed this workout" onClose={closeFinish}>
+        <View style={styles.changesBlock}>
+          {workout?.name ? <Text style={styles.finishLabel}>{workout.name}</Text> : null}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Update workout"
+            onPress={() => pickFinishLibrary('update')}
+            style={styles.modeButton}>
+            <Text style={styles.modeLabel}>Update workout</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Save as new"
+            onPress={() => pickFinishLibrary('saveAs')}
+            style={styles.modeButton}>
+            <Text style={styles.modeLabel}>Save as new</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Keep original"
+            onPress={() => pickFinishLibrary('sessionOnly')}
+            style={styles.modeButton}>
+            <Text style={styles.modeLabel}>Keep original</Text>
+          </Pressable>
+        </View>
+      </Sheet>
+      <Sheet visible={finishSaveAsOpen} title="Save as new" onClose={closeFinish}>
+        <View style={styles.saveForm}>
+          <Field
+            value={finishSaveAsName}
+            onChangeText={setFinishSaveAsName}
+            placeholder="Workout name"
+            editable={!finishing}
+          />
+          <TrainButton
+            label="Continue"
+            fill
+            disabled={finishSaveAsName.trim().length === 0}
+            onPress={confirmFinishSaveAs}
+          />
+        </View>
+      </Sheet>
       <Sheet visible={scoreOpen} title="Finish" onClose={closeFinish}>
         <View style={styles.scoreBlock}>
           <Text style={styles.finishLabel}>{forTime ? 'Your time' : 'Workout time'}</Text>
@@ -2616,6 +2756,7 @@ const styles = StyleSheet.create({
   pip: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.border },
   pipOn: { backgroundColor: colors.accent },
   scoreBlock: { gap: 12, paddingBottom: 8 },
+  changesBlock: { gap: 10, paddingBottom: 8 },
   finishLabel: { color: colors.textMuted, fontSize: 13, fontWeight: '700' },
   finishNote: { color: colors.accent, fontSize: 14, fontWeight: '700' },
   hidden: { display: 'none' },

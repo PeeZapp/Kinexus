@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { estimateWorkout } from '@kinexus/domain';
@@ -30,12 +30,10 @@ export function WorkoutPreviewSheet({
 }) {
   const [workout, setWorkout] = useState<WorkoutDraft | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [selectedExercise, setSelectedExercise] = useState<SelectedExercise | null>(null);
 
   useEffect(() => {
     setWorkout(null);
     setError(null);
-    setSelectedExercise(null);
     if (!workoutId) return;
     let cancelled = false;
     loadWorkoutById(workoutId)
@@ -52,6 +50,59 @@ export function WorkoutPreviewSheet({
     };
   }, [workoutId]);
 
+  return (
+    <WorkoutDetailSheet
+      visible={workoutId !== null}
+      workout={workout}
+      error={error}
+      library={library}
+      onClose={onClose}
+      actions={
+        <View style={styles.actions}>
+          <TrainButton label={busy ? 'Starting…' : 'Start'} fill disabled={busy} onPress={onStart} />
+          <TrainButton label="Edit" tone="ghost" disabled={busy} onPress={onEdit} />
+        </View>
+      }
+    />
+  );
+}
+
+export type WorkoutDetailData = {
+  name: string;
+  durationMin: number | null;
+  exercises: readonly {
+    exerciseId?: string | null;
+    name: string;
+    tracking?: string;
+    targetUnit?: string;
+    targetSets: number;
+    targetReps: string;
+    targetDurationSec?: number | null;
+    targetDistanceKm?: number | null;
+    note?: string;
+    supersetId?: string | null;
+    position?: number;
+  }[];
+  notes?: readonly { position: number; body: string }[];
+};
+
+/** Read-only workout info; tap an exercise for its details. Caller supplies the bottom actions. */
+export function WorkoutDetailSheet({
+  visible,
+  workout,
+  error,
+  library,
+  onClose,
+  actions,
+}: {
+  visible: boolean;
+  workout: WorkoutDetailData | null;
+  error?: string | null;
+  library: readonly LibraryExercise[];
+  onClose: () => void;
+  actions: ReactNode;
+}) {
+  const [selectedExercise, setSelectedExercise] = useState<SelectedExercise | null>(null);
   const libraryById = useMemo(() => new Map(library.map((exercise) => [exercise.id, exercise])), [library]);
   const plan = useMemo(
     () =>
@@ -60,16 +111,22 @@ export function WorkoutPreviewSheet({
             workout.exercises.map((exercise) => ({
               name: exercise.name,
               targetSets: exercise.targetSets,
-              supersetId: exercise.supersetId,
+              supersetId: exercise.supersetId ?? null,
             })),
           )
         : null,
     [workout],
   );
 
+  useEffect(() => {
+    if (!visible) setSelectedExercise(null);
+  }, [visible]);
+
+  const notes = workout?.notes ?? [];
+
   return (
     <>
-      <Sheet visible={workoutId !== null} title={workout?.name ?? ''} wide onClose={onClose}>
+      <Sheet visible={visible} title={workout?.name ?? ''} wide onClose={onClose}>
         {error ? (
           <ErrorBanner message={error} />
         ) : !workout ? (
@@ -81,10 +138,13 @@ export function WorkoutPreviewSheet({
             minutes={plan?.minutes || workout.durationMin || 0}
             focuses={plan?.focuses ?? []}
             creator={null}
-            workoutNote={workout.notes.find((note) => note.position === -1)?.body ?? ''}
+            workoutNote={notes.find((note) => note.position === -1)?.body ?? ''}
             exercises={workout.exercises.map((exercise) => ({
               ...exercise,
-              personalNote: workout.notes.find((note) => note.position === exercise.position)?.body,
+              personalNote:
+                exercise.position === undefined
+                  ? undefined
+                  : notes.find((note) => note.position === exercise.position)?.body,
             }))}
             onExercisePress={(exercise) => {
               const catalog = exercise.exerciseId ? libraryById.get(exercise.exerciseId) : null;
@@ -94,17 +154,12 @@ export function WorkoutPreviewSheet({
                   : { name: exercise.name, note: exercise.note, personalNote: exercise.personalNote },
               );
             }}
-            actions={
-              <View style={styles.actions}>
-                <TrainButton label={busy ? 'Starting…' : 'Start'} fill disabled={busy} onPress={onStart} />
-                <TrainButton label="Edit" tone="ghost" disabled={busy} onPress={onEdit} />
-              </View>
-            }
+            actions={actions}
           />
         )}
       </Sheet>
       <Sheet
-        visible={selectedExercise !== null}
+        visible={visible && selectedExercise !== null}
         title={selectedExercise ? exerciseTitle(selectedExercise.name) : ''}
         wide
         onClose={() => setSelectedExercise(null)}>

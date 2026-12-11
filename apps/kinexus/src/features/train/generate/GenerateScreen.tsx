@@ -19,7 +19,12 @@ import { Sheet } from '@/src/features/meals/meals-kit';
 import { Toast } from '@/src/features/meals/Toast';
 import { GenerateDesktop } from '@/src/features/train/generate/GenerateDesktop';
 import { GenerateMobile } from '@/src/features/train/generate/GenerateMobile';
-import { dayIsFilled } from '@/src/features/train/generate/GeneratePreview';
+import {
+  dayIsFilled,
+  estimateMinutes,
+  previewDayMinutes,
+  type GeneratePreviewWorkoutRef,
+} from '@/src/features/train/generate/GeneratePreview';
 import { TRAIN_GENERATE_PRESETS } from '@/src/features/train/generate/presets';
 import {
   DEFAULT_TRAIN_GENERATE_PREFS,
@@ -43,7 +48,8 @@ import {
   WorkoutBuilder,
   type WorkoutBuilderResult,
 } from '@/src/features/train/WorkoutBuilder';
-import { TextAction } from '@/src/features/train/ui';
+import { WorkoutDetailSheet, type WorkoutDetailData } from '@/src/features/train/WorkoutPreviewSheet';
+import { TextAction, TrainButton } from '@/src/features/train/ui';
 import { colors, space } from '@/src/features/shell/theme';
 import { useExperienceMode } from '@/src/lib/experience-mode';
 import { useAuth } from '@/src/lib/auth';
@@ -171,6 +177,18 @@ function seedFromPreviewDay(row: PreviewDay, workouts: WorkoutDraft[]): {
         targetRpe: ex.targetRpe,
       })),
     },
+  };
+}
+
+function detailFromPreviewDay(row: PreviewDay, workouts: WorkoutDraft[]): WorkoutDetailData {
+  const saved = row.workoutId ? workouts.find((item) => item.id === row.workoutId) : null;
+  if (saved && row.exercises.length === 0) {
+    return { name: saved.name, durationMin: saved.durationMin, exercises: saved.exercises, notes: saved.notes };
+  }
+  return {
+    name: row.workoutName?.trim() || row.focus[0] || 'Workout',
+    durationMin: row.durationMin || null,
+    exercises: row.exercises,
   };
 }
 
@@ -486,9 +504,21 @@ export function GenerateScreen() {
     setViewDay(editDay);
   }
 
+  const workoutRefs = useMemo<GeneratePreviewWorkoutRef[]>(
+    () =>
+      workouts.map((item) => ({
+        id: item.id,
+        name: item.name,
+        durationMin: item.durationMin,
+        exerciseCount: item.exercises.length,
+        estimatedMin: estimateMinutes(item.exercises),
+      })),
+    [workouts],
+  );
+
   const totalTimeMin = useMemo(
-    () => (preview ?? []).reduce((sum, day) => sum + (day.restDay ? 0 : day.durationMin), 0),
-    [preview],
+    () => (preview ?? []).reduce((sum, day) => sum + previewDayMinutes(day, workoutRefs), 0),
+    [preview, workoutRefs],
   );
 
   async function apply() {
@@ -517,7 +547,10 @@ export function GenerateScreen() {
 
   const activeViewDay = viewDay ? preview?.find((row) => row.day === viewDay) ?? null : null;
   const activeEditDay = editDay ? preview?.find((row) => row.day === editDay) ?? null : null;
-  const viewSeed = activeViewDay ? seedFromPreviewDay(activeViewDay, workouts) : null;
+  const viewDetail = useMemo(
+    () => (activeViewDay ? detailFromPreviewDay(activeViewDay, workouts) : null),
+    [activeViewDay, workouts],
+  );
   const editSeed = activeEditDay ? seedFromPreviewDay(activeEditDay, workouts) : null;
 
   const viewProps = {
@@ -527,12 +560,7 @@ export function GenerateScreen() {
     equipmentOptions,
     bodyParts,
     buddies,
-    workouts: workouts.map((item) => ({
-      id: item.id,
-      name: item.name,
-      durationMin: item.durationMin,
-      exerciseCount: item.exercises.length,
-    })),
+    workouts: workoutRefs,
     onGenerate: () => runGenerate(),
     preview,
     totalTimeMin,
@@ -552,22 +580,34 @@ export function GenerateScreen() {
     <>
       {desktop ? <GenerateDesktop {...viewProps} /> : <GenerateMobile {...viewProps} />}
 
-      {viewSeed && activeViewDay && !editDay ? (
-        <WorkoutBuilder
-          key={`view-${viewSeed.key}`}
-          presentation="modal"
-          seed={viewSeed.seed}
-          people={people}
-          buddies={buddies}
-          editable={false}
-          onClose={() => setViewDay(null)}
-          onEdit={() => {
-            setEditDay(activeViewDay.day);
-            setViewDay(null);
-          }}
-          onSubmit={async () => undefined}
-        />
-      ) : null}
+      <WorkoutDetailSheet
+        visible={Boolean(viewDetail) && !editDay}
+        workout={viewDetail}
+        library={library}
+        onClose={() => setViewDay(null)}
+        actions={
+          <View style={styles.detailActions}>
+            <TrainButton
+              label="Edit workout"
+              fill
+              onPress={() => {
+                if (!activeViewDay) return;
+                setEditDay(activeViewDay.day);
+                setViewDay(null);
+              }}
+            />
+            <TrainButton
+              label="Swap"
+              tone="ghost"
+              onPress={() => {
+                if (!activeViewDay) return;
+                setSwapDay(activeViewDay.day);
+                setViewDay(null);
+              }}
+            />
+          </View>
+        }
+      />
 
       {editSeed && activeEditDay ? (
         <WorkoutBuilder
@@ -577,6 +617,7 @@ export function GenerateScreen() {
           people={people}
           buddies={buddies}
           editable
+          saveOnly
           onClose={() => {
             setEditDay(null);
             setViewDay(activeEditDay.day);
@@ -614,6 +655,7 @@ export function GenerateScreen() {
             onPress={() => {
               if (!swapDay) return;
               onSuggestDay(swapDay);
+              setViewDay(swapDay);
               setSwapDay(null);
             }}
           />
@@ -624,6 +666,7 @@ export function GenerateScreen() {
               onPress={() => {
                 if (!swapDay) return;
                 onSwapSavedWorkout(swapDay, workout.id);
+                setViewDay(swapDay);
                 setSwapDay(null);
               }}
               style={styles.sheetRow}>
@@ -644,6 +687,7 @@ export function GenerateScreen() {
 
 const styles = StyleSheet.create({
   menuList: { gap: space.sm, paddingBottom: space.sm },
+  detailActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   sheetList: { maxHeight: 360 },
   sheetRow: {
     paddingVertical: 12,

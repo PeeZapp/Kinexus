@@ -8,7 +8,7 @@ describe('exerciseSearchScore', () => {
   });
 
   it('matches a missing letter', () => {
-    const score = exerciseSearchScore('dumbell bench', 'dumbbell bench press');
+    const score = exerciseSearchScore('benhc press', 'dumbbell bench press');
     expect(score).not.toBeNull();
     expect(exerciseSearchScore('dumbbell bench', 'dumbbell bench press')).toBe(0);
     expect(score!).toBeGreaterThan(0);
@@ -37,5 +37,15 @@ describe('exerciseSearchScore', () => {
 
   it('matches everything when the query is empty', () => {
     expect(exerciseSearchScore('   ', 'dumbbell press')).toBe(0);
+  });
+
+  it('ignores filler words so natural phrases still match', () => {
+    expect(exerciseSearchScore('bicep curls with a bar', 'barbell biceps curl')).not.toBeNull();
+    expect(exerciseSearchScore('curls using a barbell', 'barbell curl')).not.toBeNull();
+  });
+
+  it('treats gym shorthand as the same equipment', () => {
+    expect(exerciseSearchScore('bb curl', 'barbell curl')).toBe(0);
+    expect(exerciseSearchScore('db press', 'dumbbell press')).toBe(0);
   });
 });

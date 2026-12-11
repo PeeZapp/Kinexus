@@ -1,8 +1,8 @@
-import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
+import { DarkTheme, ErrorBoundary as RouterErrorBoundary, Stack, ThemeProvider, type ErrorBoundaryProps } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
-import { Platform } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Platform, View } from 'react-native';
 import { ShareIntentProvider } from 'expo-share-intent';
 import 'react-native-reanimated';
 
@@ -12,8 +12,16 @@ import { ExperienceProvider } from '@/src/lib/experience-mode';
 import { HouseholdProvider } from '@/src/lib/household';
 import { QueryProvider } from '@/src/lib/query';
 import '@/src/lib/silence-wallet-extensions';
+import { installStaleBundleRecovery, recoverFromStaleBundle } from '@/src/lib/stale-bundle-recovery';
 
-export { ErrorBoundary } from 'expo-router';
+installStaleBundleRecovery();
+
+/** A stale build after a deploy ("Requiring unknown module") reloads onto the new build instead of erroring. */
+export function ErrorBoundary(props: ErrorBoundaryProps) {
+  const [reloading] = useState(() => recoverFromStaleBundle(props.error));
+  if (reloading) return <View style={{ flex: 1, backgroundColor: '#0B1016' }} />;
+  return <RouterErrorBoundary {...props} />;
+}
 
 SplashScreen.preventAutoHideAsync();
 

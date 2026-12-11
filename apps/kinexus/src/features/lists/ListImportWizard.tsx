@@ -56,6 +56,7 @@ import {
   trainImportLinkToPreview,
 } from '@/src/features/train/train-import-link-api';
 import { useExperienceMode } from '@/src/lib/experience-mode';
+import { recoverFromStaleBundle } from '@/src/lib/stale-bundle-recovery';
 
 type Step = 'upload' | 'target' | 'mapping' | 'review' | 'progress' | 'summary';
 
@@ -410,6 +411,8 @@ export function ListImportWizard({
       setNewName(withKind.suggestedName);
       setStep(shoppingFixed ? (withKind.headers ? 'mapping' : 'review') : 'target');
     } catch (err) {
+      // Word import lazy-loads its parser; after a deploy that chunk is gone until a reload.
+      if (recoverFromStaleBundle(err)) return;
       setError(err instanceof Error ? err.message : 'Could not read that file');
     } finally {
       setBusy(false);

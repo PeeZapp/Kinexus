@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Modal, Platform, Pressable, StyleSheet, Text, Vibration, View } from 'react-native';
+import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
@@ -12,6 +12,8 @@ import {
 } from '@kinexus/domain';
 
 import { useWakeLock } from '@/src/features/cook/use-wake-lock';
+import { playTimerAlert, primeTimerAudio } from '@/src/features/timers/play-timer-alert';
+import { useTimerAlertChannels } from '@/src/features/timers/use-timer-alert-prefs';
 import { clock } from '@/src/features/train/format';
 import { colors, radius, space } from '@/src/features/shell/theme';
 
@@ -34,52 +36,9 @@ const PHASE_SOFT: Record<IntervalPhase, string> = {
 };
 const PHASE_LABEL: Record<IntervalPhase, string> = { work: 'Work', rest: 'Rest' };
 
-let audio: AudioContext | null = null;
-
-function beep(high: boolean) {
-  if (Platform.OS !== 'web') {
-    Vibration.vibrate(high ? 300 : 80);
-    return;
-  }
-  try {
-    const Ctx =
-      (globalThis as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext }).AudioContext ??
-      (globalThis as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Ctx) return;
-    audio = audio ?? new Ctx();
-    const ctx = audio;
-    if (ctx.state === 'suspended') void ctx.resume();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.frequency.value = high ? 880 : 520;
-    gain.gain.setValueAtTime(0.2, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + (high ? 0.45 : 0.15));
-    osc.connect(gain).connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + (high ? 0.45 : 0.15));
-  } catch {
-    // Sound is best-effort.
-  }
-  if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-    try {
-      navigator.vibrate(high ? 300 : 80);
-    } catch {
-      // ignore
-    }
-  }
-}
-
 /** Call once from a user tap so browsers allow later beeps. */
 export function primeIntervalAudio() {
-  if (Platform.OS !== 'web') return;
-  try {
-    const Ctx = (globalThis as { AudioContext?: typeof AudioContext }).AudioContext;
-    if (!Ctx) return;
-    audio = audio ?? new Ctx();
-    if (audio.state === 'suspended') void audio.resume();
-  } catch {
-    // ignore
-  }
+  primeTimerAudio();
 }
 
 export function IntervalTimer({
@@ -97,6 +56,9 @@ export function IntervalTimer({
   onStop: () => void;
 }) {
   const insets = useSafeAreaInsets();
+  const alertChannels = useTimerAlertChannels('train');
+  const alertChannelsRef = useRef(alertChannels);
+  alertChannelsRef.current = alertChannels;
   const [now, setNow] = useState(() => Date.now());
   const paused = job.run.pausedAt != null;
   const position = intervalPosition(job.run, now);
@@ -132,16 +94,16 @@ export function IntervalTimer({
     if (position.done) return;
     const [prevRound, prevPhase] = previous.split('-');
     if (prevRound !== String(position.round) || prevPhase !== position.phase) {
-      beep(true);
+      playTimerAlert(alertChannelsRef.current, 'done', { flash: false });
     } else if (position.remainingSec <= 3 && position.remainingSec > 0) {
-      beep(false);
+      playTimerAlert(alertChannelsRef.current, 'tick');
     }
   }, [paused, position.done, position.phase, position.remainingSec, position.round]);
 
   useEffect(() => {
     if (!position.done || finished.current) return;
     finished.current = true;
-    beep(true);
+    playTimerAlert(alertChannelsRef.current, 'done');
     onFinish();
   }, [onFinish, position.done]);
 

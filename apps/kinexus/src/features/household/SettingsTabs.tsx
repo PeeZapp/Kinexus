@@ -19,6 +19,7 @@ import {
 } from '@/src/features/household/sections';
 import { useDeveloperSettingsAccess } from '@/src/features/household/useDeveloperSettingsAccess';
 import { UnitsSettings } from '@/src/features/household/UnitsSettings';
+import { TimerAlertSettingsPanel } from '@/src/features/timers/TimerAlertSettingsPanel';
 import { LegalLinks } from '@/src/features/legal/LegalLinks';
 import { StaffSettingsLink } from '@/src/features/staff/StaffSettingsLink';
 import { StreamingServicesLink } from '@/src/features/stash/watchlist/StreamingServicesSettings';
@@ -126,6 +127,7 @@ export function SettingsPreferencesTab() {
   return (
     <SettingsPage error={error}>
       {activeHousehold ? <AlertSettingsPanel /> : null}
+      <TimerAlertSettingsPanel />
       {activeHousehold ? <LocationPanel /> : null}
       {activeHousehold ? <RolePreviewCard /> : null}
       <NewsTopicsLink />

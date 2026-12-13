@@ -1,9 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Vibration } from 'react-native';
 
 import { type RestExtra } from '@kinexus/domain';
 
 import { useWakeLock } from '@/src/features/cook/use-wake-lock';
+import { playTimerAlert } from '@/src/features/timers/play-timer-alert';
+import { useTimerAlertChannels } from '@/src/features/timers/use-timer-alert-prefs';
 
 type RestCompleteInfo = {
   extra: RestExtra;
@@ -44,6 +45,9 @@ function pathFromHref(href: string | null | undefined): string | null {
 }
 
 export function RestTimerProvider({ children }: { children: ReactNode }) {
+  const alertChannels = useTimerAlertChannels('train');
+  const alertChannelsRef = useRef(alertChannels);
+  alertChannelsRef.current = alertChannels;
   const onCompleteRef = useRef<((info: RestCompleteInfo) => void) | null>(null);
   const [active, setActive] = useState(false);
   const [minimized, setMinimized] = useState(false);
@@ -85,7 +89,7 @@ export function RestTimerProvider({ children }: { children: ReactNode }) {
     if (!active || !endsAt) return;
     if (remainingSec > 0) return;
     // Complete once when time runs out.
-    Vibration.vibrate(200);
+    playTimerAlert(alertChannelsRef.current, 'done');
     const info: RestCompleteInfo = {
       extra,
       score,

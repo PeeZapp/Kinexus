@@ -67,6 +67,7 @@ function TodayBody({ user, initial }: { user: AuthUser; initial: OverviewPrefs }
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [newsSelectDock, setNewsSelectDock] = useState<ReactNode>(null);
+  const [onToday, setOnToday] = useState(true);
   const queue = useRef(Promise.resolve());
   const revision = useRef(0);
 
@@ -113,6 +114,10 @@ function TodayBody({ user, initial }: { user: AuthUser; initial: OverviewPrefs }
         <DailyHud
           user={user}
           desktop={desktop}
+          onDayChange={(_date, isToday) => {
+            setOnToday(isToday);
+            if (!isToday) setNewsSelectDock(null);
+          }}
           weather={
             <WeatherReadout
               place={prefs.weather}
@@ -141,24 +146,28 @@ function TodayBody({ user, initial }: { user: AuthUser; initial: OverviewPrefs }
           }}
         />
 
-        {desktop ? (
-          <View style={styles.gameRow}>
-            <View style={styles.gameSlot}>
-              <WordleCard />
+        {onToday ? (
+          desktop ? (
+            <View style={styles.gameRow}>
+              <View style={styles.gameSlot}>
+                <WordleCard />
+              </View>
+              <View style={styles.gameSlot}>
+                <SudokuCard />
+              </View>
             </View>
-            <View style={styles.gameSlot}>
-              <SudokuCard />
-            </View>
-          </View>
-        ) : (
-          <WordleCard />
-        )}
-        <MorePuzzles includeSudoku={!desktop} />
-        <NewsCard
-          interests={prefs.newsInterests}
-          topicPriorities={prefs.topicPriorities}
-          onSelectDock={setNewsSelectDock}
-        />
+          ) : (
+            <WordleCard />
+          )
+        ) : null}
+        {onToday ? <MorePuzzles includeSudoku={!desktop} /> : null}
+        {onToday ? (
+          <NewsCard
+            interests={prefs.newsInterests}
+            topicPriorities={prefs.topicPriorities}
+            onSelectDock={setNewsSelectDock}
+          />
+        ) : null}
       </ScrollView>
     </View>
   );

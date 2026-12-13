@@ -32,6 +32,9 @@ import { resolveRecipeNutrition } from '@/src/features/meals/recipes/resolve-nut
 import { useMealsSync } from '@/src/features/meals/use-meals-sync';
 import { ErrorBanner } from '@/src/features/shell/states';
 import { colors, radius, space } from '@/src/features/shell/theme';
+import { StartTimerSheet } from '@/src/features/timers/StartTimerSheet';
+import { TimedStepText } from '@/src/features/timers/TimedStepText';
+import { useTimerDraft } from '@/src/features/timers/use-timer-draft';
 import { useExperienceMode } from '@/src/lib/experience-mode';
 import { useHousehold } from '@/src/lib/household';
 
@@ -59,6 +62,7 @@ function CookViewBody({
   const canScale = Boolean(recipe.originalServings && recipe.originalServings > 0);
   const [servings, setServings] = useState(Math.max(1, recipe.originalServings ?? 1));
   const [showAmountsInSteps, setShowAmountsInSteps] = useState(false);
+  const timerDraft = useTimerDraft();
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [form, setFormState] = useState<RecipeFormState>(() => formFromCleanRecipe(recipe));
@@ -336,7 +340,13 @@ function CookViewBody({
             return (
               <View key={block.id} style={styles.stepRow}>
                 <Text style={styles.stepNum}>{stepNumber}</Text>
-                <Text style={styles.stepText}>{injected}</Text>
+                <TimedStepText
+                  text={injected}
+                  style={styles.stepText}
+                  onDurationPress={(match) =>
+                    timerDraft.openDuration(match, `${recipe.title} · Step ${stepNumber}`)
+                  }
+                />
               </View>
             );
           });
@@ -352,6 +362,7 @@ function CookViewBody({
         <Btn label="Import another" variant="ghost" onPress={() => router.push('/import' as Href)} />
       </ScrollView>
 
+      <StartTimerSheet draft={timerDraft.draft} onClose={timerDraft.close} />
       <CookSaveSheet
         visible={confirmOpen}
         form={form}

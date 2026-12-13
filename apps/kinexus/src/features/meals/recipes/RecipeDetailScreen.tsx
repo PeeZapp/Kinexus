@@ -21,6 +21,9 @@ import { Toast } from '@/src/features/meals/Toast';
 import { fetchRecipeById, useMealsSync } from '@/src/features/meals/use-meals-sync';
 import { LoadingState } from '@/src/features/shell/states';
 import { colors, radius, space } from '@/src/features/shell/theme';
+import { StartTimerSheet } from '@/src/features/timers/StartTimerSheet';
+import { TimedStepText } from '@/src/features/timers/TimedStepText';
+import { useTimerDraft } from '@/src/features/timers/use-timer-draft';
 import { useAuth } from '@/src/lib/auth';
 import { confirmAction } from '@/src/lib/confirm';
 import { useExperienceMode } from '@/src/lib/experience-mode';
@@ -76,6 +79,7 @@ export function RecipeDetailScreen() {
   const [printing, setPrinting] = useState(false);
   const [viewServings, setViewServings] = useState<number | null>(null);
   const [showAmountsInSteps, setShowAmountsInSteps] = useState(false);
+  const timerDraft = useTimerDraft();
   const [publishing, setPublishing] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [addingShopping, setAddingShopping] = useState(false);
@@ -503,7 +507,13 @@ export function RecipeDetailScreen() {
                       return (
                         <View key={`${group.key}-${stepNo}`} style={styles.step}>
                           <Text style={[styles.stepNum, cookMode && styles.cookStepNum]}>{stepNo}.</Text>
-                          <Text style={[styles.stepText, cookMode && styles.cookStepText, wrapText]}>{step.text}</Text>
+                          <TimedStepText
+                            text={step.text}
+                            style={[styles.stepText, cookMode && styles.cookStepText, wrapText]}
+                            onDurationPress={(match) =>
+                              timerDraft.openDuration(match, `${recipe.name} · Step ${stepNo}`)
+                            }
+                          />
                         </View>
                       );
                     })}
@@ -537,6 +547,7 @@ export function RecipeDetailScreen() {
         </Card>
       ) : null}
     </ScrollView>
+    <StartTimerSheet draft={timerDraft.draft} onClose={timerDraft.close} />
     <Toast visible={toast !== null} message={toast ?? ''} onDismiss={() => setToast(null)} />
     </>
   );

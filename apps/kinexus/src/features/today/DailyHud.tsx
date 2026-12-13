@@ -67,6 +67,15 @@ import {
   updateTalkItem,
   type TalkItem,
 } from '@/src/features/today/talk-store';
+import { loadDayTrain, type DayTrainSession } from '@/src/features/today/train';
+import {
+  abandonEmptyOpenSessions,
+  abandonWorkoutSession,
+  loadLibrary,
+  prepareToStartWorkout,
+} from '@/src/features/train/api';
+import { chooseResumeOrStartNew } from '@/src/features/train/confirm';
+import { WorkoutPreviewSheet } from '@/src/features/train/WorkoutPreviewSheet';
 import type { AuthUser } from '@/src/lib/auth';
 import { useHousehold } from '@/src/lib/household';
 import { retainPostgresChannel } from '@/src/lib/realtime';
@@ -102,11 +111,13 @@ export function DailyHud({
   desktop,
   weather,
   children,
+  onDayChange,
 }: {
   user: AuthUser;
   desktop: boolean;
   weather?: ReactNode;
   children?: ReactNode;
+  onDayChange?: (date: string, onToday: boolean) => void;
 }) {
   const today = localPuzzleDate();
   const [date, setDate] = useState(today);
@@ -120,6 +131,12 @@ export function DailyHud({
     },
   });
   const onToday = date === today;
+  const onDayChangeRef = useRef(onDayChange);
+  onDayChangeRef.current = onDayChange;
+
+  useEffect(() => {
+    onDayChangeRef.current?.(date, onToday);
+  }, [date, onToday]);
 
   // Deep link (e.g. from an alert): /today?taskId=…&day=… or ?talkItemId=… opens that item.
   const router = useRouter();
@@ -196,6 +213,7 @@ export function DailyHud({
           key={`${user.id}:${date}`}
           user={user}
           desktop={desktop}
+          onToday={onToday}
           initial={day.data ?? emptyUserDay(date)}
           onOpenDay={setDate}
           focusTaskId={focus?.taskId ?? null}
@@ -211,6 +229,7 @@ export function DailyHud({
 function DayBoard({
   user,
   desktop,
+  onToday,
   initial,
   onOpenDay,
   focusTaskId,
@@ -220,6 +239,7 @@ function DayBoard({
 }: {
   user: AuthUser;
   desktop: boolean;
+  onToday: boolean;
   initial: UserDay;
   onOpenDay: (date: string) => void;
   focusTaskId: string | null;
@@ -287,6 +307,13 @@ function DayBoard({
     queryKey: ['today-menu', activeHousehold?.id, day.date],
     enabled: Boolean(activeHousehold),
     queryFn: () => loadDayMenu(activeHousehold!.id, day.date),
+    staleTime: 60 * 1000,
+  });
+
+  const train = useQuery({
+    queryKey: ['today-train', activeHousehold?.id, user.id, day.date],
+    enabled: Boolean(activeHousehold) && isSupabaseConfigured && !user.isDevBypass,
+    queryFn: () => loadDayTrain(activeHousehold!.id, user.id, day.date),
     staleTime: 60 * 1000,
   });
 
@@ -358,16 +385,34 @@ function DayBoard({
         ) : null}
       </View>
       <TalkPanel user={user} focusId={focusTalkId} onFocused={onTalkFocused} />
-      <View style={styles.stack}>
-        <MenuPanel
-          ready={isReady}
-          hasHousehold={Boolean(activeHousehold)}
-          loading={Boolean(activeHousehold) && menu.isLoading}
-          error={menu.error instanceof Error ? menu.error.message : menu.isError ? 'Could not load the menu.' : null}
-          courses={menu.data ?? []}
-        />
-        <JournalPanel date={day.date} onOpenDay={onOpenDay} user={user} />
+      <View style={desktop ? styles.pair : styles.stack}>
+        <View style={desktop ? styles.share : styles.fill}>
+          <TrainPanel
+            user={user}
+            ready={isReady}
+            hasHousehold={Boolean(activeHousehold)}
+            loading={Boolean(activeHousehold) && train.isLoading}
+            error={
+              train.error instanceof Error
+                ? train.error.message
+                : train.isError
+                  ? 'Could not load the training plan.'
+                  : null
+            }
+            sessions={train.data ?? []}
+          />
+        </View>
+        <View style={desktop ? styles.share : styles.fill}>
+          <MenuPanel
+            ready={isReady}
+            hasHousehold={Boolean(activeHousehold)}
+            loading={Boolean(activeHousehold) && menu.isLoading}
+            error={menu.error instanceof Error ? menu.error.message : menu.isError ? 'Could not load the menu.' : null}
+            courses={menu.data ?? []}
+          />
+        </View>
       </View>
+      {onToday ? <JournalPanel date={day.date} onOpenDay={onOpenDay} user={user} /> : null}
     </View>
   );
 }
@@ -1232,6 +1277,149 @@ function CalendarPanel({
   );
 }
 
+function TrainPanel({
+  user,
+  ready,
+  hasHousehold,
+  loading,
+  error,
+  sessions,
+}: {
+  user: AuthUser;
+  ready: boolean;
+  hasHousehold: boolean;
+  loading: boolean;
+  error: string | null;
+  sessions: DayTrainSession[];
+}) {
+  const router = useRouter();
+  const [previewId, setPreviewId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [startError, setStartError] = useState<string | null>(null);
+
+  const library = useQuery({
+    queryKey: ['train-library'],
+    enabled: previewId !== null,
+    queryFn: () => loadLibrary(),
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const closePreview = () => {
+    if (busy) return;
+    setPreviewId(null);
+    setStartError(null);
+  };
+
+  const startPreview = async () => {
+    if (!previewId || busy || user.isDevBypass) return;
+    setBusy(true);
+    setStartError(null);
+    try {
+      const { resume } = await prepareToStartWorkout(user.id);
+      if (resume) {
+        const choice = await chooseResumeOrStartNew();
+        if (choice === 'cancel') return;
+        if (choice === 'resume') {
+          setPreviewId(null);
+          router.push(`/train/session/live/${resume.id}` as Href);
+          return;
+        }
+        await abandonWorkoutSession(resume.id);
+      }
+      await abandonEmptyOpenSessions(user.id);
+      const workoutId = previewId;
+      setPreviewId(null);
+      router.push(`/train/session/${workoutId}` as Href);
+    } catch (err: unknown) {
+      setStartError(err instanceof Error ? err.message : 'Could not start workout');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <View style={styles.panel}>
+      <View style={styles.panelHead}>
+        <Text style={styles.panelTitle}>Train</Text>
+        <Pressable accessibilityRole="link" onPress={() => router.push('/train/plan' as Href)} hitSlop={6}>
+          <Text style={styles.link}>Training plan</Text>
+        </Pressable>
+      </View>
+      {!ready || loading ? <Text style={styles.empty}>Checking the plan…</Text> : null}
+      {ready && !hasHousehold ? <Text style={styles.empty}>Join a household to see the training plan.</Text> : null}
+      <ErrorText message={error} />
+      <ErrorText message={startError} />
+      {sessions.map((session) => {
+        const meta = [
+          session.durationMin != null ? `${session.durationMin} min` : null,
+          session.owned ? null : 'Shared',
+        ]
+          .filter(Boolean)
+          .join(' · ');
+        const row = (
+          <>
+            <Text style={styles.courseSlot}>{session.label}</Text>
+            <View style={styles.trainCopy}>
+              <Text
+                style={[styles.courseName, session.status !== 'planned' && styles.taskDone]}
+                numberOfLines={1}>
+                {session.name}
+              </Text>
+              {meta ? (
+                <Text style={styles.calMeta} numberOfLines={1}>
+                  {meta}
+                </Text>
+              ) : null}
+            </View>
+          </>
+        );
+        if (!session.workoutId) {
+          return (
+            <Pressable
+              key={session.dayId}
+              accessibilityRole="link"
+              onPress={() => router.push('/train/plan' as Href)}
+              style={({ pressed }) => [styles.course, pressed && styles.coursePressed]}>
+              {row}
+            </Pressable>
+          );
+        }
+        return (
+          <Pressable
+            key={session.dayId}
+            accessibilityRole="button"
+            onPress={() => {
+              setStartError(null);
+              setPreviewId(session.workoutId);
+            }}
+            style={({ pressed }) => [styles.course, pressed && styles.coursePressed]}>
+            {row}
+          </Pressable>
+        );
+      })}
+      {ready && hasHousehold && !loading && !error && sessions.length === 0 ? (
+        <Text style={styles.empty}>Nothing is planned for this day.</Text>
+      ) : null}
+      <WorkoutPreviewSheet
+        workoutId={previewId}
+        library={library.data ?? []}
+        busy={busy}
+        onClose={closePreview}
+        onStart={() => void startPreview()}
+        onEdit={() => {
+          const id = previewId;
+          closePreview();
+          if (id) router.push(`/train/${id}` as Href);
+        }}
+        onPlan={() => {
+          closePreview();
+          router.push('/train/plan' as Href);
+        }}
+      />
+    </View>
+  );
+}
+
 function MenuPanel({
   ready,
   hasHousehold,
@@ -2053,6 +2241,11 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontSize: 15,
     fontWeight: '600',
+  },
+  trainCopy: {
+    flex: 1,
+    minWidth: 0,
+    gap: 1,
   },
   journalInput: {
     minHeight: 96,

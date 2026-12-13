@@ -20,6 +20,7 @@ export function WorkoutPreviewSheet({
   onClose,
   onStart,
   onEdit,
+  onPlan,
 }: {
   workoutId: string | null;
   library: readonly LibraryExercise[];
@@ -27,6 +28,8 @@ export function WorkoutPreviewSheet({
   onClose: () => void;
   onStart: () => void;
   onEdit: () => void;
+  /** Optional — e.g. Today opens the week plan. */
+  onPlan?: () => void;
 }) {
   const [workout, setWorkout] = useState<WorkoutDraft | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -61,6 +64,8 @@ export function WorkoutPreviewSheet({
         <View style={styles.actions}>
           <TrainButton label={busy ? 'Starting…' : 'Start'} fill disabled={busy} onPress={onStart} />
           <TrainButton label="Edit" tone="ghost" disabled={busy} onPress={onEdit} />
+          {onPlan ? <TrainButton label="Plan" tone="ghost" disabled={busy} onPress={onPlan} /> : null}
+          {onPlan ? <TrainButton label="Close" tone="ghost" disabled={busy} onPress={onClose} /> : null}
         </View>
       }
     />

@@ -95,6 +95,8 @@ export {
 export { addDaysIso, mondayWeekStart } from './week';
 export type { AmountInjectIngredient, NormalizedMethodStep, SectionGroup } from './recipe-sections';
 export { groupBySection, injectAmountsIntoMethod, normalizeRecipeMethodSteps } from './recipe-sections';
+export type { StepDurationMatch } from './step-durations';
+export { findStepDurations, formatStepDuration } from './step-durations';
 
 export {
   ALL_MEAL_SLOTS,

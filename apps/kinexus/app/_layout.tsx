@@ -6,6 +6,7 @@ import { Platform, View } from 'react-native';
 import { ShareIntentProvider } from 'expo-share-intent';
 import 'react-native-reanimated';
 
+import { TimersRoot } from '@/src/features/timers/TimersRoot';
 import { AuthProvider } from '@/src/lib/auth';
 import { AiStatusProvider } from '@/src/lib/ai-status-context';
 import { ExperienceProvider } from '@/src/lib/experience-mode';
@@ -38,26 +39,28 @@ export default function RootLayout() {
             <HouseholdProvider>
               <AiStatusProvider>
                 <ExperienceProvider>
-                  <StatusBar style="light" />
-                  <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#0B1016' } }}>
-                    <Stack.Screen name="index" />
-                    <Stack.Screen name="(auth)" />
-                    <Stack.Screen name="(app)" />
-                    <Stack.Screen name="(staff)" />
-                    <Stack.Screen name="auth/callback" />
-                    <Stack.Screen name="oauth/consent" />
-                    <Stack.Screen name="privacy" />
-                    <Stack.Screen name="terms" />
-                    <Stack.Screen name="data-deletion" />
-                    <Stack.Screen name="invite/[token]" />
-                    <Stack.Screen name="share" />
-                    <Stack.Screen name="u/[key]" />
-                    <Stack.Screen name="shareintent" />
-                    <Stack.Screen name="import" />
-                    <Stack.Screen name="recipes" />
-                    <Stack.Screen name="https/[...slug]" />
-                    <Stack.Screen name="http/[...slug]" />
-                  </Stack>
+                  <TimersRoot>
+                    <StatusBar style="light" />
+                    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#0B1016' } }}>
+                      <Stack.Screen name="index" />
+                      <Stack.Screen name="(auth)" />
+                      <Stack.Screen name="(app)" />
+                      <Stack.Screen name="(staff)" />
+                      <Stack.Screen name="auth/callback" />
+                      <Stack.Screen name="oauth/consent" />
+                      <Stack.Screen name="privacy" />
+                      <Stack.Screen name="terms" />
+                      <Stack.Screen name="data-deletion" />
+                      <Stack.Screen name="invite/[token]" />
+                      <Stack.Screen name="share" />
+                      <Stack.Screen name="u/[key]" />
+                      <Stack.Screen name="shareintent" />
+                      <Stack.Screen name="import" />
+                      <Stack.Screen name="recipes" />
+                      <Stack.Screen name="https/[...slug]" />
+                      <Stack.Screen name="http/[...slug]" />
+                    </Stack>
+                  </TimersRoot>
                 </ExperienceProvider>
               </AiStatusProvider>
             </HouseholdProvider>

@@ -12,6 +12,7 @@ import { PwaInstallHint } from '@/src/features/shell/PwaInstallHint';
 import { HeaderDate } from '@/src/features/shell/HeaderDate';
 import { titleFromPath } from '@/src/features/shell/modules';
 import { colors } from '@/src/features/shell/theme';
+import { CookTimerStack } from '@/src/features/timers/CookTimerStack';
 import { RestTimerRibbon } from '@/src/features/train/RestTimerRibbon';
 import { RestTimerProvider } from '@/src/features/train/rest-timer-context';
 import { AlertsBell } from '@/src/features/alerts/AlertsBell';
@@ -26,6 +27,7 @@ export function AppChrome({ children }: { children: ReactNode }) {
     return (
       <RestTimerProvider>
         <View style={styles.shopRoot}>
+          <CookTimerStack />
           <RestTimerRibbon />
           {children}
         </View>
@@ -81,6 +83,7 @@ function DesktopShell({ children, showToolbar }: { children: ReactNode; showTool
           </View>
         ) : null}
         <RolePreviewBar />
+        <CookTimerStack />
         <RestTimerRibbon />
         <View style={styles.desktopContent}>{children}</View>
       </View>
@@ -115,6 +118,7 @@ function MobileShell({ children }: { children: ReactNode }) {
         </View>
       </View>
       <RolePreviewBar />
+      <CookTimerStack />
       <RestTimerRibbon />
       <View style={styles.mobileBody}>{children}</View>
       <PwaInstallHint />

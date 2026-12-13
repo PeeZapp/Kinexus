@@ -14,8 +14,26 @@ import { colors, radius } from '@/src/features/shell/theme';
 import { fetchFamilyWordle, scoreWordle } from '@/src/features/today/api';
 import { loadWordleGuesses, saveWordleGuesses } from '@/src/features/today/wordle-store';
 import { useAuth } from '@/src/lib/auth';
+import { useExperienceMode } from '@/src/lib/experience-mode';
 import { useHousehold } from '@/src/lib/household';
 import { supabase } from '@/src/lib/supabase';
+
+/** Phone, tablet, and touch UIs use the on-screen keys only (NYT-style). Desktop keeps the hardware keyboard. */
+function useOnScreenKeysOnly(): boolean {
+  const { mode, isNative, isPreview } = useExperienceMode();
+  const [coarse, setCoarse] = useState(false);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const media = window.matchMedia('(pointer: coarse)');
+    const update = () => setCoarse(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+
+  return isNative || isPreview || mode === 'mobile' || coarse;
+}
 
 const KEY_ROWS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'] as const;
 const WIN_LABEL = ['Genius', 'Magnificent', 'Impressive', 'Splendid', 'Great', 'Phew'];
@@ -46,6 +64,7 @@ if (Platform.OS === 'web' && typeof document !== 'undefined' && !document.getEle
 export function WordleCard() {
   const { user } = useAuth();
   const date = localPuzzleDate();
+  const onScreenOnly = useOnScreenKeysOnly();
   const inputRef = useRef<TextInput>(null);
   const draftRef = useRef('');
   const busyRef = useRef(false);
@@ -64,6 +83,7 @@ export function WordleCard() {
   const focusedRef = useRef(false);
   const roundRef = useRef(round);
   roundRef.current = round;
+  const showCursor = onScreenOnly ? playing : focused;
 
   const setDraft = (next: string) => {
     const clean = next.toLowerCase().replace(/[^a-z]/g, '').slice(0, 5);
@@ -101,6 +121,7 @@ export function WordleCard() {
   }, [toast]);
 
   const focusBoard = () => {
+    if (onScreenOnly) return;
     focusedRef.current = true;
     setFocused(true);
     const node = inputRef.current as (TextInput & { focus?: (opts?: { preventScroll?: boolean }) => void }) | null;
@@ -183,7 +204,7 @@ export function WordleCard() {
                     key={index}
                     pop={pop?.index === index ? pop.id : 0}
                     filled={letter.length > 0}
-                    current={focused && index === Math.min(draft.length, 4)}>
+                    current={showCursor && index === Math.min(draft.length, 4)}>
                     <Text style={styles.tileLetter}>{letter.toUpperCase()}</Text>
                   </PopTile>
                 );
@@ -197,7 +218,7 @@ export function WordleCard() {
               ))}
             </View>
           ))}
-          {playing ? (
+          {playing && !onScreenOnly ? (
             <TextInput
               ref={inputRef}
               value={draft}
@@ -249,7 +270,7 @@ export function WordleCard() {
                       onPress={() => {
                         if (draftRef.current.length >= 5) return;
                         setDraft(draftRef.current + letter);
-                        focusBoard();
+                        if (!onScreenOnly) focusBoard();
                       }}
                       style={({ pressed }) => [
                         styles.key,
@@ -264,7 +285,7 @@ export function WordleCard() {
                   <Pressable
                     onPress={() => {
                       setDraft(draftRef.current.slice(0, -1));
-                      focusBoard();
+                      if (!onScreenOnly) focusBoard();
                     }}
                     style={({ pressed }) => [styles.key, styles.keyWide, pressed ? styles.keyPressed : null]}>
                     <Text style={styles.keyText}>⌫</Text>

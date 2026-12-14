@@ -220,3 +220,12 @@ export async function loadBankFeedHistory(input: {
   }
   return out;
 }
+
+export type CryptoWalletSyncResult = { walletId: string; ok: boolean; assets: number; error?: string };
+
+export async function syncCryptoWallets(
+  householdId: string,
+  walletIds?: string[],
+): Promise<{ results: CryptoWalletSyncResult[] }> {
+  return post('/crypto/wallets/sync', { householdId, walletIds });
+}

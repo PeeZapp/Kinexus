@@ -24,6 +24,7 @@ import {
 import { Btn, ErrorText } from '@/src/features/household/ui';
 import { FinancesChrome, MoneyBar, StatCard } from '@/src/features/finances/FinancesShared';
 import { actionErrorMessage, useFinancesSync } from '@/src/features/finances/use-finances-sync';
+import { useCryptoWallets } from '@/src/features/finances/crypto/use-crypto-wallets';
 import { EmptyState, LoadingState } from '@/src/features/shell/states';
 import { colors, radius, space } from '@/src/features/shell/theme';
 import { useExperienceMode } from '@/src/lib/experience-mode';
@@ -45,6 +46,7 @@ export function DashboardScreen() {
   const { mode } = useExperienceMode();
   const { role, activeHousehold } = useHousehold();
   const finances = useFinancesSync();
+  const cryptoWallets = useCryptoWallets();
   const canManage = canEditFinanceRecords(role);
   const desktop = mode === 'desktop';
   const summary = useMemo(
@@ -53,13 +55,13 @@ export function DashboardScreen() {
         withMetals(
           withCrypto(
             withListedShares(netWorth(finances.accounts), portfolioTotals(finances.holdings).marketValue),
-            cryptoPortfolioTotals(finances.cryptoHoldings).marketValue,
+            cryptoPortfolioTotals(finances.cryptoHoldings).marketValue + cryptoWallets.total,
           ),
           metalPortfolioTotals(finances.metalHoldings).marketValue,
         ),
         collectiblesTotal(finances.collectibles),
       ),
-    [finances.accounts, finances.collectibles, finances.cryptoHoldings, finances.holdings, finances.metalHoldings],
+    [cryptoWallets.total, finances.accounts, finances.collectibles, finances.cryptoHoldings, finances.holdings, finances.metalHoldings],
   );
   const monthLines = useMemo(
     () => linesForMonth(finances.lines, finances.txns, monthStartIso()),
@@ -125,7 +127,7 @@ export function DashboardScreen() {
                 <Text style={styles.groupMeta}>
                   {groupDetail(group, {
                     shares: finances.holdings.length,
-                    crypto: finances.cryptoHoldings.length,
+                    crypto: finances.cryptoHoldings.length + cryptoWallets.wallets.length,
                     metals: finances.metalHoldings.length,
                     collectibles: finances.collectibles.length,
                   })}

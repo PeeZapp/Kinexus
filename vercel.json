@@ -46,6 +46,7 @@
     { "source": "/stash/enrich", "destination": "/api?__path=/stash/enrich" },
     { "source": "/quotes", "destination": "/api?__path=/quotes" },
     { "source": "/quotes/:path*", "destination": "/api?__path=/quotes/:path*" },
+    { "source": "/crypto/:path*", "destination": "/api?__path=/crypto/:path*" },
     { "source": "/collectibles/search", "destination": "/api?__path=/collectibles/search" },
     { "source": "/collectibles/lookup", "destination": "/api?__path=/collectibles/lookup" },
     { "source": "/budget/classify", "destination": "/api?__path=/budget/classify" },
@@ -202,6 +203,10 @@
     {
       "path": "/api/investments/alerts-check",
       "schedule": "0 20 * * *"
+    },
+    {
+      "path": "/api/crypto/wallets/cron",
+      "schedule": "45 5 * * *"
     },
     {
       "path": "/api/budget/bank-feed/cron",

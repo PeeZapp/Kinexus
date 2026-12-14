@@ -3576,6 +3576,77 @@ export type Database = {
           household_id: string;
           created_by: string | null;
           metal: 'gold' | 'silver' | 'platinum' | 'palladium';
+      finance_crypto_wallets: {
+        Row: {
+          id: string;
+          household_id: string;
+          created_by: string | null;
+          chain: string;
+          address: string;
+          label: string | null;
+          last_synced_at: string | null;
+          last_error: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          household_id: string;
+          created_by?: string | null;
+          chain: string;
+          address: string;
+          label?: string | null;
+          last_synced_at?: string | null;
+          last_error?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          label?: string | null;
+          last_synced_at?: string | null;
+          last_error?: string | null;
+        };
+        Relationships: [];
+      };
+      finance_crypto_wallet_balances: {
+        Row: {
+          id: string;
+          household_id: string;
+          wallet_id: string;
+          asset_key: string;
+          symbol: string;
+          name: string | null;
+          units: number;
+          last_price: number | null;
+          priced_at: string | null;
+          hidden: boolean;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          household_id: string;
+          wallet_id: string;
+          asset_key: string;
+          symbol: string;
+          name?: string | null;
+          units?: number;
+          last_price?: number | null;
+          priced_at?: string | null;
+          hidden?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          symbol?: string;
+          name?: string | null;
+          units?: number;
+          last_price?: number | null;
+          priced_at?: string | null;
+          hidden?: boolean;
+        };
+        Relationships: [];
+      };
           name: string | null;
           weight: number;
           unit: 'oz' | 'g' | 'kg';

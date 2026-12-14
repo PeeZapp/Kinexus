@@ -34,6 +34,7 @@ import { handleListsImportLink } from './lists/import-link.js';
 import { handleTrainImportLink } from './train/import-link.js';
 import { cronAuthorized, handleEstimateRecipeCost, handleRefreshRecipeCosts } from './prices.js';
 import { handleShareQuotes, handleCryptoQuotes, handleMetalQuotes } from './quotes.js';
+import { handleCryptoWalletCron, handleCryptoWalletSync } from './finances/crypto-wallets/sync.js';
 import {
   handleCreateRecipeImport,
   handleGetRecipeImport,
@@ -515,6 +516,19 @@ function registerMealsRoutes(router: Hono) {
     if ('error' in authed) return c.json({ error: authed.error }, authed.status);
     const body = await c.req.json().catch(() => ({}));
     const result = await handleCryptoQuotes(body as { symbols?: unknown; currency?: unknown });
+    return c.json(result.body, result.status as ContentfulStatusCode);
+  });
+
+  router.post('/crypto/wallets/sync', async (c) => {
+    const authed = await userFromRequest(c.req.raw);
+    if ('error' in authed) return c.json({ error: authed.error }, authed.status);
+    const body = await c.req.json().catch(() => ({}));
+    const result = await handleCryptoWalletSync(c.req.raw, body as { householdId?: unknown; walletIds?: unknown });
+    return c.json(result.body, result.status as ContentfulStatusCode);
+  });
+
+  router.get('/crypto/wallets/cron', async (c) => {
+    const result = await handleCryptoWalletCron(c.req.raw);
     return c.json(result.body, result.status as ContentfulStatusCode);
   });
 

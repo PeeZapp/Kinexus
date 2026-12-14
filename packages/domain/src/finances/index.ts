@@ -343,6 +343,26 @@ export {
   normalizeCryptoSymbol,
   yahooCryptoSymbol,
 } from './crypto';
+export {
+  CRYPTO_CHAINS,
+  EVM_CHAIN_IDS,
+  cryptoChain,
+  detectCryptoChains,
+  fromBaseUnits,
+  isCryptoChainId,
+  normalizeWalletAddress,
+  shortWalletAddress,
+  walletAddressMatchesChain,
+  walletBalanceValue,
+  walletBalancesTotal,
+} from './crypto-wallets';
+export type {
+  CryptoChain,
+  CryptoChainFamily,
+  CryptoChainId,
+  FinanceCryptoWallet,
+  FinanceCryptoWalletBalance,
+} from './crypto-wallets';
 export { parseShareImport } from './share-import';
 export type { ImportedShareHolding, ShareImportResult } from './share-import';
 export type { MetalValueBasis } from './metals';

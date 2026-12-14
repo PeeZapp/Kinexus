@@ -27,8 +27,8 @@ describe('detectCryptoChains', () => {
     expect(detectCryptoChains(address)[0]).toBe(chain);
   });
 
-  it('offers every EVM chain for 0x addresses', () => {
-    expect(detectCryptoChains('0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045')).toEqual(EVM_CHAIN_IDS);
+  it('offers every EVM chain and Hyperliquid for 0x addresses', () => {
+    expect(detectCryptoChains('0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045')).toEqual([...EVM_CHAIN_IDS, 'hyperliquid']);
   });
 
   it('flags 32-byte hex as Sui or Aptos', () => {

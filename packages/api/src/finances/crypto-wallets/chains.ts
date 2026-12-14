@@ -416,6 +416,67 @@ const kaspa: Adapter = async (address, chain) => {
   return [native(chain, fromBaseUnits(body?.balance ?? 0, 8))];
 };
 
+// ── Hyperliquid (public info API: HyperCore spot, staking, perps; plus HyperEVM) ─
+
+type HlSpotMeta = [
+  { tokens: { name: string; index: number; fullName?: string | null }[]; universe: { tokens: [number, number]; index: number }[] },
+  { markPx?: string; midPx?: string | null }[],
+];
+
+const HL_INFO = 'https://api.hyperliquid.xyz/info';
+const HL_USDC = 0;
+
+const hyperliquid: Adapter = async (address, chain) => {
+  const info = <T>(body: Record<string, unknown>) => postJson<T>(HL_INFO, body);
+  const [spot, meta, stake, perps] = await Promise.all([
+    info<{ balances?: { coin: string; token: number; total: string }[] }>({ type: 'spotClearinghouseState', user: address }),
+    info<HlSpotMeta>({ type: 'spotMetaAndAssetCtxs' }),
+    info<{ delegated?: string; undelegated?: string; totalPendingWithdrawal?: string }>({ type: 'delegatorSummary', user: address }).catch(() => null),
+    info<{ marginSummary?: { accountValue?: string } }>({ type: 'clearinghouseState', user: address }).catch(() => null),
+  ]);
+  const [m, ctxs] = meta;
+  // USDC price of each spot token, from its <token>/USDC pair.
+  const usd = new Map<number, number>([[HL_USDC, 1]]);
+  for (const pair of m.universe) {
+    if (pair.tokens[1] !== HL_USDC) continue;
+    const px = Number(ctxs[pair.index]?.markPx ?? ctxs[pair.index]?.midPx);
+    if (Number.isFinite(px) && px > 0) usd.set(pair.tokens[0], px);
+  }
+  const hypeToken = m.tokens.find((t) => t.name === 'HYPE')?.index;
+  const hypeUsd = hypeToken == null ? null : (usd.get(hypeToken) ?? null);
+
+  const assets: ChainAsset[] = [];
+  for (const bal of (spot.balances ?? []).slice(0, MAX_TOKENS)) {
+    const units = Number(bal.total);
+    if (!(units > 0)) continue;
+    const token = m.tokens.find((t) => t.index === bal.token);
+    assets.push({
+      assetKey: `spot:${bal.token}`,
+      symbol: bal.coin.slice(0, 20),
+      name: token?.fullName?.slice(0, 80) || null,
+      units,
+      priceId: null,
+      usdPrice: usd.get(bal.token) ?? null,
+      native: bal.token === hypeToken,
+    });
+  }
+  const staked = ['delegated', 'undelegated', 'totalPendingWithdrawal'].reduce(
+    (sum, key) => sum + (Number((stake as Record<string, string> | null)?.[key]) || 0),
+    0,
+  );
+  if (staked > 0) {
+    assets.push({ ...native(chain, staked, 'staked', 'Staked HYPE'), usdPrice: hypeUsd });
+  }
+  const perpsValue = Number(perps?.marginSummary?.accountValue) || 0;
+  if (perpsValue > 0) {
+    assets.push({ assetKey: 'perps', symbol: 'USDC', name: 'Perps account', units: perpsValue, priceId: null, usdPrice: 1, native: true });
+  }
+  const evmWei = await jsonRpc<string>('https://rpc.hyperliquid.xyz/evm', 'eth_getBalance', [address, 'latest']).catch(() => '0x0');
+  const evmHype = fromBaseUnits(evmWei, 18);
+  assets.push({ ...native(chain, evmHype, 'native', 'HYPE on HyperEVM'), usdPrice: hypeUsd });
+  return assets;
+};
+
 const ADAPTERS: Record<string, Adapter> = {
   bitcoin: esplora('https://mempool.space/api'),
   litecoin: esplora('https://litecoinspace.org/api'),
@@ -441,6 +502,7 @@ const ADAPTERS: Record<string, Adapter> = {
   hedera,
   algorand,
   kaspa,
+  hyperliquid,
 };
 
 export async function readChainAssets(chainId: string, address: string): Promise<ChainAsset[]> {

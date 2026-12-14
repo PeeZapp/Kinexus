@@ -15,7 +15,8 @@ export type CryptoChainFamily =
   | 'sui'
   | 'hedera'
   | 'algorand'
-  | 'kaspa';
+  | 'kaspa'
+  | 'hyperliquid';
 
 export type CryptoChain = {
   id: string;
@@ -51,6 +52,7 @@ export const CRYPTO_CHAINS = [
   { id: 'hedera', label: 'Hedera', symbol: 'HBAR', family: 'hedera', coingeckoId: 'hedera-hashgraph' },
   { id: 'algorand', label: 'Algorand', symbol: 'ALGO', family: 'algorand', coingeckoId: 'algorand' },
   { id: 'kaspa', label: 'Kaspa', symbol: 'KAS', family: 'kaspa', coingeckoId: 'kaspa' },
+  { id: 'hyperliquid', label: 'Hyperliquid', symbol: 'HYPE', family: 'hyperliquid', coingeckoId: 'hyperliquid' },
 ] as const satisfies readonly CryptoChain[];
 
 export type CryptoChainId = (typeof CRYPTO_CHAINS)[number]['id'];
@@ -74,7 +76,7 @@ const BECH32 = '02-9ac-hj-np-z';
 
 /** Ordered: the first matching rule's chains come first in the result. */
 const RULES: { test: RegExp; chains: CryptoChainId[] }[] = [
-  { test: /^0x[0-9a-fA-F]{40}$/, chains: EVM_CHAIN_IDS },
+  { test: /^0x[0-9a-fA-F]{40}$/, chains: [...EVM_CHAIN_IDS, 'hyperliquid'] },
   { test: /^0x[0-9a-fA-F]{64}$/, chains: ['sui', 'aptos'] },
   { test: new RegExp(`^bc1[${BECH32}]{11,71}$`), chains: ['bitcoin'] },
   { test: new RegExp(`^[13][${B58}]{25,34}$`), chains: ['bitcoin', 'bitcoin-cash'] },
@@ -104,7 +106,7 @@ export function normalizeWalletAddress(raw: string | null | undefined): string {
 
 /**
  * Chains an address could belong to, most likely first. Empty when nothing matches.
- * EVM addresses match every EVM chain; the user picks which ones to track.
+ * EVM addresses match every EVM chain and Hyperliquid; the user picks which ones to track.
  */
 export function detectCryptoChains(raw: string | null | undefined): CryptoChainId[] {
   const address = normalizeWalletAddress(raw);

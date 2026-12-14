@@ -1,5 +1,6 @@
-import { useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import type { Href } from 'expo-router';
+import { useState, type ReactNode } from 'react';
+import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { CreatorPanel } from '@/src/features/creators/CreatorPanel';
 import { DeveloperAlertsPanel } from '@/src/features/alerts/DeveloperAlertsPanel';
@@ -7,7 +8,12 @@ import { GoogleCalendarPanel } from '@/src/features/household/GoogleCalendarPane
 import { ConnectedAiChats } from '@/src/features/connectors/ConnectedAiChats';
 import { AiKeySettings } from '@/src/features/household/AiKeySettings';
 import { GrokBotSettings } from '@/src/features/household/GrokBotSettings';
-import { PreferencesFeatureLinks } from '@/src/features/household/PreferencesFeatureLinks';
+import {
+  LinkRowsCard,
+  PreferencesFeatureLinks,
+  usePreferenceLinks,
+  type SettingsLink,
+} from '@/src/features/household/PreferencesFeatureLinks';
 import { ProfileSection, UsernameSetupPrompt } from '@/src/features/household/profile-settings';
 import { RecipeImageUploadLink } from '@/src/features/household/RecipeImageUploadLink';
 import { RolePreviewCard } from '@/src/features/household/RolePreview';
@@ -22,10 +28,14 @@ import { useDeveloperSettingsAccess } from '@/src/features/household/useDevelope
 import { UnitsSettings } from '@/src/features/household/UnitsSettings';
 import { TimerAlertSettingsPanel } from '@/src/features/timers/TimerAlertSettingsPanel';
 import { LegalLinks } from '@/src/features/legal/LegalLinks';
-import { ModulePrefsPanel } from '@/src/features/shell/ModulePrefsPanel';
+import { ModulePrefsPanel, useModulePrefsSections } from '@/src/features/shell/ModulePrefsPanel';
+import { CardFill } from '@/src/features/household/ui';
 import { colors } from '@/src/features/shell/theme';
 import { StaffSettingsLink } from '@/src/features/staff/StaffSettingsLink';
-import { StreamingServicesLink } from '@/src/features/stash/watchlist/StreamingServicesSettings';
+import {
+  StreamingServicesLink,
+  useStreamingServiceCount,
+} from '@/src/features/stash/watchlist/StreamingServicesSettings';
 import { NewsTopicsLink } from '@/src/features/today/NewsTopicsScreen';
 import { useExperienceMode } from '@/src/lib/experience-mode';
 import { useHousehold } from '@/src/lib/household';
@@ -121,10 +131,24 @@ export function SettingsConnectionsTab() {
   );
 }
 
+/** Window width at which Preferences switches to paired rows on desktop. */
+const PREFERENCES_GRID_MIN_WIDTH = 1280;
+
 export function SettingsPreferencesTab() {
   const { isReady, error, activeHousehold } = useSettingsReady();
+  const { mode } = useExperienceMode();
+  const { width } = useWindowDimensions();
+  const grid = mode === 'desktop' && width >= PREFERENCES_GRID_MIN_WIDTH;
 
   if (!isReady) return <SettingsPage loading />;
+
+  if (grid) {
+    return (
+      <SettingsPage error={error} wide>
+        <PreferencesGrid />
+      </SettingsPage>
+    );
+  }
 
   return (
     <SettingsPage error={error}>
@@ -140,6 +164,56 @@ export function SettingsPreferencesTab() {
       {!activeHousehold ? <CreateJoinPanel /> : null}
       <LegalLinks />
     </SettingsPage>
+  );
+}
+
+function PreferencesGrid() {
+  const { activeHousehold } = useHousehold();
+  const { modules, pages, homeTabs } = useModulePrefsSections();
+  const featureLinks = usePreferenceLinks();
+  const streamingCount = useStreamingServiceCount();
+  const streamingSet = (streamingCount ?? 0) > 0;
+  const discoverLinks: SettingsLink[] = [
+    { key: 'news', title: 'News topics', label: 'Choose topics', href: '/settings/news' as Href },
+    {
+      key: 'streaming',
+      title: 'Streaming services',
+      meta: streamingSet ? undefined : 'Not set',
+      label: streamingSet ? `Change services (${streamingCount})` : 'Choose services',
+      href: '/settings/streaming' as Href,
+    },
+  ];
+
+  return (
+    <>
+      <PairRow left={modules} right={homeTabs} />
+      <PairRow left={pages} right={<LinkRowsCard links={featureLinks} />} />
+      <PairRow
+        left={activeHousehold ? <AlertSettingsPanel /> : null}
+        right={<TimerAlertSettingsPanel />}
+      />
+      <PairRow
+        left={activeHousehold ? <LocationPanel /> : null}
+        right={<LinkRowsCard links={discoverLinks} />}
+      />
+      {activeHousehold ? <PairRow left={<CreatorPanel />} right={<RolePreviewCard />} /> : null}
+      {!activeHousehold ? <CreateJoinPanel /> : null}
+      <LegalLinks />
+    </>
+  );
+}
+
+/** Two equal columns; cards stretch so both halves end level. Empty half stays empty. */
+function PairRow({ left, right }: { left: ReactNode; right: ReactNode }) {
+  return (
+    <View style={styles.splitRow}>
+      <View style={styles.splitCol}>
+        <CardFill>{left}</CardFill>
+      </View>
+      <View style={styles.splitCol}>
+        <CardFill>{right}</CardFill>
+      </View>
+    </View>
   );
 }
 

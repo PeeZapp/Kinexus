@@ -18,8 +18,8 @@ import { useAuth } from '@/src/lib/auth';
 import { useHousehold } from '@/src/lib/household';
 import { useBackLink } from '@/src/lib/navigation';
 
-export function StreamingServicesLink() {
-  const router = useRouter();
+/** Number of chosen streaming services (null while loading). */
+export function useStreamingServiceCount(): number | null {
   const { user } = useAuth();
   const [count, setCount] = useState<number | null>(null);
 
@@ -41,6 +41,12 @@ export function StreamingServicesLink() {
     };
   }, [user]);
 
+  return count;
+}
+
+export function StreamingServicesLink() {
+  const router = useRouter();
+  const count = useStreamingServiceCount();
   const set = (count ?? 0) > 0;
   return (
     <Card>

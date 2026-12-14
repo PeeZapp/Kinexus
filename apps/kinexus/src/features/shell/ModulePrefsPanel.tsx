@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Card } from '@/src/features/household/ui';
@@ -16,6 +16,22 @@ import { useHousehold } from '@/src/lib/household';
 import { useModulePrefs } from '@/src/lib/use-module-prefs';
 
 export function ModulePrefsPanel() {
+  const { modules, pages, homeTabs } = useModulePrefsSections();
+  return (
+    <View style={styles.stack}>
+      {modules}
+      {pages}
+      {homeTabs}
+    </View>
+  );
+}
+
+/** Modules / Pages / Home tabs cards, separately placeable. Pages is null when no paged module is on. */
+export function useModulePrefsSections(): {
+  modules: ReactNode;
+  pages: ReactNode;
+  homeTabs: ReactNode;
+} {
   const { role } = useHousehold();
   const {
     ready,
@@ -49,15 +65,18 @@ export function ModulePrefsPanel() {
         null;
 
   if (!ready) {
-    return (
-      <Card>
-        <Text style={styles.muted}>Loading…</Text>
-      </Card>
-    );
+    return {
+      modules: (
+        <Card>
+          <Text style={styles.muted}>Loading…</Text>
+        </Card>
+      ),
+      pages: null,
+      homeTabs: null,
+    };
   }
 
-  return (
-    <View style={styles.stack}>
+  const modules = (
       <Card style={styles.card}>
         <Text style={styles.title}>Modules</Text>
         <OptionTiles
@@ -87,8 +106,9 @@ export function ModulePrefsPanel() {
           />
         ) : null}
       </Card>
+  );
 
-      {onModules.some((mod) => isPagedModuleKey(mod.key)) ? (
+  const pages = onModules.some((mod) => isPagedModuleKey(mod.key)) ? (
         <Card style={styles.card}>
           <Text style={styles.title}>Pages</Text>
           <OptionTiles
@@ -124,8 +144,9 @@ export function ModulePrefsPanel() {
             />
           ) : null}
         </Card>
-      ) : null}
+      ) : null;
 
+  const homeTabs = (
       <Card style={styles.card}>
         <Text style={styles.title}>Home tabs</Text>
         <OptionTiles
@@ -152,8 +173,9 @@ export function ModulePrefsPanel() {
           <Text style={styles.muted}>All enabled modules are on the primary bar.</Text>
         ) : null}
       </Card>
-    </View>
   );
+
+  return { modules, pages, homeTabs };
 }
 
 const styles = StyleSheet.create({

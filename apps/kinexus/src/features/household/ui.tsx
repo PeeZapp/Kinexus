@@ -1,4 +1,4 @@
-import { type ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -14,8 +14,17 @@ import {
 import { colors, radius, space } from '@/src/features/shell/theme';
 import { ErrorBanner } from '@/src/features/shell/states';
 
+const CardFillContext = createContext(false);
+
+/** Top-level Cards inside grow to fill their column (equal-height paired rows). */
+export function CardFill({ children }: { children: ReactNode }) {
+  return <CardFillContext.Provider value>{children}</CardFillContext.Provider>;
+}
+
 export function Card({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
-  return <View style={[styles.card, style]}>{children}</View>;
+  const fill = useContext(CardFillContext);
+  const card = <View style={[styles.card, fill && styles.cardFill, style]}>{children}</View>;
+  return fill ? <CardFillContext.Provider value={false}>{card}</CardFillContext.Provider> : card;
 }
 
 export function Field({
@@ -199,6 +208,9 @@ const styles = StyleSheet.create({
     width: '100%',
     minWidth: 0,
     maxWidth: '100%',
+  },
+  cardFill: {
+    flexGrow: 1,
   },
   field: {
     gap: 6,

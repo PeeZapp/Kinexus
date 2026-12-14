@@ -98,6 +98,7 @@ export function WalletDetailSheet({
   onClose,
   onSync,
   onRemove,
+  onRename,
   onToggleHidden,
 }: {
   wallet: FinanceCryptoWallet | null;
@@ -109,9 +110,15 @@ export function WalletDetailSheet({
   onClose: () => void;
   onSync: () => Promise<void>;
   onRemove: () => Promise<void>;
+  onRename: (label: string) => Promise<void>;
   onToggleHidden: (balance: FinanceCryptoWalletBalance) => Promise<void>;
 }) {
   const chain = cryptoChain(wallet?.chain);
+  const [label, setLabel] = useState('');
+  useEffect(() => {
+    setLabel(wallet?.label ?? '');
+  }, [wallet?.id, wallet?.label]);
+  const labelChanged = label.trim() !== (wallet?.label ?? '');
   const sorted = [...balances].sort((a, b) => walletBalanceValue(b) - walletBalanceValue(a));
   return (
     <Sheet visible={Boolean(wallet)} title={wallet?.label || chain?.label || 'Wallet'} onClose={onClose}>
@@ -121,6 +128,14 @@ export function WalletDetailSheet({
             {chain?.label} · {wallet.address}
           </Text>
           {wallet.lastError ? <Text style={styles.error}>{wallet.lastError}</Text> : null}
+          {canManage ? (
+            <View style={styles.renameRow}>
+              <View style={styles.renameField}>
+                <Field label="Name" value={label} onChangeText={setLabel} placeholder={shortWalletAddress(wallet.address)} />
+              </View>
+              {labelChanged ? <Btn label="Save" onPress={() => void onRename(label)} disabled={busy} /> : null}
+            </View>
+          ) : null}
           <View>
             {sorted.map((balance, index) => (
               <Pressable
@@ -166,6 +181,8 @@ export function formatUnits(units: number): string {
 
 const styles = StyleSheet.create({
   stack: { gap: space.md, paddingBottom: space.lg },
+  renameRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
+  renameField: { flex: 1 },
   pills: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   error: { color: colors.danger, fontSize: 13 },
   meta: { color: colors.textDim, fontSize: 12 },

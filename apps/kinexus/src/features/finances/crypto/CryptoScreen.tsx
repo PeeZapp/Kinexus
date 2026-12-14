@@ -244,6 +244,9 @@ export function CryptoScreen() {
           const ok = await run(() => crypto.removeWallet(openWallet.id));
           if (ok) setOpenWalletId(null);
         }}
+        onRename={async (label) => {
+          if (openWallet) await run(() => crypto.renameWallet(openWallet, label));
+        }}
         onToggleHidden={async (balance) => {
           await run(() => crypto.setBalanceHidden(balance.id, !balance.hidden));
         }}

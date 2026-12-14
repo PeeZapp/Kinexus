@@ -156,6 +156,21 @@ export function useCryptoWallets() {
     [invalidate],
   );
 
+  /** Renames every chain tracked for the same address, so one wallet keeps one name. */
+  const renameWallet = useCallback(
+    async (wallet: FinanceCryptoWallet, label: string) => {
+      if (!supabase || !householdId) throw new Error('Not ready');
+      const { error } = await supabase
+        .from('finance_crypto_wallets')
+        .update({ label: label.trim() || null })
+        .eq('household_id', householdId)
+        .eq('address', wallet.address);
+      if (error) throw new Error(error.message);
+      await invalidate();
+    },
+    [householdId, invalidate],
+  );
+
   const setBalanceHidden = useCallback(
     async (id: string, hidden: boolean) => {
       if (!supabase) throw new Error('Not ready');
@@ -178,6 +193,7 @@ export function useCryptoWallets() {
     error: walletsQuery.error ?? balancesQuery.error,
     addWallets,
     removeWallet,
+    renameWallet,
     setBalanceHidden,
     syncWallets,
   };

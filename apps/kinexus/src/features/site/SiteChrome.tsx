@@ -1,10 +1,11 @@
-import { Link } from 'expo-router';
+import { Link, useRouter } from 'expo-router';
 import type { ReactNode } from 'react';
 import { Linking, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppMark } from '@/src/features/shell/AppMark';
 import { colors, radius, space } from '@/src/features/shell/theme';
+import { useAuth } from '@/src/lib/auth';
 import { CONTACT_EMAIL, CONTACT_MAILTO, FOOTER_LINKS, SITE_NAV } from '@/src/features/site/site';
 
 export const SITE_MAX_WIDTH = 1080;
@@ -23,9 +24,18 @@ export function SitePage({ children, maxWidth = SITE_MAX_WIDTH }: { children: Re
   );
 }
 
+/** Signed-in visitors get "Back to app" instead of "Sign in" (no browser back button in the native app). */
 export function SiteHeader() {
   const { width } = useWindowDimensions();
   const compact = width < 560;
+  const { user } = useAuth();
+  const router = useRouter();
+
+  function backToApp() {
+    if (router.canGoBack()) router.back();
+    else router.replace('/today');
+  }
+
   return (
     <View style={styles.headerWrap}>
       <View style={styles.header}>
@@ -43,11 +53,17 @@ export function SiteHeader() {
                 </Link>
               ))
             : null}
-          <Link href="/sign-in" asChild>
-            <Pressable style={styles.navCta}>
-              <Text style={styles.navCtaLabel}>Sign in</Text>
+          {user ? (
+            <Pressable style={styles.navCta} onPress={backToApp} accessibilityRole="button">
+              <Text style={styles.navCtaLabel}>Back to app</Text>
             </Pressable>
-          </Link>
+          ) : (
+            <Link href="/sign-in" asChild>
+              <Pressable style={styles.navCta}>
+                <Text style={styles.navCtaLabel}>Sign in</Text>
+              </Pressable>
+            </Link>
+          )}
         </View>
       </View>
     </View>
@@ -55,6 +71,8 @@ export function SiteHeader() {
 }
 
 export function SiteFooter() {
+  const { user } = useAuth();
+  const links = user ? FOOTER_LINKS.filter((item) => item.href !== '/') : FOOTER_LINKS;
   return (
     <View style={styles.footerWrap}>
       <View style={styles.footer}>
@@ -66,7 +84,7 @@ export function SiteFooter() {
           <Text style={styles.footerTag}>The household suite.</Text>
         </View>
         <View style={styles.footerLinks}>
-          {FOOTER_LINKS.map((item) => (
+          {links.map((item) => (
             <Link key={item.href} href={item.href}>
               <Text style={styles.footerLink}>{item.label}</Text>
             </Link>

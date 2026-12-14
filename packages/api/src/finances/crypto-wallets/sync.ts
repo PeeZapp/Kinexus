@@ -20,6 +20,12 @@ async function householdCurrency(client: SupabaseClient, householdId: string): P
   return (currency || 'AUD').toUpperCase();
 }
 
+/** USD → household currency without rounding the unit price to cents (sub-cent tokens would become 0). */
+export function usdUnitPrice(usd: number, currency: string): number {
+  const rate = convertQuotedMoney(1_000_000, 'USD', currency) / 1_000_000;
+  return Number((usd * rate).toPrecision(8));
+}
+
 async function syncWallet(client: SupabaseClient, wallet: WalletRow, currency: string): Promise<WalletSyncResult> {
   let assets: ChainAsset[];
   try {
@@ -52,7 +58,7 @@ async function syncWallet(client: SupabaseClient, wallet: WalletRow, currency: s
       symbol,
       name: asset.name,
       units,
-      last_price: usd == null ? null : convertQuotedMoney(usd, 'USD', currency),
+      last_price: usd == null ? null : usdUnitPrice(usd, currency),
       priced_at: usd == null ? null : pricedAt,
     });
   }

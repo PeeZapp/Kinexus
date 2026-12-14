@@ -8,7 +8,7 @@ Light forward plan. Not a build checklist — direction only. Ship what exists f
 
 ## Now — tighten what we have
 
-### 1. UI / UX cleanup
+### 1. UI / UX cleanup — ✅ done (Dec 2026)
 Polish the live suite before any new major module.
 
 - Today, Calendar, Meals, Lists, Money, Train
@@ -20,7 +20,7 @@ Polish the live suite before any new major module.
 
 ## Next major module
 
-### 2. Nutrition & Wellbeing
+### 2. Nutrition & Wellbeing — ✅ done (Dec 2026)
 Food log plus light personal wellbeing — closes the loop with Meals and Train.
 
 - Daily food logging (manual / planned-meal handoff from Meals; barcode / photo later if useful)
@@ -33,7 +33,7 @@ Food log plus light personal wellbeing — closes the loop with Meals and Train.
 
 ## Go public
 
-### 3. Public product testing
+### 3. Public product testing — ▶ current
 Real households on the tightened app + Nutrition & Wellbeing.
 
 - Invite-only or limited public cohort
@@ -185,9 +185,9 @@ Voice list capture is planned above (Alexa skill + Google phone assistant). Nest
 
 ## Sequence (practical)
 
-1. UI / UX cleanup  
-2. Nutrition & Wellbeing  
-3. Public product testing  
+1. ~~UI / UX cleanup~~ ✅  
+2. ~~Nutrition & Wellbeing~~ ✅  
+3. **Public product testing** ← now  
 4. Website  
 5. Documents / Family vault  
 6. Home / Chores  

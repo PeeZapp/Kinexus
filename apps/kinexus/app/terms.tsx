@@ -1,33 +1,32 @@
 import { LegalPage } from '@/src/features/legal/LegalPage';
-
-const CONTACT = 'pzappft@gmail.com';
-const SITE = 'https://kinexus-green.vercel.app';
+import { CONTACT_EMAIL as CONTACT, SITE_URL as SITE } from '@/src/features/site/site';
 
 export default function TermsScreen() {
   return (
     <LegalPage
       title="Terms of Service"
-      updated="17 November 2026"
+      updated="14 December 2026"
       otherHref="/privacy"
       otherLabel="Privacy Policy"
       sections={[
         {
           title: 'Agreement',
           paragraphs: [
-            `These Terms govern your use of Kinexus at ${SITE} and related apps or APIs. By creating an account or using the service, you agree to them.`,
+            `These Terms govern your use of Kinexus at ${SITE}, the Kinexus iOS and Android apps, and related APIs. By creating an account or using the service, you agree to them.`,
             `Contact: ${CONTACT}.`,
           ],
         },
         {
           title: 'The service',
           paragraphs: [
-            'Kinexus provides household tools such as meals planning, shopping, calendar sync, training, lists, and related features. Features may change, and some may be experimental or incomplete.',
+            'Kinexus provides household tools such as meal planning, shopping, calendar sync, lists, budgeting, nutrition and wellbeing tracking, training, and related features. Features may change, and some may be experimental or incomplete.',
             'Optional integrations (for example Google sign-in, Google Calendar, or AI assistants) are subject to those providers’ terms as well as these Terms.',
           ],
         },
         {
           title: 'Accounts',
           paragraphs: [
+            'You must be at least 18, or the age of majority where you live, to create a household. Household owners and admins may add teens and children and are responsible for their use of Kinexus.',
             'You must provide accurate account information and keep your credentials secure. You are responsible for activity under your account.',
             'Household owners and admins control invites and shared content. Do not invite people who should not see that household’s data.',
           ],
@@ -56,7 +55,8 @@ export default function TermsScreen() {
           title: 'Disclaimers',
           paragraphs: [
             'Kinexus is provided “as is” and “as available” without warranties of any kind, to the fullest extent permitted by law. We do not guarantee uninterrupted service, perfect accuracy of meal/training/finance suggestions, or that AI-generated content is correct.',
-            'Kinexus is not medical, nutritional, financial, or legal advice.',
+            'Kinexus is not medical, nutritional, financial, or legal advice. Nutrition, calorie, sleep, mood, and training figures are estimates for general wellbeing only. Talk to a qualified professional before changing your diet or exercise, especially if you are pregnant, have a medical condition, or have a history of disordered eating.',
+            'Nothing in these Terms limits rights you have under the Australian Consumer Law or other consumer protection laws that cannot be excluded.',
           ],
         },
         {
@@ -70,6 +70,12 @@ export default function TermsScreen() {
           title: 'Termination',
           paragraphs: [
             'You may stop using Kinexus at any time. We may suspend or terminate access if you breach these Terms or if we discontinue the service.',
+          ],
+        },
+        {
+          title: 'App stores',
+          paragraphs: [
+            'If you download Kinexus from the Apple App Store or Google Play, these Terms are between you and us, not Apple or Google. Apple and Google have no obligation to provide support or maintenance for Kinexus and are not responsible for claims relating to it. Apple and its subsidiaries are third-party beneficiaries of these Terms and may enforce them against you. Your use must also comply with the store’s own terms.',
           ],
         },
         {

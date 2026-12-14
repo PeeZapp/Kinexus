@@ -18,6 +18,10 @@ export function LegalLinks() {
       <Link href="/data-deletion">
         <Text style={styles.link}>Data deletion</Text>
       </Link>
+      <Text style={styles.dot}>·</Text>
+      <Link href="/support">
+        <Text style={styles.link}>Support</Text>
+      </Link>
     </View>
   );
 }

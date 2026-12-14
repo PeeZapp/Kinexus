@@ -1,20 +1,18 @@
 import { LegalPage } from '@/src/features/legal/LegalPage';
-
-const CONTACT = 'pzappft@gmail.com';
-const SITE = 'https://kinexus-green.vercel.app';
+import { CONTACT_EMAIL as CONTACT, SITE_URL as SITE } from '@/src/features/site/site';
 
 export default function PrivacyScreen() {
   return (
     <LegalPage
       title="Privacy Policy"
-      updated="8 December 2026"
+      updated="14 December 2026"
       otherHref="/terms"
       otherLabel="Terms of Service"
       sections={[
         {
           title: 'Who we are',
           paragraphs: [
-            `Kinexus (“we”, “us”) is a household app for meals, calendar, training, lists, and related tools at ${SITE}. This policy explains what we collect and how we use it.`,
+            `Kinexus (“we”, “us”) is a household app for meals, calendar, lists, money, nutrition, training, and related tools, available at ${SITE}. This policy explains what we collect and how we use it.`,
             `Questions: ${CONTACT}.`,
           ],
         },
@@ -23,9 +21,28 @@ export default function PrivacyScreen() {
           paragraphs: [
             'Account data: email address, name or display name, profile photo if you provide one (including via Google sign-in), and authentication identifiers.',
             'Household and app content you create: meal plans, recipes, shopping lists, calendar events, training plans and sessions, lists and saves, finance entries you choose to store, settings, and household membership roles.',
+            'Nutrition and wellbeing (optional): see “Nutrition and wellbeing data” below.',
+            'Photos you choose to add: for example recipe photos or a photo of a meal to log. These are uploaded only when you pick or take one.',
+            'Camera: used only while you scan a food barcode. The barcode number is read on your device; we do not store camera images from scanning.',
             'Google Calendar (optional): if you connect Google Calendar, we store OAuth tokens and calendar IDs needed to sync events you enable. We use those tokens only to provide calendar sync.',
             'Bank feed (optional): see “Bank feed data” below.',
             'Technical data: basic logs such as IP address, device/browser type, timestamps, and error diagnostics needed to run and secure the service (for example via our hosting and database providers).',
+          ],
+        },
+        {
+          title: 'Nutrition and wellbeing data',
+          paragraphs: [
+            'If you use Nutrition, we store what you enter: food log entries, nutrition goals, body measurements such as weight and height, daily steps, sleep, and mood check-ins. We do not connect to Apple Health, Google Health Connect, or wearable devices.',
+            'This data is private to you by default. Other household members can see an item only if you turn on sharing for it in Settings → Preferences → Privacy, and you can turn sharing off at any time.',
+            'When you scan a barcode, the barcode number is looked up in Open Food Facts, a public food database. When you log food by description or photo with AI turned on, that text or photo is sent to our AI provider to estimate nutrition.',
+            'We use this data only to show your logs, trends, and goals. We do not use it for advertising, do not sell it, and do not share it with data brokers, insurers, or employers. Kinexus is not a medical device and does not diagnose or treat any condition.',
+          ],
+        },
+        {
+          title: 'AI features',
+          paragraphs: [
+            'AI features are optional and off until turned on for your household. When you use them, the relevant content (for example a recipe link, a food description or photo, or merchant names for budget categories) is sent to an AI provider such as Anthropic, OpenAI, or Google to produce a result.',
+            'You can connect an outside AI assistant (such as Claude or ChatGPT) to your Kinexus account. The assistant can then read and, after showing you a preview, change your household data. You can disconnect it at any time in Settings → Connections. That assistant’s own privacy policy covers what it does with your conversations.',
           ],
         },
         {
@@ -44,7 +61,7 @@ export default function PrivacyScreen() {
           title: 'How we use information',
           paragraphs: [
             'To provide and improve Kinexus: authenticate you, sync household data, run features you use (including optional AI-assisted tools when enabled), and keep the service reliable and secure.',
-            'We do not sell your personal information.',
+            'We do not sell your personal information. We do not show ads and do not use third-party advertising or tracking SDKs.',
             'We do not use Google user data for advertising. Google Calendar data is used only to sync calendars you connect, as described when you grant access.',
           ],
         },
@@ -52,7 +69,7 @@ export default function PrivacyScreen() {
           title: 'Sharing',
           paragraphs: [
             'Household members you invite can see shared household content according to their role.',
-            'Service providers that host or process data for us (for example Supabase for auth/database, Vercel for hosting, Google for sign-in and optional Calendar access, openfeed for optional bank feeds, and AI providers when you use AI features). They process data on our behalf under their terms.',
+            'Service providers that host or process data for us (for example Supabase for auth/database, Vercel for hosting, Google for sign-in and optional Calendar access, openfeed for optional bank feeds, AI providers when you use AI features, and public catalogues such as Open Food Facts, TMDB, and Open Library for food, film, and book lookups). They process data on our behalf under their terms.',
             'We may disclose information if required by law or to protect the safety, rights, or integrity of users and the service.',
           ],
         },
@@ -72,13 +89,19 @@ export default function PrivacyScreen() {
         {
           title: 'Children',
           paragraphs: [
-            'Kinexus is intended for adults managing a household. Children may appear as household members only under an adult’s account and supervision. We do not knowingly collect personal information directly from children under 13 for their own accounts.',
+            `Kinexus is intended for adults managing a household. An adult account holder may add teens and children to their household and, if they choose, give them their own sign-in. The adult who adds them is responsible for that and for the information entered about them. We do not knowingly let children under 13 create an account on their own. If you believe a child has done so, email ${CONTACT} and we will delete it.`,
           ],
         },
         {
           title: 'International users',
           paragraphs: [
             'We may process data in the countries where our providers operate. By using Kinexus you understand your information may be transferred to and processed in those locations.',
+          ],
+        },
+        {
+          title: 'Your rights',
+          paragraphs: [
+            `You can access, correct, export, or delete your information. Most of this you can do in the app; for anything else email ${CONTACT}. If you are in Australia you can also complain to the Office of the Australian Information Commissioner (oaic.gov.au); elsewhere, your local data protection authority.`,
           ],
         },
         {

@@ -1,7 +1,6 @@
 import { LegalPage } from '@/src/features/legal/LegalPage';
 
-const CONTACT = 'pzappft@gmail.com';
-const SITE = 'https://kinexus-green.vercel.app';
+import { CONTACT_EMAIL as CONTACT, SITE_URL as SITE } from '@/src/features/site/site';
 
 export default function DataDeletionScreen() {
   return (

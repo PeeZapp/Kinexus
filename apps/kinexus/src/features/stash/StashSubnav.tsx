@@ -1,26 +1,20 @@
-import type { Href } from 'expo-router';
 import { Pressable, StyleSheet, Text } from 'react-native';
 
+import { toSubnavTabs } from '@/src/features/shell/module-pages';
 import { SubnavTabs } from '@/src/features/shell/SubnavTabs';
 import { colors, radius } from '@/src/features/shell/theme';
 import { useListsBack } from '@/src/features/stash/ListsBackContext';
-
-const TABS = [
-  { href: '/lists' as Href, label: 'Lists', match: (p: string) => p === '/lists' },
-  { href: '/lists/wishlists' as Href, label: 'Wishlists', match: (p: string) => p.startsWith('/lists/wishlists') },
-  { href: '/lists/watchlist' as Href, label: 'Watchlist', match: (p: string) => p.startsWith('/lists/watchlist') },
-  { href: '/lists/readlist' as Href, label: 'Readlist', match: (p: string) => p.startsWith('/lists/readlist') },
-  { href: '/lists/saves' as Href, label: 'Saves', match: (p: string) => p.startsWith('/lists/saves') },
-  { href: '/lists/reader' as Href, label: 'Reader', match: (p: string) => p.startsWith('/lists/reader') },
-];
+import { useModulePrefs } from '@/src/lib/use-module-prefs';
 
 export function StashSubnav() {
   const back = useListsBack();
+  const { pagePrefs } = useModulePrefs();
+  const tabs = toSubnavTabs('lists', pagePrefs);
 
   return (
     <SubnavTabs
       title="Lists"
-      tabs={TABS}
+      tabs={tabs}
       accessory={
         back ? (
           <Pressable

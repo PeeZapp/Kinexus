@@ -8,6 +8,10 @@ export type PlanDayCardModel = {
   day: Day;
   restDay: boolean;
   focus: string[];
+  /** Optional free-text header; preferred over focus/workout name on cards. */
+  title: string | null;
+  /** Optional free-form notes under the header. */
+  notes: string | null;
   scheduledTime: string | null;
   durationMin: number | null;
   status: TrainingPlanDayStatus;

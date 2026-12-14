@@ -26,6 +26,10 @@ export type TrainingPlanDayRow = {
   scheduledTime: string | null;
   durationMin: number | null;
   focus: string[];
+  /** Optional free-text header for the plan day. */
+  title: string | null;
+  /** Optional free-form notes under the header. */
+  notes: string | null;
   status: TrainingPlanDayStatus;
   sessionId: string | null;
   visibility: TrainVisibility;
@@ -133,6 +137,8 @@ function mapDayRow(row: Record<string, unknown>, planId: string): TrainingPlanDa
     scheduledTime: typeof row.scheduled_time === 'string' ? row.scheduled_time : null,
     durationMin: typeof row.duration_min === 'number' ? row.duration_min : null,
     focus: Array.isArray(row.focus) ? row.focus.map(String) : [],
+    title: typeof row.title === 'string' && row.title.trim() ? row.title.trim() : null,
+    notes: typeof row.notes === 'string' && row.notes.trim() ? row.notes.trim() : null,
     status,
     sessionId: typeof row.session_id === 'string' ? row.session_id : null,
     visibility: (isTrainVisibility(visibilityRaw) ? visibilityRaw : 'private') as TrainVisibility,
@@ -606,10 +612,24 @@ export async function handleDeleteTrainingPlan(
   return { status: 200, body: { id: plan.id } };
 }
 
+function normalizeOptionalText(value: string | null | undefined): string | null {
+  if (value == null) return null;
+  const trimmed = value.trim();
+  return trimmed ? trimmed : null;
+}
+
 export type AddTrainingPlanDayResult =
   | {
       status: 200;
-      body: { id: string; day: Day; position: number; focus: string[]; durationMin: number | null };
+      body: {
+        id: string;
+        day: Day;
+        position: number;
+        focus: string[];
+        durationMin: number | null;
+        title: string | null;
+        notes: string | null;
+      };
     }
   | { status: 400 | 403 | 404 | 500; body: { error: string } };
 
@@ -622,6 +642,8 @@ export async function handleAddTrainingPlanDay(
     day: Day;
     focus?: string[];
     durationMin?: number | null;
+    title?: string | null;
+    notes?: string | null;
   },
 ): Promise<AddTrainingPlanDayResult> {
   if (!input.authUserId || !input.planId || !input.day) {
@@ -674,6 +696,8 @@ export async function handleAddTrainingPlanDay(
     visibility?: string;
     audience_person_ids?: string[];
   }[];
+  const title = normalizeOptionalText(input.title);
+  const notes = normalizeOptionalText(input.notes);
   const loneRest = rows.length === 1 && rows[0]?.rest_day;
   if (loneRest && rows[0]) {
     const focus = (input.focus?.length ? input.focus : ['Full Body']).map((item) => item.trim()).filter(Boolean);
@@ -688,11 +712,13 @@ export async function handleAddTrainingPlanDay(
         rest_day: false,
         focus,
         duration_min: durationMin,
+        title,
+        notes,
         workout_id: null,
         status: 'planned',
       })
       .eq('id', rows[0].id)
-      .select('id, position, focus, duration_min')
+      .select('id, position, focus, duration_min, title, notes')
       .maybeSingle();
     if (updated.error || !updated.data || typeof updated.data !== 'object' || !('id' in updated.data)) {
       if (isRlsOrOwnershipError(updated.error)) {
@@ -705,6 +731,8 @@ export async function handleAddTrainingPlanDay(
       position: number;
       focus: string[];
       duration_min: number | null;
+      title: string | null;
+      notes: string | null;
     };
     return {
       status: 200,
@@ -714,6 +742,8 @@ export async function handleAddTrainingPlanDay(
         position: row.position,
         focus: Array.isArray(row.focus) ? row.focus : focus,
         durationMin: row.duration_min,
+        title: normalizeOptionalText(row.title) ?? title,
+        notes: normalizeOptionalText(row.notes) ?? notes,
       },
     };
   }
@@ -745,11 +775,13 @@ export async function handleAddTrainingPlanDay(
       rest_day: false,
       focus,
       duration_min: durationMin,
+      title,
+      notes,
       status: 'planned',
       visibility,
       audience_person_ids: audiencePersonIds,
     })
-    .select('id, position, focus, duration_min')
+    .select('id, position, focus, duration_min, title, notes')
     .maybeSingle();
 
   if (inserted.error || !inserted.data || typeof inserted.data !== 'object' || !('id' in inserted.data)) {
@@ -764,6 +796,8 @@ export async function handleAddTrainingPlanDay(
     position: number;
     focus: string[];
     duration_min: number | null;
+    title: string | null;
+    notes: string | null;
   };
 
   if (sibling && visibility === 'buddies_selected') {
@@ -801,6 +835,8 @@ export async function handleAddTrainingPlanDay(
       position: row.position,
       focus: Array.isArray(row.focus) ? row.focus : focus,
       durationMin: row.duration_min,
+      title: normalizeOptionalText(row.title) ?? title,
+      notes: normalizeOptionalText(row.notes) ?? notes,
     },
   };
 }

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { View } from 'react-native';
 
 import type { Recipe } from '@kinexus/domain';
@@ -34,6 +35,9 @@ export function RecipesMobile(props: {
   onImport?: () => void;
   allergenAlertFor?: (recipe: Recipe) => string | null;
   onOpen: (id: string) => void;
+  /** Select mode: ids picked so far (null when not selecting). */
+  selectedIds?: ReadonlySet<string> | null;
+  actions?: ReactNode;
 }) {
   return (
     <RecipesChrome
@@ -56,7 +60,8 @@ export function RecipesMobile(props: {
       loading={props.loading}
       libraryChoices={props.libraryChoices}
       showNotForFamily={props.showNotForFamily}
-      setShowNotForFamily={props.setShowNotForFamily}>
+      setShowNotForFamily={props.setShowNotForFamily}
+      actions={props.actions}>
       {props.recipes.length === 0 ? (
         <EmptyState
           title={props.emptyTitle ?? 'No recipes match'}
@@ -81,6 +86,7 @@ export function RecipesMobile(props: {
               favourite={props.favouriteIds.has(recipe.id)}
               showFlag={props.showFlag}
               allergenAlert={props.allergenAlertFor?.(recipe)}
+              selected={props.selectedIds ? props.selectedIds.has(recipe.id) : undefined}
               onPress={() => props.onOpen(recipe.id)}
             />
           ))}

@@ -86,8 +86,14 @@ function MobileSectionMenu({
       </View>
 
       <AppModal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-        <Pressable style={styles.backdrop} onPress={() => setOpen(false)} accessibilityLabel="Close menu">
-          <Pressable onPress={() => undefined} style={styles.card} accessibilityViewIsModal>
+        <View style={styles.backdrop}>
+          <Pressable
+            style={StyleSheet.absoluteFillObject}
+            onPress={() => setOpen(false)}
+            accessibilityLabel="Close menu"
+            accessibilityRole="button"
+          />
+          <View style={styles.card} accessibilityViewIsModal>
             <View style={styles.cardHead}>
               <Text style={styles.cardKicker}>{title}</Text>
               <Text style={styles.cardTitle}>Choose a section</Text>
@@ -115,8 +121,8 @@ function MobileSectionMenu({
             <Pressable onPress={() => setOpen(false)} style={styles.closeBtn} accessibilityRole="button">
               <Text style={styles.closeLabel}>Close</Text>
             </Pressable>
-          </Pressable>
-        </Pressable>
+          </View>
+        </View>
       </AppModal>
     </View>
   );
@@ -245,6 +251,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     borderRadius: radius.lg,
     overflow: 'hidden',
+    zIndex: 1,
   },
   cardHead: {
     paddingHorizontal: space.md,

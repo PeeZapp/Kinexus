@@ -35,10 +35,11 @@ function PlannedWorkoutCard({
   onUndo: () => void;
 }) {
   const intentOnly = !card.workoutId;
-  const title = card.workoutName || card.focus.join(' · ') || 'Session';
+  const title = card.title || card.workoutName || card.focus.join(' · ') || 'Session';
   const meta = [
     card.durationMin != null ? `${card.durationMin} min` : null,
     card.scheduledTime?.slice(0, 5) ?? null,
+    intentOnly && card.focus[0] && card.title ? card.focus[0] : null,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -66,6 +67,11 @@ function PlannedWorkoutCard({
             {title}
           </Text>
           {meta ? <Text style={styles.slotMeta}>{meta}</Text> : null}
+          {intentOnly && card.notes ? (
+            <Text style={styles.slotNotes} numberOfLines={2}>
+              {card.notes}
+            </Text>
+          ) : null}
           {muscles ? <Text style={styles.slotMuscles} numberOfLines={1}>{muscles}</Text> : null}
           {listedExercises.length > 0 ? (
             <View style={styles.exerciseList}>
@@ -321,6 +327,7 @@ const styles = StyleSheet.create({
   slotCopy: { flex: 1, gap: 2, minWidth: 0 },
   slotTitle: { color: colors.text, fontSize: 15, fontWeight: '700' },
   slotMeta: { color: colors.textMuted, fontSize: 12, fontWeight: '600' },
+  slotNotes: { color: colors.textDim, fontSize: 12, fontWeight: '500' },
   slotMuscles: { color: colors.accent, fontSize: 12, fontWeight: '600' },
   exerciseList: { gap: 1, marginTop: 4 },
   exerciseRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },

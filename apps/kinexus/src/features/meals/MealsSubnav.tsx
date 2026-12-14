@@ -7,54 +7,30 @@ import { useMealsWeek } from '@/src/features/meals/MealsWeekContext';
 import { isMealsRecipeDetailPath, useRecipeChrome } from '@/src/features/meals/RecipeChromeContext';
 import { canManageMealPlan } from '@/src/features/meals/picker-access';
 import { WeekSwitcher } from '@/src/features/meals/plan/PlanShared';
+import { toSubnavTabs } from '@/src/features/shell/module-pages';
 import { SubnavTabs } from '@/src/features/shell/SubnavTabs';
 import { colors, radius } from '@/src/features/shell/theme';
 import { useHousehold } from '@/src/lib/household';
+import { useModulePrefs } from '@/src/lib/use-module-prefs';
 import { useBackLink } from '@/src/lib/navigation';
-
-const TABS = [
-  { href: '/meals' as Href, label: 'Plan', match: (p: string) => p === '/meals' },
-  {
-    href: '/meals/generate' as Href,
-    label: 'Generate',
-    match: (p: string) => p.startsWith('/meals/generate'),
-    managersOnly: true,
-  },
-  { href: '/meals/shopping' as Href, label: 'Shopping', match: (p: string) => p.startsWith('/meals/shopping') },
-  { href: '/meals/pantry' as Href, label: 'Pantry', match: (p: string) => p.startsWith('/meals/pantry') },
-  {
-    href: '/meals/food' as Href,
-    label: 'Setup',
-    match: (p: string) => p.startsWith('/meals/food'),
-    managersOnly: true,
-  },
-  {
-    href: '/meals/recipes' as Href,
-    label: 'Recipes',
-    match: (p: string) => p.startsWith('/meals/recipes') && !p.startsWith('/meals/recipes/import'),
-  },
-  {
-    href: '/meals/recipes/import' as Href,
-    label: 'Import',
-    match: (p: string) => p.startsWith('/meals/recipes/import'),
-  },
-];
 
 export function MealsSubnav() {
   const pathname = usePathname();
   const { role } = useHousehold();
   const manage = canManageMealPlan(role);
+  const { pagePrefs } = useModulePrefs();
   const { weekStart, setWeek, shiftWeek } = useMealsWeek();
   const showWeek =
     pathname === '/meals' ||
     pathname.startsWith('/meals/generate') ||
     pathname.startsWith('/meals/shopping');
   const showRecipeChrome = isMealsRecipeDetailPath(pathname);
+  const tabs = toSubnavTabs('meals', pagePrefs, { includeManagersOnly: manage });
 
   return (
     <SubnavTabs
       title="Meals"
-      tabs={TABS.filter((tab) => manage || !tab.managersOnly)}
+      tabs={tabs}
       accessory={
         showRecipeChrome ? (
           <RecipeDetailAccessory />

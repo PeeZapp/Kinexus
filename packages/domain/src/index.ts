@@ -66,6 +66,58 @@ export {
 export type { HouseholdEmoji } from './household/emojis';
 
 export * as meals from './meals/index';
+export * as nutrition from './nutrition/index';
+
+export type {
+  BarcodeFoodProduct,
+  BodyMetricsInput,
+  DayEnergySnapshot,
+  DayMacroProgress,
+  DayMacroTotals,
+  EnergyBalance,
+  FoodLogDraft,
+  FoodLogEntry,
+  FoodLogSource,
+  NutritionActivity,
+  NutritionBodyMetrics,
+  NutritionDailyMood,
+  NutritionDailySleep,
+  NutritionDailySteps,
+  NutritionSex,
+  NutritionSharePrefs,
+  WeekEnergyRollup,
+} from './nutrition/index';
+
+export type { FoodBaseUnit, FoodCatalogEntry, FoodMacros } from './nutrition/index';
+
+export {
+  FOOD_CATALOG,
+  NUTRITION_WELLNESS_DISCLAIMER,
+  ageYearsFromBirthday,
+  buildDayEnergySnapshot,
+  clampMacro,
+  dayMacroProgress,
+  draftFromMacros,
+  emptyMacros,
+  energyBalance,
+  estimateBmr,
+  estimateStepsBurn,
+  estimateTdee,
+  findFoodForIngredient,
+  getFoodCatalogEntry,
+  guidedGoalPresets,
+  normalizeFoodQuery,
+  normalizeMacros,
+  pctOfGoal,
+  remainingToGoal,
+  resolveBodyKg,
+  scaleFoodFromAmountString,
+  scaleFoodServing,
+  searchFoodCatalog,
+  sumFoodLogMacros,
+  toFoodBaseUnit,
+  weekEnergyRollup,
+} from './nutrition/index';
 
 export {
   ALL_MEAL_SLOTS,
@@ -1488,6 +1540,8 @@ export {
   canViewWorkoutWeights,
   defaultTrainBuddyPermissions,
   filterTrainBuddyFeed,
+  filterExerciseLibraryPrefs,
+  filterHiddenExercises,
   filterHiddenWorkouts,
   filterTrainGlobalLibrary,
   isFamilyPlanShare,
@@ -1520,6 +1574,7 @@ export {
   trainGlobalGoalLabel,
   trainGlobalLengthLabel,
   trainGlobalLevelLabel,
+  sortFavouritesFirst,
   sortWorkoutsOpenFirst,
   trainVisibilityLabel,
   trainVisibilityOptions,
@@ -1622,6 +1677,7 @@ export type {
   TrainGlobalEquipment,
   TrainGlobalGoal,
   TrainGlobalLength,
+  ExerciseLibraryShow,
   TrainGlobalLevel,
   TrainGlobalLibraryFilters,
   TrainGlobalLibraryItem,

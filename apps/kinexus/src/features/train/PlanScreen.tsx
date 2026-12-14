@@ -73,6 +73,11 @@ import { BuildWorkoutModal } from '@/src/features/train/plan/BuildWorkoutModal';
 import { PickWorkoutModal } from '@/src/features/train/plan/PickWorkoutModal';
 import { PlanDesktop } from '@/src/features/train/plan/PlanDesktop';
 import { PlanMobile } from '@/src/features/train/plan/PlanMobile';
+import {
+  SessionIntentModal,
+  type SessionIntentAction,
+  type SessionIntentDraft,
+} from '@/src/features/train/plan/SessionIntentModal';
 import type { PlanAudienceRow, PlanDayCardModel } from '@/src/features/train/plan/types';
 import { useTrainWeek } from '@/src/features/train/TrainWeekContext';
 import { WorkoutPreviewSheet } from '@/src/features/train/WorkoutPreviewSheet';
@@ -85,6 +90,16 @@ import { useAuth } from '@/src/lib/auth';
 import { useHousehold } from '@/src/lib/household';
 
 const PLAN_SESSION_TYPES = TRAIN_SESSION_TYPES.filter((row) => row.kind !== 'other');
+
+const DAY_SHORT: Record<Day, string> = {
+  monday: 'Mon',
+  tuesday: 'Tue',
+  wednesday: 'Wed',
+  thursday: 'Thu',
+  friday: 'Fri',
+  saturday: 'Sat',
+  sunday: 'Sun',
+};
 
 const EXERCISE_NAME_CATEGORY: readonly [RegExp, string][] = [
   [/\b(glute|hip thrust)\b/i, 'Glutes'],
@@ -165,6 +180,8 @@ function cardsForPlan(
       day: day.day,
       restDay: day.restDay,
       focus: day.focus,
+      title: day.title,
+      notes: day.notes,
       scheduledTime: day.scheduledTime,
       durationMin: day.durationMin ?? workout?.durationMin ?? null,
       status: day.status,
@@ -228,6 +245,8 @@ export function PlanScreen() {
   const [profile, setProfile] = useState<TrainGeneratePrefs>(DEFAULT_TRAIN_GENERATE_PREFS);
   const [typeCard, setTypeCard] = useState<PlanDayCardModel | null>(null);
   const [typeDay, setTypeDay] = useState<Day | null>(null);
+  const [intentDraft, setIntentDraft] = useState<SessionIntentDraft | null>(null);
+  const [typePickingForIntent, setTypePickingForIntent] = useState(false);
   const [savedCard, setSavedCard] = useState<PlanDayCardModel | null>(null);
   const [menuCard, setMenuCard] = useState<PlanDayCardModel | null>(null);
   const [previewCard, setPreviewCard] = useState<PlanDayCardModel | null>(null);
@@ -444,6 +463,8 @@ export function PlanScreen() {
         day: created.day,
         restDay: false,
         focus: created.focus,
+        title: created.title,
+        notes: created.notes,
         scheduledTime: null,
         durationMin: created.durationMin,
         status: 'planned',
@@ -588,7 +609,7 @@ export function PlanScreen() {
     try {
       const gate = await beginWorkoutStart();
       if (gate !== 'proceed') return;
-      const name = card.focus[0]?.trim() || 'Train';
+      const name = card.title?.trim() || card.focus[0]?.trim() || 'Train';
       const sessionId = await startEmptyLiveSession({
         householdId: activeHousehold.id,
         name,
@@ -657,6 +678,8 @@ export function PlanScreen() {
         day: created.day,
         restDay: false,
         focus: created.focus,
+        title: created.title,
+        notes: created.notes,
         scheduledTime: null,
         durationMin: created.durationMin,
         status: 'planned',
@@ -704,56 +727,56 @@ export function PlanScreen() {
   function onTypeForDay(day: Day) {
     if (busy) return;
     setTypeCard(null);
+    setTypePickingForIntent(false);
     setTypeDay(day);
   }
 
-  async function onCreateSessionType(day: Day, label: string) {
-    if (!userId || !activeHousehold || busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const ownedPlan = plans.find((plan) => plan.ownerId === userId) ?? null;
-      if (ownedPlan) {
-        await addTrainingPlanDay({
-          userId,
-          planId: ownedPlan.id,
-          day,
-          focus: [label],
-          durationMin: profile.durationMin,
-        });
-        await refresh();
-      } else {
-        await applyGeneratedTrainingPlan({
-          householdId: activeHousehold.id,
-          userId,
-          name: 'Training plan',
-          weekStart,
-          visibility: 'private',
-          prefs: {
-            source: 'blank',
-            goal: profile.goal,
-            level: profile.level,
-            durationMin: profile.durationMin,
-            splitStyle: profile.splitStyle,
-            days: [day],
-          },
-          days: buildIntentWeekDays({
-            trainingDays: [day],
-            durationMin: profile.durationMin,
-            goal: profile.goal,
-            splitStyle: profile.splitStyle,
-            customFocusByDay: { [day]: label },
-          }),
-          replaceExisting: true,
-        });
-        await refresh();
-      }
-      setTypeDay(null);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Could not add session type');
-    } finally {
-      setBusy(false);
-    }
+  function openIntentDraft(input: {
+    dayId: string | null;
+    day: Day;
+    focusLabel: string;
+    durationMin?: number | null;
+    title?: string | null;
+    notes?: string | null;
+  }) {
+    setIntentDraft({
+      dayId: input.dayId,
+      day: input.day,
+      dayLabel: DAY_SHORT[input.day],
+      focusLabel: input.focusLabel,
+      durationMin: input.durationMin && input.durationMin > 0 ? input.durationMin : profile.durationMin ?? 40,
+      title: input.title?.trim() ?? '',
+      notes: input.notes?.trim() ?? '',
+    });
+  }
+
+  function onCreateSessionType(day: Day, label: string) {
+    if (busy) return;
+    setTypeDay(null);
+    setTypeCard(null);
+    setTypePickingForIntent(false);
+    openIntentDraft({
+      dayId: null,
+      day,
+      focusLabel: label,
+      durationMin: profile.durationMin,
+    });
+  }
+
+  function onEditIntentDetails(card: PlanDayCardModel) {
+    if (busy || card.restDay) return;
+    setMenuCard(null);
+    setTypeCard(null);
+    setTypeDay(null);
+    setTypePickingForIntent(false);
+    openIntentDraft({
+      dayId: card.id,
+      day: card.day,
+      focusLabel: card.focus[0] || 'Train',
+      durationMin: card.durationMin,
+      title: card.title,
+      notes: card.notes,
+    });
   }
 
   async function onStartBlankDay(day: Day) {
@@ -930,6 +953,21 @@ export function PlanScreen() {
 
   async function onSetSessionType(card: PlanDayCardModel, label: string) {
     if (!userId || busy) return;
+    setTypeCard(null);
+    setTypeDay(null);
+    setMenuCard(null);
+    setTypePickingForIntent(false);
+    if (!card.workoutId) {
+      openIntentDraft({
+        dayId: card.id,
+        day: card.day,
+        focusLabel: label,
+        durationMin: card.durationMin,
+        title: card.title,
+        notes: card.notes,
+      });
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -940,13 +978,142 @@ export function PlanScreen() {
         restDay: false,
         durationMin: card.durationMin ?? 40,
       });
-      setTypeCard(null);
-      setTypeDay(null);
-      setMenuCard(null);
       await refresh();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Could not update session type');
     } finally {
+      setBusy(false);
+    }
+  }
+
+  async function persistIntentDraft(draft: SessionIntentDraft): Promise<PlanDayCardModel> {
+    if (!userId || !activeHousehold) throw new Error('Sign in to save a session');
+    const focus = [draft.focusLabel.trim() || 'Train'];
+    const title = draft.title.trim() || null;
+    const notes = draft.notes.trim() || null;
+    const durationMin = draft.durationMin;
+
+    if (draft.dayId) {
+      await updateTrainingPlanDaySchedule({
+        userId,
+        dayId: draft.dayId,
+        focus,
+        restDay: false,
+        durationMin,
+        title,
+        notes,
+      });
+      await refresh();
+      const owned = (await listTrainingPlansByWeek(activeHousehold.id, weekStart, userId)).find(
+        (plan) => plan.ownerId === userId,
+      );
+      const card = owned
+        ? cardsForPlan(owned, defaultTimeDayIds, workoutsById, libraryById).find((row) => row.id === draft.dayId)
+        : null;
+      if (!card) throw new Error('Could not update session');
+      return card;
+    }
+
+    const ownedPlan = plans.find((plan) => plan.ownerId === userId) ?? null;
+    if (ownedPlan) {
+      const created = await addTrainingPlanDay({
+        userId,
+        planId: ownedPlan.id,
+        day: draft.day,
+        focus,
+        durationMin,
+        title,
+        notes,
+      });
+      await refresh();
+      return {
+        id: created.id,
+        planId: ownedPlan.id,
+        day: created.day,
+        restDay: false,
+        focus: created.focus,
+        title: created.title,
+        notes: created.notes,
+        scheduledTime: null,
+        durationMin: created.durationMin,
+        status: 'planned',
+        workoutId: null,
+        workoutName: null,
+        sessionId: null,
+        exerciseNames: [],
+        muscleGroups: muscleGroupsForFocus(created.focus),
+      };
+    }
+
+    await applyGeneratedTrainingPlan({
+      householdId: activeHousehold.id,
+      userId,
+      name: 'Training plan',
+      weekStart,
+      visibility: 'private',
+      prefs: {
+        source: 'blank',
+        goal: profile.goal,
+        level: profile.level,
+        durationMin,
+        splitStyle: profile.splitStyle,
+        days: [draft.day],
+      },
+      days: buildIntentWeekDays({
+        trainingDays: [draft.day],
+        durationMin,
+        goal: profile.goal,
+        splitStyle: profile.splitStyle,
+        customFocusByDay: { [draft.day]: focus[0]! },
+      }),
+      replaceExisting: true,
+    });
+    const rows = await listTrainingPlansByWeek(activeHousehold.id, weekStart, userId);
+    setPlans(rows);
+    const createdPlan = rows.find((plan) => plan.ownerId === userId);
+    const dayRow = createdPlan?.days.find((row) => row.day === draft.day && !row.restDay);
+    if (!createdPlan || !dayRow) throw new Error('Could not create a plan day');
+    if (title || notes) {
+      await updateTrainingPlanDaySchedule({
+        userId,
+        dayId: dayRow.id,
+        title,
+        notes,
+        durationMin,
+        focus,
+      });
+      await refresh();
+    }
+    const refreshed = (await listTrainingPlansByWeek(activeHousehold.id, weekStart, userId)).find(
+      (plan) => plan.ownerId === userId,
+    );
+    const card = refreshed
+      ? cardsForPlan(refreshed, defaultTimeDayIds, workoutsById, libraryById).find((row) => row.id === dayRow.id)
+      : null;
+    if (!card) throw new Error('Could not create a plan day');
+    return card;
+  }
+
+  async function onSubmitIntent(action: SessionIntentAction, draft: SessionIntentDraft) {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const card = await persistIntentDraft(draft);
+      setIntentDraft(null);
+      setTypePickingForIntent(false);
+      setBusy(false);
+      if (action === 'pick') {
+        onPickWorkout(card);
+        return;
+      }
+      if (action === 'build') {
+        onBuildWorkout(card);
+        return;
+      }
+      await refresh();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Could not save session');
       setBusy(false);
     }
   }
@@ -1321,6 +1488,15 @@ export function PlanScreen() {
       />
       <Sheet visible={Boolean(menuCard)} title="Day" onClose={() => setMenuCard(null)}>
         <View style={styles.menuList}>
+          {!menuCard?.workoutId ? (
+            <TextAction
+              label="Details"
+              onPress={() => {
+                if (!menuCard) return;
+                onEditIntentDetails(menuCard);
+              }}
+            />
+          ) : null}
           <TextAction
             label="Change type"
             onPress={() => {
@@ -1431,7 +1607,7 @@ export function PlanScreen() {
           presentation="modal"
           seed={{
             ...EMPTY_WORKOUT_SEED,
-            name: buildCard.focus[0] || 'Train',
+            name: buildCard.title || buildCard.focus[0] || 'Train',
             durationMin: buildCard.durationMin,
             visibility: 'private',
           }}
@@ -1442,12 +1618,28 @@ export function PlanScreen() {
           onSubmit={submitBuild}
         />
       ) : null}
+      <SessionIntentModal
+        visible={Boolean(intentDraft) && !typePickingForIntent && !typeDay && !typeCard}
+        draft={intentDraft}
+        busy={busy}
+        onClose={() => {
+          setIntentDraft(null);
+          setTypePickingForIntent(false);
+        }}
+        onChangeType={() => setTypePickingForIntent(true)}
+        onSubmit={(action, draft) => void onSubmitIntent(action, draft)}
+      />
       <Sheet
-        visible={Boolean(typeCard || typeDay)}
+        visible={Boolean(typeCard || typeDay || (intentDraft && typePickingForIntent))}
         title="Session type"
         onClose={() => {
           setTypeCard(null);
           setTypeDay(null);
+          if (intentDraft && typePickingForIntent) {
+            setTypePickingForIntent(false);
+            return;
+          }
+          setTypePickingForIntent(false);
         }}>
         <ScrollView style={styles.sheetList} keyboardShouldPersistTaps="handled">
           {PLAN_SESSION_TYPES.map((row) => (
@@ -1456,8 +1648,13 @@ export function PlanScreen() {
               accessibilityRole="button"
               disabled={busy}
               onPress={() => {
+                if (intentDraft && typePickingForIntent) {
+                  setIntentDraft({ ...intentDraft, focusLabel: row.label });
+                  setTypePickingForIntent(false);
+                  return;
+                }
                 if (typeCard) void onSetSessionType(typeCard, row.label);
-                else if (typeDay) void onCreateSessionType(typeDay, row.label);
+                else if (typeDay) onCreateSessionType(typeDay, row.label);
               }}
               style={styles.sheetRow}>
               <Text style={styles.sheetName}>{row.label}</Text>

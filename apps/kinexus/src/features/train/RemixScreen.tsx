@@ -17,6 +17,7 @@ import {
 import { Sheet } from '@/src/features/meals/meals-kit';
 import {
   isPickableLibraryExercise,
+  loadHiddenExerciseIds,
   loadLibrary,
   startRemixSession,
   type LibraryExercise,
@@ -32,6 +33,7 @@ export function RemixScreen() {
   const { activeHousehold } = useHousehold();
   const userId = user && !user.isDevBypass ? user.id : null;
   const [library, setLibrary] = useState<LibraryExercise[]>([]);
+  const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
   const [categories, setCategories] = useState<RemixCategory[]>([]);
   const [buildOpen, setBuildOpen] = useState(false);
   const [weights, setWeights] = useState<number[]>([]);
@@ -44,6 +46,24 @@ export function RemixScreen() {
       .then(setLibrary)
       .catch((err: unknown) => setError(message(err)));
   }, []);
+
+  useEffect(() => {
+    if (!userId) {
+      setHiddenIds(new Set());
+      return;
+    }
+    let cancelled = false;
+    loadHiddenExerciseIds(userId)
+      .then((ids) => {
+        if (!cancelled) setHiddenIds(new Set(ids));
+      })
+      .catch(() => {
+        if (!cancelled) setHiddenIds(new Set());
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
 
   useEffect(() => {
     if (!buildOpen) return;
@@ -69,7 +89,7 @@ export function RemixScreen() {
       categories,
       weights,
       duration,
-      library.filter(isPickableLibraryExercise),
+      library.filter((exercise) => isPickableLibraryExercise(exercise) && !hiddenIds.has(exercise.id)),
     );
     if (picks.length < 3) {
       setError('Not enough exercises for this mix.');

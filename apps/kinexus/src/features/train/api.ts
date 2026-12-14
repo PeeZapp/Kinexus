@@ -1191,6 +1191,58 @@ export async function unhideWorkout(input: { workoutId: string; userId: string }
   if (error) throw error;
 }
 
+export async function loadFavouriteExerciseIds(userId: string): Promise<string[]> {
+  const { data, error } = await db()
+    .from('train_exercise_favourites')
+    .select('exercise_id')
+    .eq('user_id', userId);
+  if (error) throw error;
+  return (data ?? []).map((row) => row.exercise_id);
+}
+
+export async function favouriteExercise(input: { exerciseId: string; userId: string }): Promise<void> {
+  const { error } = await db().from('train_exercise_favourites').upsert(
+    { exercise_id: input.exerciseId, user_id: input.userId },
+    { onConflict: 'user_id,exercise_id' },
+  );
+  if (error) throw error;
+}
+
+export async function unfavouriteExercise(input: { exerciseId: string; userId: string }): Promise<void> {
+  const { error } = await db()
+    .from('train_exercise_favourites')
+    .delete()
+    .eq('exercise_id', input.exerciseId)
+    .eq('user_id', input.userId);
+  if (error) throw error;
+}
+
+export async function loadHiddenExerciseIds(userId: string): Promise<string[]> {
+  const { data, error } = await db()
+    .from('train_exercise_hides')
+    .select('exercise_id')
+    .eq('user_id', userId);
+  if (error) throw error;
+  return (data ?? []).map((row) => row.exercise_id);
+}
+
+export async function hideExercise(input: { exerciseId: string; userId: string }): Promise<void> {
+  const { error } = await db().from('train_exercise_hides').upsert(
+    { exercise_id: input.exerciseId, user_id: input.userId },
+    { onConflict: 'exercise_id,user_id' },
+  );
+  if (error) throw error;
+}
+
+export async function unhideExercise(input: { exerciseId: string; userId: string }): Promise<void> {
+  const { error } = await db()
+    .from('train_exercise_hides')
+    .delete()
+    .eq('exercise_id', input.exerciseId)
+    .eq('user_id', input.userId);
+  if (error) throw error;
+}
+
 export type FinishedSessionRow = {
   id: string;
   name: string;
@@ -2195,13 +2247,25 @@ export async function addTrainingPlanDay(input: {
   day: Day;
   focus?: string[];
   durationMin?: number | null;
-}): Promise<{ id: string; day: Day; position: number; focus: string[]; durationMin: number | null }> {
+  title?: string | null;
+  notes?: string | null;
+}): Promise<{
+  id: string;
+  day: Day;
+  position: number;
+  focus: string[];
+  durationMin: number | null;
+  title: string | null;
+  notes: string | null;
+}> {
   const result = await handleAddTrainingPlanDay(db() as never, {
     authUserId: input.userId,
     planId: input.planId,
     day: input.day,
     focus: input.focus,
     durationMin: input.durationMin,
+    title: input.title,
+    notes: input.notes,
   });
   if (result.status !== 200) throw new Error(result.body.error);
   return result.body;
@@ -2637,6 +2701,8 @@ export async function updateTrainingPlanDaySchedule(input: {
   day?: TrainingPlanWeekRow['days'][number]['day'];
   restDay?: boolean;
   focus?: string[];
+  title?: string | null;
+  notes?: string | null;
 }): Promise<{ synced: boolean; usedDefaultTime: boolean }> {
   const result = await handleUpdateTrainingPlanDaySchedule(db() as never, {
     authUserId: input.userId,
@@ -2646,6 +2712,8 @@ export async function updateTrainingPlanDaySchedule(input: {
     day: input.day,
     restDay: input.restDay,
     focus: input.focus,
+    title: input.title,
+    notes: input.notes,
     pushToGoogle: pushHouseholdEventToGoogle,
     deleteFromGoogle: deleteHouseholdEventFromGoogle,
   });
@@ -2670,6 +2738,8 @@ function icsDaysFromPlan(plan: TrainingPlanWeekRow, dayIds?: string[]): PlanIcsD
       day: day.day,
       restDay: day.restDay,
       focus: day.focus,
+      title: day.title,
+      notes: day.notes,
       scheduledTime: day.scheduledTime,
       durationMin: day.durationMin,
     }));

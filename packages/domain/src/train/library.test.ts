@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   canPublishTrainGlobal,
+  filterExerciseLibraryPrefs,
   filterHiddenWorkouts,
   filterTrainGlobalLibrary,
   isTrainGlobalEquipment,
@@ -9,6 +10,7 @@ import {
   isTrainGlobalLength,
   isTrainGlobalLevel,
   normalizeTrainGlobalEquipment,
+  sortFavouritesFirst,
   sortWorkoutsOpenFirst,
   trainGlobalCreatorLabel,
   trainGlobalLengthLabel,
@@ -165,5 +167,29 @@ describe('workout hide + open sort', () => {
   it('floats open workouts to the top', () => {
     const items = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
     expect(sortWorkoutsOpenFirst(items, ['c', 'a']).map((row) => row.id)).toEqual(['a', 'c', 'b']);
+  });
+});
+
+describe('exercise favourite + hide prefs', () => {
+  it('filters all / favourites / hidden modes', () => {
+    const items = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+    expect(
+      filterExerciseLibraryPrefs(items, { hiddenIds: ['b'], show: 'all' }).map((row) => row.id),
+    ).toEqual(['a', 'c']);
+    expect(
+      filterExerciseLibraryPrefs(items, {
+        hiddenIds: ['b'],
+        favouriteIds: ['c', 'b'],
+        show: 'favourites',
+      }).map((row) => row.id),
+    ).toEqual(['c']);
+    expect(
+      filterExerciseLibraryPrefs(items, { hiddenIds: ['b'], show: 'hidden' }).map((row) => row.id),
+    ).toEqual(['b']);
+  });
+
+  it('floats favourites to the top', () => {
+    const items = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+    expect(sortFavouritesFirst(items, ['c', 'a']).map((row) => row.id)).toEqual(['a', 'c', 'b']);
   });
 });

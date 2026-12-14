@@ -9,6 +9,8 @@ export type PlanIcsDay = {
   day: Day;
   restDay: boolean;
   focus: string[];
+  title?: string | null;
+  notes?: string | null;
   scheduledTime: string | null;
   durationMin: number | null;
 };
@@ -129,8 +131,13 @@ function eventLines(input: {
   const start = normalizeTime(input.day.scheduledTime);
   const duration = input.day.durationMin && input.day.durationMin > 0 ? input.day.durationMin : 40;
   const end = addMinutesToLocal(date, start, duration);
-  const focus = input.day.focus[0] ?? 'Train';
-  const summary = `🏋️ ${focus} · ${duration} min`;
+  const label =
+    (typeof input.day.title === 'string' && input.day.title.trim() ? input.day.title.trim() : null) ??
+    input.day.focus[0] ??
+    'Train';
+  const summary = `🏋️ ${label} · ${duration} min`;
+  const notes = typeof input.day.notes === 'string' && input.day.notes.trim() ? input.day.notes.trim() : null;
+  const description = notes ? `${input.planName}\n${notes}` : input.planName;
   const uid = trainingPlanDayIcsUid(input.day.id);
   const dtStart = input.useUtc
     ? `DTSTART:${localToUtcStamp(date, start, input.utcOffsetMinutes)}`
@@ -144,7 +151,7 @@ function eventLines(input: {
     dtStart,
     dtEnd,
     `SUMMARY:${escapeIcsText(summary)}`,
-    `DESCRIPTION:${escapeIcsText(input.planName)}`,
+    `DESCRIPTION:${escapeIcsText(description)}`,
     'END:VEVENT',
   ];
 }

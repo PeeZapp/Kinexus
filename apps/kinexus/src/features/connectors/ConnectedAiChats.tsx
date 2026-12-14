@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 
+import { AiKeyTipsRestoreRow } from '@/src/features/ai/AiKeyConnectNudge';
 import {
   AiChatConnectInfoModal,
   AiChatTipsRestoreRow,
@@ -274,6 +275,7 @@ export function ConnectedAiChats({ fill = false }: { fill?: boolean } = {}) {
 
       <ErrorText message={error} />
       <AiChatTipsRestoreRow />
+      <AiKeyTipsRestoreRow />
       {fill ? <View style={styles.footerSpacer} /> : null}
       {platforms.length > 0 ? <Btn label="Connect" onPress={() => setPickerOpen(true)} /> : null}
       <AiChatConnectInfoModal visible={infoOpen} onClose={() => setInfoOpen(false)} />

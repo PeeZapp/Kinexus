@@ -2,6 +2,8 @@
 export const MCP_SCOPES = [
   'meals:read',
   'meals:write',
+  'nutrition:read',
+  'nutrition:write',
   'fitness:read',
   'fitness:write',
   'watchlists:read',

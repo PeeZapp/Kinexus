@@ -5,6 +5,9 @@ import {
   EXERCISE_SOURCE_BADGE_LABEL,
   EXERCISE_SOURCE_BADGES,
   exerciseSearchScore,
+  filterExerciseLibraryPrefs,
+  sortFavouritesFirst,
+  type ExerciseLibraryShow,
   type ExerciseSourceBadge,
 } from '@kinexus/domain';
 
@@ -16,7 +19,16 @@ import { colors, radius, space } from '@/src/features/shell/theme';
 import { useAuth } from '@/src/lib/auth';
 import { useHousehold } from '@/src/lib/household';
 import { useStaffAccess } from '@/src/features/staff/use-staff';
-import { loadLibrary, type LibraryExercise } from '@/src/features/train/api';
+import {
+  favouriteExercise,
+  hideExercise,
+  loadFavouriteExerciseIds,
+  loadHiddenExerciseIds,
+  loadLibrary,
+  unfavouriteExercise,
+  unhideExercise,
+  type LibraryExercise,
+} from '@/src/features/train/api';
 import { CustomExerciseForm } from '@/src/features/train/CustomExerciseForm';
 import { ExerciseGroupsSheet } from '@/src/features/train/ExerciseGroupsSheet';
 import { loadExerciseGroups, type ExerciseGroup } from '@/src/features/train/custom-exercises-api';
@@ -78,6 +90,9 @@ function ExerciseLibraryPane({ creatorsOnly }: { creatorsOnly: boolean }) {
   const [query, setQuery] = useState('');
   const [part, setPart] = useState<(typeof PARTS)[number][0]>('all');
   const [source, setSource] = useState<ExerciseSourceBadge | 'all'>('all');
+  const [libraryShow, setLibraryShow] = useState<ExerciseLibraryShow>('all');
+  const [favouriteIds, setFavouriteIds] = useState<Set<string>>(new Set());
+  const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<LibraryExercise | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<LibraryExercise | null>(null);
@@ -93,8 +108,17 @@ function ExerciseLibraryPane({ creatorsOnly }: { creatorsOnly: boolean }) {
     const next = await loadLibrary();
     setRows(next);
     if (userId) {
-      const nextGroups = await loadExerciseGroups(userId);
+      const [nextGroups, favourites, hidden] = await Promise.all([
+        loadExerciseGroups(userId),
+        loadFavouriteExerciseIds(userId),
+        loadHiddenExerciseIds(userId),
+      ]);
       setGroups(nextGroups);
+      setFavouriteIds(new Set(favourites));
+      setHiddenIds(new Set(hidden));
+    } else {
+      setFavouriteIds(new Set());
+      setHiddenIds(new Set());
     }
   }, [userId]);
 
@@ -119,8 +143,60 @@ function ExerciseLibraryPane({ creatorsOnly }: { creatorsOnly: boolean }) {
       ranked.push({ row, score });
     }
     ranked.sort((a, b) => a.score - b.score);
-    return ranked.map((item) => item.row);
-  }, [effectiveSource, part, query, rows]);
+    const scored = ranked.map((item) => item.row);
+    const filtered = filterExerciseLibraryPrefs(scored, {
+      hiddenIds,
+      favouriteIds,
+      show: libraryShow,
+    });
+    return libraryShow === 'all' ? sortFavouritesFirst(filtered, favouriteIds) : filtered;
+  }, [effectiveSource, favouriteIds, hiddenIds, libraryShow, part, query, rows]);
+
+  async function toggleFavourite(exerciseId: string) {
+    if (!userId) return;
+    const isFavourite = favouriteIds.has(exerciseId);
+    setFavouriteIds((current) => {
+      const next = new Set(current);
+      if (isFavourite) next.delete(exerciseId);
+      else next.add(exerciseId);
+      return next;
+    });
+    try {
+      if (isFavourite) await unfavouriteExercise({ exerciseId, userId });
+      else await favouriteExercise({ exerciseId, userId });
+    } catch (err: unknown) {
+      setFavouriteIds((current) => {
+        const next = new Set(current);
+        if (isFavourite) next.add(exerciseId);
+        else next.delete(exerciseId);
+        return next;
+      });
+      setError(err instanceof Error ? err.message : 'Could not update favourite');
+    }
+  }
+
+  async function toggleHide(exerciseId: string) {
+    if (!userId) return;
+    const isHidden = hiddenIds.has(exerciseId);
+    setHiddenIds((current) => {
+      const next = new Set(current);
+      if (isHidden) next.delete(exerciseId);
+      else next.add(exerciseId);
+      return next;
+    });
+    try {
+      if (isHidden) await unhideExercise({ exerciseId, userId });
+      else await hideExercise({ exerciseId, userId });
+    } catch (err: unknown) {
+      setHiddenIds((current) => {
+        const next = new Set(current);
+        if (isHidden) next.add(exerciseId);
+        else next.delete(exerciseId);
+        return next;
+      });
+      setError(err instanceof Error ? err.message : 'Could not update hide');
+    }
+  }
 
   const facts = selected ? exerciseFacts(selected) : [];
   const credit = selected ? creditFor(selected) : '';
@@ -187,6 +263,29 @@ function ExerciseLibraryPane({ creatorsOnly }: { creatorsOnly: boolean }) {
               onSelect={pick(setSource)}
             />
           ) : null}
+          {userId ? (
+            <FilterDropdown
+              id="show"
+              label="Show"
+              value={libraryShow}
+              valueLabel={
+                libraryShow === 'favourites'
+                  ? `Favourites (${favouriteIds.size})`
+                  : libraryShow === 'hidden'
+                    ? `Hidden (${hiddenIds.size})`
+                    : 'All'
+              }
+              open={openMenu === 'show'}
+              options={[
+                { value: 'all' as const, label: 'All' },
+                { value: 'favourites' as const, label: 'Favourites' },
+                { value: 'hidden' as const, label: 'Hidden' },
+              ]}
+              active={libraryShow !== 'all'}
+              onToggle={toggleMenu}
+              onSelect={pick(setLibraryShow)}
+            />
+          ) : null}
         </FilterBar>
         {ready ? <Text style={styles.count}>{visible.length.toLocaleString()}</Text> : null}
       </View>
@@ -201,17 +300,29 @@ function ExerciseLibraryPane({ creatorsOnly }: { creatorsOnly: boolean }) {
           style={styles.list}
           contentContainerStyle={styles.listContent}
           ListEmptyComponent={
-            <Text style={styles.empty}>{creatorsOnly ? 'No creator exercises' : 'No exercises'}</Text>
+            <Text style={styles.empty}>
+              {libraryShow === 'favourites'
+                ? 'No favourites'
+                : libraryShow === 'hidden'
+                  ? 'No hidden exercises'
+                  : creatorsOnly
+                    ? 'No creator exercises'
+                    : 'No exercises'}
+            </Text>
           }
           renderItem={({ item }) => {
             const meta = exerciseFacts(item).join(' · ');
+            const isFavourite = favouriteIds.has(item.id);
             return (
               <Pressable
                 onPress={() => setSelected(item)}
                 accessibilityRole="button"
                 style={({ pressed }) => [styles.row, pressed && styles.pressed]}>
                 <View style={styles.rowTop}>
-                  <Text style={styles.name}>{exerciseTitle(item.name)}</Text>
+                  <Text style={styles.name}>
+                    {isFavourite ? '★ ' : ''}
+                    {exerciseTitle(item.name)}
+                  </Text>
                   <Text style={styles.badge}>{EXERCISE_SOURCE_BADGE_LABEL[item.sourceBadge]}</Text>
                 </View>
                 {item.sourceBadge === 'creator' && item.owner ? (
@@ -238,6 +349,20 @@ function ExerciseLibraryPane({ creatorsOnly }: { creatorsOnly: boolean }) {
             ) : null}
             <ExerciseSteps instructions={selected.instructions} />
             {credit ? <Text style={styles.credit}>{credit}</Text> : null}
+            {userId ? (
+              <View style={styles.detailActions}>
+                <TrainButton
+                  label={favouriteIds.has(selected.id) ? 'Unfavourite' : 'Favourite'}
+                  tone="ghost"
+                  onPress={() => void toggleFavourite(selected.id)}
+                />
+                <TrainButton
+                  label={hiddenIds.has(selected.id) ? 'Unhide' : 'Hide'}
+                  tone="ghost"
+                  onPress={() => void toggleHide(selected.id)}
+                />
+              </View>
+            ) : null}
             {canEditSelected ? (
               <TextAction
                 label="Edit"
@@ -292,8 +417,14 @@ function creditFor(exercise: LibraryExercise): string {
 const styles = StyleSheet.create({
   toolbar: { gap: 8 },
   toolbarActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  filters: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, zIndex: 20 },
-  count: { color: colors.textDim, fontSize: 13, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  filters: { gap: 8, zIndex: 20, overflow: 'visible' },
+  count: {
+    alignSelf: 'flex-end',
+    color: colors.textDim,
+    fontSize: 13,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
   list: { flex: 1 },
   listContent: { gap: 8, paddingBottom: space.lg },
   row: {
@@ -313,6 +444,7 @@ const styles = StyleSheet.create({
   meta: { color: colors.textMuted, fontSize: 13 },
   empty: { color: colors.textMuted, fontSize: 15, paddingVertical: space.lg },
   detail: { gap: space.md, paddingTop: 4, paddingBottom: space.lg },
+  detailActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   pills: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   credit: { color: colors.textDim, fontSize: 12 },
 });

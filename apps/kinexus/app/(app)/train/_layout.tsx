@@ -1,6 +1,7 @@
 import { Slot } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
+import { AiKeyConnectNudge } from '@/src/features/ai/AiKeyConnectNudge';
 import { AiChatConnectNudge } from '@/src/features/connectors/AiChatConnectNudge';
 import { TrainSubnav } from '@/src/features/train/TrainSubnav';
 import { TrainWeekProvider } from '@/src/features/train/TrainWeekContext';
@@ -14,6 +15,7 @@ export default function TrainLayout() {
         <View style={styles.root}>
           <TrainSubnav />
           <AiChatConnectNudge section="train" />
+          <AiKeyConnectNudge section="train" />
           <View style={styles.body}>
             <Slot />
           </View>

@@ -57,6 +57,7 @@ describe('WEB_SEARCH_FEATURES', () => {
     expect(WEB_SEARCH_FEATURES).toContain('generate_recipe_from_name');
     expect(WEB_SEARCH_FEATURES).toContain('estimate_recipe_nutrition');
     expect(WEB_SEARCH_FEATURES).toContain('summarize_news');
+    expect(WEB_SEARCH_FEATURES).not.toContain('log_food_from_text');
     expect(WEB_SEARCH_FEATURES).not.toContain('classify_budget');
     expect(WEB_SEARCH_FEATURES).not.toContain('extract_recipe_from_photo');
   });

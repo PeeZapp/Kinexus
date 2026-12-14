@@ -54,6 +54,7 @@ export function RecipesChrome({
   libraryChoices = LIBRARY_FILTERS,
   showNotForFamily = false,
   setShowNotForFamily,
+  actions,
   children,
 }: {
   desktop: boolean;
@@ -76,6 +77,8 @@ export function RecipesChrome({
   libraryChoices?: { id: RecipeLibraryFilter; label: string }[];
   showNotForFamily?: boolean;
   setShowNotForFamily?: (v: boolean) => void;
+  /** Extra controls under the filters (e.g. Select). */
+  actions?: ReactNode;
   children: ReactNode;
 }) {
   const { openMenu, toggleMenu, pick } = useFilterMenus();
@@ -191,6 +194,7 @@ export function RecipesChrome({
           onSelect={pick(setSortDir)}
         />
       </FilterBar>
+      {actions ? <View style={styles.actionsRow}>{actions}</View> : null}
       {children}
     </ScrollView>
   );
@@ -203,18 +207,24 @@ export function RecipeCard({
   wide,
   showFlag,
   allergenAlert,
+  selected,
 }: {
   recipe: Recipe;
   favourite: boolean;
   onPress: () => void;
+  selected?: boolean;
   wide?: boolean;
   showFlag?: boolean;
   allergenAlert?: string | null;
 }) {
   return (
-    <Pressable onPress={onPress} style={[styles.card, wide && styles.cardWide]}>
+    <Pressable
+      onPress={onPress}
+      accessibilityState={selected === undefined ? undefined : { checked: selected }}
+      style={[styles.card, wide && styles.cardWide, selected && styles.selected]}>
       <View style={styles.cardPhoto}>
         <RecipePhoto uri={recipe.imageUrl} emoji={recipe.emoji} size="fill" radius={0} />
+        {selected !== undefined ? <SelectMark on={selected} /> : null}
       </View>
       <View style={styles.cardCopy}>
         <Text style={styles.name} numberOfLines={2}>
@@ -242,15 +252,21 @@ export function RecipeRow({
   onPress,
   showFlag,
   allergenAlert,
+  selected,
 }: {
   recipe: Recipe;
   favourite: boolean;
   onPress: () => void;
   showFlag?: boolean;
   allergenAlert?: string | null;
+  selected?: boolean;
 }) {
   return (
-    <Pressable onPress={onPress} style={styles.row}>
+    <Pressable
+      onPress={onPress}
+      accessibilityState={selected === undefined ? undefined : { checked: selected }}
+      style={[styles.row, selected && styles.selected]}>
+      {selected !== undefined ? <SelectMark on={selected} inline /> : null}
       <RecipePhoto uri={recipe.imageUrl} emoji={recipe.emoji} size={56} />
       <View style={{ flex: 1 }}>
         <Text style={styles.name}>
@@ -272,7 +288,30 @@ export function RecipeRow({
   );
 }
 
+/** Round check shown on recipes while the list is in select mode. */
+function SelectMark({ on, inline }: { on: boolean; inline?: boolean }) {
+  return (
+    <View style={[styles.mark, !inline && styles.markFloat, on && styles.markOn]}>
+      {on ? <Text style={styles.markTick}>✓</Text> : null}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  actionsRow: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8 },
+  selected: { borderColor: colors.accent },
+  mark: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 2,
+    borderColor: colors.textMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  markFloat: { position: 'absolute', top: 8, right: 8, borderColor: colors.text, backgroundColor: 'rgba(0,0,0,0.35)' },
+  markOn: { backgroundColor: colors.accent, borderColor: colors.accent },
+  markTick: { color: colors.bg, fontSize: 13, fontWeight: '900' },
   root: { flex: 1, backgroundColor: colors.bg },
   rootDesktop: { width: '100%', maxWidth: '100%', minWidth: 0, alignSelf: 'stretch' },
   content: { padding: space.md, gap: 12, paddingBottom: 48 },

@@ -761,6 +761,14 @@ export function useWatchlistSync() {
     userId,
     online,
     loading: listsQuery.isLoading || listPeopleQuery.isLoading || titlesQuery.isLoading || itemsQuery.isLoading || reviewsQuery.isLoading,
+    // Disabled queries report isLoading=false; deep links must wait until a real fetch finished.
+    fetched:
+      ready &&
+      listsQuery.isFetched &&
+      listPeopleQuery.isFetched &&
+      titlesQuery.isFetched &&
+      itemsQuery.isFetched &&
+      reviewsQuery.isFetched,
     error: listsQuery.error ?? titlesQuery.error ?? itemsQuery.error ?? reviewsQuery.error,
     createList,
     updateList,

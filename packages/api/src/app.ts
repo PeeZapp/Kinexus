@@ -29,6 +29,7 @@ import {
   handleWatchlistServices,
   type AiRequestBody,
 } from './handlers.js';
+import { handleBarcodeLookup } from './nutrition/barcode.js';
 import { handleListsImportLink } from './lists/import-link.js';
 import { handleTrainImportLink } from './train/import-link.js';
 import { cronAuthorized, handleEstimateRecipeCost, handleRefreshRecipeCosts } from './prices.js';
@@ -663,6 +664,14 @@ function registerMealsRoutes(router: Hono) {
     if ('error' in authed) return c.json({ error: authed.error }, authed.status);
     const body = await c.req.json().catch(() => ({}));
     const result = await handleShoppingListRead(authed.user.id, body as { householdId?: unknown; images?: unknown });
+    return c.json(result.body, result.status as ContentfulStatusCode);
+  });
+
+  router.post('/nutrition/barcode', async (c) => {
+    const authed = await userFromRequest(c.req.raw);
+    if ('error' in authed) return c.json({ error: authed.error }, authed.status);
+    const body = await c.req.json().catch(() => ({}));
+    const result = await handleBarcodeLookup(authed.user.id, body as { barcode?: unknown });
     return c.json(result.body, result.status as ContentfulStatusCode);
   });
 

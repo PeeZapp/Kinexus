@@ -6,6 +6,7 @@ import { writeMcpAudit } from './audit.js';
 import { hasScope } from './scopes.js';
 import { commitMealsPreview } from './meals/writes.js';
 import { resolveCallerHousehold } from './meals/shared.js';
+import { commitNutritionPreview, NUTRITION_PREVIEW_TOOLS } from './nutrition/writes.js';
 import { commitFitnessPreview } from './fitness/writes.js';
 import { commitListsPreview, LISTS_PREVIEW_TOOLS } from './lists/writes.js';
 import { commitReadlistPreview, READLIST_PREVIEW_TOOLS } from './readlist/writes.js';
@@ -53,6 +54,7 @@ const TALK_PREVIEW_TOOL_SET = new Set<string>(TALK_PREVIEW_TOOLS);
 const CALENDAR_PREVIEW_TOOL_SET = new Set<string>(CALENDAR_PREVIEW_TOOLS);
 const ALERTS_PREVIEW_TOOL_SET = new Set<string>(ALERTS_PREVIEW_TOOLS);
 const FINANCES_PREVIEW_TOOL_SET = new Set<string>([...FINANCES_PREVIEW_TOOLS, ...INVEST_PREVIEW_TOOLS]);
+const NUTRITION_PREVIEW_TOOL_SET = new Set<string>(NUTRITION_PREVIEW_TOOLS);
 
 const commitInput = z.object({ previewId: z.string() });
 const commitOutput = z.object({
@@ -90,7 +92,7 @@ export const commitTool: McpToolDefinition<typeof commitInput, typeof commitOutp
   name: 'commit',
   title: 'Commit write preview',
   description:
-    'Commit a write preview after the user confirms. Works for meals, fitness, lists, readlist, today, and finances previews. Rejects missing, expired, mismatched, or already-committed previews. One confirmation applies all steps in the preview.',
+    'Commit a write preview after the user confirms. Works for meals, nutrition, fitness, lists, readlist, today, and finances previews. Rejects missing, expired, mismatched, or already-committed previews. One confirmation applies all steps in the preview.',
   inputSchema: commitInput,
   outputSchema: commitOutput,
   scope: null,
@@ -108,6 +110,9 @@ export const commitTool: McpToolDefinition<typeof commitInput, typeof commitOutp
       if (MEALS_PREVIEW_TOOLS.has(tool)) {
         if (!hasScope(caller.scopes, 'meals:write')) throw new Error('Missing scope meals:write');
         result = await commitMealsPreview(caller, args);
+      } else if (NUTRITION_PREVIEW_TOOL_SET.has(tool)) {
+        if (!hasScope(caller.scopes, 'nutrition:write')) throw new Error('Missing scope nutrition:write');
+        result = await commitNutritionPreview(caller, args);
       } else if (FITNESS_PREVIEW_TOOLS.has(tool)) {
         if (!hasScope(caller.scopes, 'fitness:write')) throw new Error('Missing scope fitness:write');
         result = await commitFitnessPreview(caller, args);

@@ -220,6 +220,57 @@ export function filterHiddenWorkouts<T extends { id: string }>(
   return items.filter((item) => !hidden.has(item.id));
 }
 
+/** Alias for exercise catalogs using the same per-user hide set. */
+export const filterHiddenExercises = filterHiddenWorkouts;
+
+export type ExerciseLibraryShow = 'all' | 'favourites' | 'hidden';
+
+/** Apply per-user favourite / hide visibility for exercise pickers. */
+export function filterExerciseLibraryPrefs<T extends { id: string }>(
+  items: readonly T[],
+  options: {
+    hiddenIds?: ReadonlySet<string> | readonly string[];
+    favouriteIds?: ReadonlySet<string> | readonly string[];
+    show?: ExerciseLibraryShow;
+  } = {},
+): T[] {
+  const show = options.show ?? 'all';
+  const hidden =
+    options.hiddenIds instanceof Set
+      ? options.hiddenIds
+      : new Set(options.hiddenIds ?? []);
+  const favourites =
+    options.favouriteIds instanceof Set
+      ? options.favouriteIds
+      : new Set(options.favouriteIds ?? []);
+
+  if (show === 'hidden') {
+    if (hidden.size === 0) return [];
+    return items.filter((item) => hidden.has(item.id));
+  }
+
+  const visible = hidden.size === 0 ? [...items] : items.filter((item) => !hidden.has(item.id));
+  if (show === 'favourites') {
+    if (favourites.size === 0) return [];
+    return visible.filter((item) => favourites.has(item.id));
+  }
+  return visible;
+}
+
+/** Favourited exercises float to the top of a ranked list (stable within groups). */
+export function sortFavouritesFirst<T extends { id: string }>(
+  items: readonly T[],
+  favouriteIds: ReadonlySet<string> | readonly string[],
+): T[] {
+  const favourites = favouriteIds instanceof Set ? favouriteIds : new Set(favouriteIds);
+  if (favourites.size === 0) return [...items];
+  return [...items].sort((a, b) => {
+    const aFav = favourites.has(a.id) ? 0 : 1;
+    const bFav = favourites.has(b.id) ? 0 : 1;
+    return aFav - bFav;
+  });
+}
+
 /** In-progress workouts float to the top of the catalog. */
 export function sortWorkoutsOpenFirst<T extends { id: string }>(
   items: readonly T[],

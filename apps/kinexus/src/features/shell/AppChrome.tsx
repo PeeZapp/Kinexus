@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { usePathname } from 'expo-router';
 
 import { RolePreviewBar } from '@/src/features/household/RolePreview';
+import { ConfirmHost } from '@/src/features/shell/ConfirmHost';
 import { DesktopSidebar } from '@/src/features/shell/DesktopSidebar';
 import { MobileTabBar } from '@/src/features/shell/MobileTabBar';
 import { PhoneFrame } from '@/src/features/shell/PhoneFrame';
@@ -30,6 +31,7 @@ export function AppChrome({ children }: { children: ReactNode }) {
           <CookTimerStack />
           <RestTimerRibbon />
           {children}
+          <ConfirmHost />
         </View>
       </RestTimerProvider>
     );
@@ -87,6 +89,7 @@ function DesktopShell({ children, showToolbar }: { children: ReactNode; showTool
         <RestTimerRibbon />
         <View style={styles.desktopContent}>{children}</View>
       </View>
+      <ConfirmHost />
     </View>
   );
 }
@@ -123,6 +126,7 @@ function MobileShell({ children }: { children: ReactNode }) {
       <View style={styles.mobileBody}>{children}</View>
       <PwaInstallHint />
       <MobileTabBar />
+      <ConfirmHost />
     </View>
   );
 }

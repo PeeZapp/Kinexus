@@ -28,7 +28,13 @@ const BASE_TABS = [
     match: (path: string) =>
       path.startsWith('/settings/preferences') ||
       path.startsWith('/settings/news') ||
-      path.startsWith('/settings/streaming'),
+      path.startsWith('/settings/streaming') ||
+      path.startsWith('/settings/privacy'),
+  },
+  {
+    href: '/settings/setup' as Href,
+    label: 'Setup',
+    match: (path: string) => path.startsWith('/settings/setup'),
   },
 ];
 

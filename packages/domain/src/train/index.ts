@@ -96,6 +96,8 @@ export {
   TRAIN_GLOBAL_LEVELS,
   TRAIN_GLOBAL_SORTS,
   canPublishTrainGlobal,
+  filterExerciseLibraryPrefs,
+  filterHiddenExercises,
   filterHiddenWorkouts,
   filterTrainGlobalLibrary,
   isTrainGlobalEquipment,
@@ -109,9 +111,11 @@ export {
   trainGlobalGoalLabel,
   trainGlobalLengthLabel,
   trainGlobalLevelLabel,
+  sortFavouritesFirst,
   sortWorkoutsOpenFirst,
 } from './library';
 export type {
+  ExerciseLibraryShow,
   TrainGlobalEquipment,
   TrainGlobalGoal,
   TrainGlobalLength,

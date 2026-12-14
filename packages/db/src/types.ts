@@ -16,6 +16,9 @@ export type Database = {
           email: string | null;
           weight_unit: 'kg' | 'lb' | null;
           measurement_system: 'metric' | 'imperial' | null;
+          nav_primary_modules: string[] | null;
+          enabled_modules: string[] | null;
+          module_page_prefs: Record<string, string[]> | null;
           created_at: string;
           updated_at: string;
         };
@@ -26,6 +29,9 @@ export type Database = {
           email?: string | null;
           weight_unit?: 'kg' | 'lb' | null;
           measurement_system?: 'metric' | 'imperial' | null;
+          nav_primary_modules?: string[] | null;
+          enabled_modules?: string[] | null;
+          module_page_prefs?: Record<string, string[]> | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -35,6 +41,9 @@ export type Database = {
           email?: string | null;
           weight_unit?: 'kg' | 'lb' | null;
           measurement_system?: 'metric' | 'imperial' | null;
+          nav_primary_modules?: string[] | null;
+          enabled_modules?: string[] | null;
+          module_page_prefs?: Record<string, string[]> | null;
           updated_at?: string;
         };
         Relationships: [];
@@ -1015,6 +1024,255 @@ export type Database = {
           fat?: number;
           preset?: string | null;
           person_id?: string | null;
+        };
+        Relationships: [];
+      };
+      nutrition_share_prefs: {
+        Row: {
+          id: string;
+          household_id: string;
+          person_id: string;
+          user_id: string;
+          share_food_log: boolean;
+          share_goals: boolean;
+          share_steps: boolean;
+          share_weight: boolean;
+          share_height: boolean;
+          share_sleep: boolean;
+          share_mood: boolean;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          household_id: string;
+          person_id: string;
+          user_id: string;
+          share_food_log?: boolean;
+          share_goals?: boolean;
+          share_steps?: boolean;
+          share_weight?: boolean;
+          share_height?: boolean;
+          share_sleep?: boolean;
+          share_mood?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          share_food_log?: boolean;
+          share_goals?: boolean;
+          share_steps?: boolean;
+          share_weight?: boolean;
+          share_height?: boolean;
+          share_sleep?: boolean;
+          share_mood?: boolean;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      nutrition_daily_steps: {
+        Row: {
+          id: string;
+          household_id: string;
+          person_id: string;
+          logged_on: string;
+          steps: number;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          household_id: string;
+          person_id: string;
+          logged_on: string;
+          steps: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          steps?: number;
+          logged_on?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      nutrition_daily_sleep: {
+        Row: {
+          id: string;
+          household_id: string;
+          person_id: string;
+          logged_on: string;
+          hours: number;
+          quality: number | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          household_id: string;
+          person_id: string;
+          logged_on: string;
+          hours: number;
+          quality?: number | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          hours?: number;
+          quality?: number | null;
+          logged_on?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      nutrition_daily_mood: {
+        Row: {
+          id: string;
+          household_id: string;
+          person_id: string;
+          logged_on: string;
+          score: number;
+          note: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          household_id: string;
+          person_id: string;
+          logged_on: string;
+          score: number;
+          note?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          score?: number;
+          note?: string | null;
+          logged_on?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      nutrition_body_metrics: {
+        Row: {
+          id: string;
+          household_id: string;
+          person_id: string;
+          weight_kg: number | null;
+          height_cm: number | null;
+          sex: 'male' | 'female' | 'other' | null;
+          activity: 'sedentary' | 'light' | 'moderate' | 'active' | 'very_active';
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          household_id: string;
+          person_id: string;
+          weight_kg?: number | null;
+          height_cm?: number | null;
+          sex?: 'male' | 'female' | 'other' | null;
+          activity?: 'sedentary' | 'light' | 'moderate' | 'active' | 'very_active';
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          weight_kg?: number | null;
+          height_cm?: number | null;
+          sex?: 'male' | 'female' | 'other' | null;
+          activity?: 'sedentary' | 'light' | 'moderate' | 'active' | 'very_active';
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      food_log_entries: {
+        Row: {
+          id: string;
+          household_id: string;
+          person_id: string;
+          logged_on: string;
+          slot_key: string | null;
+          name: string;
+          calories: number;
+          protein: number;
+          carbs: number;
+          fat: number;
+          source: 'manual' | 'catalog' | 'barcode' | 'ai_text' | 'ai_photo' | 'plan_meal' | 'mcp';
+          recipe_id: string | null;
+          note: string | null;
+          created_by: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          household_id: string;
+          person_id: string;
+          logged_on: string;
+          slot_key?: string | null;
+          name: string;
+          calories: number;
+          protein: number;
+          carbs: number;
+          fat: number;
+          source: 'manual' | 'catalog' | 'barcode' | 'ai_text' | 'ai_photo' | 'plan_meal' | 'mcp';
+          recipe_id?: string | null;
+          note?: string | null;
+          created_by?: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          logged_on?: string;
+          slot_key?: string | null;
+          name?: string;
+          calories?: number;
+          protein?: number;
+          carbs?: number;
+          fat?: number;
+          source?: 'manual' | 'catalog' | 'barcode' | 'ai_text' | 'ai_photo' | 'plan_meal' | 'mcp';
+          recipe_id?: string | null;
+          note?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      food_barcode_cache: {
+        Row: {
+          barcode: string;
+          name: string;
+          brands: string | null;
+          calories_100g: number;
+          protein_100g: number;
+          carbs_100g: number;
+          fat_100g: number;
+          serving_qty_g: number | null;
+          serving_label: string | null;
+          fetched_at: string;
+        };
+        Insert: {
+          barcode: string;
+          name: string;
+          brands?: string | null;
+          calories_100g: number;
+          protein_100g: number;
+          carbs_100g: number;
+          fat_100g: number;
+          serving_qty_g?: number | null;
+          serving_label?: string | null;
+          fetched_at?: string;
+        };
+        Update: {
+          name?: string;
+          brands?: string | null;
+          calories_100g?: number;
+          protein_100g?: number;
+          carbs_100g?: number;
+          fat_100g?: number;
+          serving_qty_g?: number | null;
+          serving_label?: string | null;
+          fetched_at?: string;
         };
         Relationships: [];
       };
@@ -4221,6 +4479,8 @@ export type Database = {
           scheduled_time: string | null;
           duration_min: number | null;
           focus: string[];
+          title: string | null;
+          notes: string | null;
           status: 'planned' | 'done' | 'skipped';
           session_id: string | null;
         };
@@ -4235,6 +4495,8 @@ export type Database = {
           scheduled_time?: string | null;
           duration_min?: number | null;
           focus?: string[];
+          title?: string | null;
+          notes?: string | null;
           status?: 'planned' | 'done' | 'skipped';
           session_id?: string | null;
         };
@@ -4247,6 +4509,8 @@ export type Database = {
           scheduled_time?: string | null;
           duration_min?: number | null;
           focus?: string[];
+          title?: string | null;
+          notes?: string | null;
           status?: 'planned' | 'done' | 'skipped';
           session_id?: string | null;
         };
@@ -4308,6 +4572,60 @@ export type Database = {
             referencedColumns: ['id'];
           },
         ];
+      };
+      train_workout_hides: {
+        Row: {
+          workout_id: string;
+          user_id: string;
+          created_at: string;
+        };
+        Insert: {
+          workout_id: string;
+          user_id: string;
+          created_at?: string;
+        };
+        Update: {
+          workout_id?: string;
+          user_id?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      train_exercise_favourites: {
+        Row: {
+          user_id: string;
+          exercise_id: string;
+          created_at: string;
+        };
+        Insert: {
+          user_id: string;
+          exercise_id: string;
+          created_at?: string;
+        };
+        Update: {
+          user_id?: string;
+          exercise_id?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      train_exercise_hides: {
+        Row: {
+          exercise_id: string;
+          user_id: string;
+          created_at: string;
+        };
+        Insert: {
+          exercise_id: string;
+          user_id: string;
+          created_at?: string;
+        };
+        Update: {
+          exercise_id?: string;
+          user_id?: string;
+          created_at?: string;
+        };
+        Relationships: [];
       };
       train_plans: {
         Row: {
@@ -4962,6 +5280,14 @@ export type Database = {
       ensure_household_nutrition_goals: {
         Args: { p_household_id: string };
         Returns: string;
+      };
+      is_nutrition_person_owner: {
+        Args: { p_person_id: string };
+        Returns: boolean;
+      };
+      can_view_nutrition: {
+        Args: { p_person_id: string; p_flag: string };
+        Returns: boolean;
       };
       ensure_finance_budget: {
         Args: { p_household_id: string };

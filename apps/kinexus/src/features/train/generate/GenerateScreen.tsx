@@ -36,6 +36,7 @@ import {
   applyGeneratedTrainingPlan,
   loadGeneratePrefs,
   loadLibrary,
+  loadHiddenExerciseIds,
   loadHiddenWorkoutIds,
   loadWorkouts,
   saveGeneratePrefs,
@@ -205,6 +206,7 @@ export function GenerateScreen() {
   const [library, setLibrary] = useState<LibraryExercise[]>([]);
   const [workouts, setWorkouts] = useState<WorkoutDraft[]>([]);
   const [hiddenWorkoutIds, setHiddenWorkoutIds] = useState<string[]>([]);
+  const [hiddenExerciseIds, setHiddenExerciseIds] = useState<Set<string>>(new Set());
   const [buddies, setBuddies] = useState<{ id: string; name: string }[]>([]);
   const [preview, setPreview] = useState<PreviewDay[] | null>(null);
   const [viewDay, setViewDay] = useState<Day | null>(null);
@@ -235,9 +237,10 @@ export function GenerateScreen() {
       loadGeneratePrefs(userId),
       loadWorkouts(activeHousehold.id),
       loadHiddenWorkoutIds(userId),
+      loadHiddenExerciseIds(userId),
       loadTrainBuddies(userId),
     ])
-      .then(([saved, workoutRows, hiddenIds, buddyRows]) => {
+      .then(([saved, workoutRows, hiddenIds, hiddenExercises, buddyRows]) => {
         if (cancelled) return;
         if (!prefsLoaded.current) {
           setPrefs(parseGeneratePrefs(saved));
@@ -245,6 +248,7 @@ export function GenerateScreen() {
         }
         setWorkouts(workoutRows);
         setHiddenWorkoutIds(hiddenIds);
+        setHiddenExerciseIds(new Set(hiddenExercises));
         setBuddies(
           buddyRows
             .filter((row) => row.status === 'accepted')
@@ -321,11 +325,12 @@ export function GenerateScreen() {
   const catalogue = useMemo(() => {
     return library.filter((ex) => {
       if (ex.status !== 'active' || ex.mergedInto) return false;
+      if (hiddenExerciseIds.has(ex.id)) return false;
       if (prefs.avoidExerciseIds.includes(ex.id)) return false;
       if (prefs.avoidBodyParts.length === 0) return true;
       return !prefs.avoidBodyParts.includes(ex.bodyPart);
     });
-  }, [library, prefs.avoidBodyParts, prefs.avoidExerciseIds]);
+  }, [hiddenExerciseIds, library, prefs.avoidBodyParts, prefs.avoidExerciseIds]);
 
   function runGenerate(seed = Date.now() % 1_000_000) {
     setToast(null);

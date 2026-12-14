@@ -10,6 +10,7 @@ import {
   clusterExercises,
   exerciseMatchesRemixCategory,
   exerciseSearchScore,
+  filterExerciseLibraryPrefs,
   forTimeResult,
   forTimeRound,
   formatElapsed,
@@ -27,6 +28,7 @@ import {
   remixCategoryOf,
   sessionHasLoggedSets,
   shuffledRestQuiz,
+  sortFavouritesFirst,
   startIntervalRun,
   targetUnitFrom,
   toStoredKg,
@@ -34,6 +36,7 @@ import {
   trackingTypeFrom,
   unitToTracking,
   type ExerciseCluster,
+  type ExerciseLibraryShow,
   type RemixCategory,
   type RestExtra,
   type TargetUnit,
@@ -53,9 +56,12 @@ import {
   attachWorkoutToPlanDay,
   createWorkout,
   displayWeight,
+  favouriteExercise,
   finishSession,
   linkSessionWorkout,
   loadBestForTime,
+  loadFavouriteExerciseIds,
+  loadHiddenExerciseIds,
   loadLibrary,
   loadLiveSession,
   loadMyRestScores,
@@ -76,6 +82,7 @@ import {
   saveWorkoutToLibrary,
   saveWorkoutUserNotes,
   setSessionSupersets,
+  unfavouriteExercise,
   updateSet,
   weightLabel,
   type LibraryExercise,
@@ -396,6 +403,9 @@ export function SessionScreen({
   const [pickMode, setPickMode] = useState<PickMode>({ kind: 'add' });
   const [addQuery, setAddQuery] = useState('');
   const [addMuscle, setAddMuscle] = useState<'' | RemixCategory>('');
+  const [addShow, setAddShow] = useState<ExerciseLibraryShow>('all');
+  const [favouriteIds, setFavouriteIds] = useState<Set<string>>(new Set());
+  const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
   const { openMenu: addFilterMenu, toggleMenu: toggleAddFilter, pick: pickAddFilter } = useFilterMenus();
   const [adding, setAdding] = useState(false);
   const rest = useRestTimer();
@@ -435,6 +445,29 @@ export function SessionScreen({
         setTopScores(tops);
       })
       .catch(() => undefined);
+  }, [userId]);
+
+  useEffect(() => {
+    if (!userId) {
+      setFavouriteIds(new Set());
+      setHiddenIds(new Set());
+      return;
+    }
+    let cancelled = false;
+    Promise.all([loadFavouriteExerciseIds(userId), loadHiddenExerciseIds(userId)])
+      .then(([favourites, hidden]) => {
+        if (cancelled) return;
+        setFavouriteIds(new Set(favourites));
+        setHiddenIds(new Set(hidden));
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setFavouriteIds(new Set());
+        setHiddenIds(new Set());
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [userId]);
 
   const activeHouseholdId = activeHousehold?.id ?? null;
@@ -619,8 +652,11 @@ export function SessionScreen({
     const taken = new Set(sets.flatMap((set) => (set.exerciseId ? [set.exerciseId] : [])));
     const similar = (exercise: LibraryExercise) =>
       swapCategory ? exerciseMatchesRemixCategory(exercise, swapCategory) : false;
-    const scored = library
-      .filter((exercise) => exercise.status === 'active' && !exercise.mergedInto)
+    const pool = filterExerciseLibraryPrefs(
+      library.filter((exercise) => exercise.status === 'active' && !exercise.mergedInto),
+      { hiddenIds, favouriteIds, show: addShow },
+    );
+    const scored = pool
       .filter((exercise) => !addMuscle || exerciseMatchesRemixCategory(exercise, addMuscle))
       .map((exercise) => {
         const haystack = [
@@ -645,15 +681,40 @@ export function SessionScreen({
           Number(b.similar) - Number(a.similar) ||
           a.exercise.name.localeCompare(b.exercise.name),
       );
-    const limit = query || addMuscle ? 60 : 30;
-    return scored.slice(0, limit).map((row) => row.exercise);
-  }, [addMuscle, addQuery, library, sets, swapCategory]);
+    const limit = query || addMuscle || addShow !== 'all' ? 60 : 30;
+    const sliced = scored.slice(0, limit).map((row) => row.exercise);
+    return addShow === 'all' ? sortFavouritesFirst(sliced, favouriteIds) : sliced;
+  }, [addMuscle, addQuery, addShow, favouriteIds, hiddenIds, library, sets, swapCategory]);
+
+  async function toggleFavouriteExercise(exerciseId: string) {
+    if (!userId) return;
+    const isFavourite = favouriteIds.has(exerciseId);
+    setFavouriteIds((current) => {
+      const next = new Set(current);
+      if (isFavourite) next.delete(exerciseId);
+      else next.add(exerciseId);
+      return next;
+    });
+    try {
+      if (isFavourite) await unfavouriteExercise({ exerciseId, userId });
+      else await favouriteExercise({ exerciseId, userId });
+    } catch (err: unknown) {
+      setFavouriteIds((current) => {
+        const next = new Set(current);
+        if (isFavourite) next.add(exerciseId);
+        else next.delete(exerciseId);
+        return next;
+      });
+      setError(err instanceof Error ? err.message : 'Could not update favourite');
+    }
+  }
 
   async function openAddExercise(mode: PickMode = { kind: 'add' }) {
     setPickMode(mode);
     setAddOpen(true);
     setAddQuery('');
     setAddMuscle('');
+    setAddShow('all');
     setError(null);
     try {
       const catalog = await ensureLibrary();
@@ -2183,6 +2244,29 @@ export function SessionScreen({
               onToggle={toggleAddFilter}
               onSelect={pickAddFilter(setAddMuscle)}
             />
+            {userId ? (
+              <FilterDropdown
+                id="show"
+                label="Show"
+                value={addShow}
+                valueLabel={
+                  addShow === 'favourites'
+                    ? `Favourites (${favouriteIds.size})`
+                    : addShow === 'hidden'
+                      ? `Hidden (${hiddenIds.size})`
+                      : 'All'
+                }
+                open={addFilterMenu === 'show'}
+                options={[
+                  { value: 'all' as const, label: 'All' },
+                  { value: 'favourites' as const, label: 'Favourites' },
+                  { value: 'hidden' as const, label: 'Hidden' },
+                ]}
+                active={addShow !== 'all'}
+                onToggle={toggleAddFilter}
+                onSelect={pickAddFilter(setAddShow)}
+              />
+            ) : null}
           </FilterBar>
           <ScrollView style={styles.addList} keyboardShouldPersistTaps="handled">
             {pickMode.kind === 'swap' && swapCategory ? (
@@ -2208,19 +2292,34 @@ export function SessionScreen({
               </Pressable>
             ) : null}
             {addResults.map((exercise) => (
-              <Pressable
-                key={exercise.id}
-                accessibilityRole="button"
-                disabled={adding}
-                onPress={() => void pickExercise(exercise)}
-                style={styles.addRow}>
-                <Text style={styles.addName} numberOfLines={1}>
-                  {exerciseTitle(exercise.name)}
-                </Text>
-                <Text style={styles.addMeta} numberOfLines={1}>
-                  {[exercise.bodyPart, exercise.equipment].filter(Boolean).join(' · ')}
-                </Text>
-              </Pressable>
+              <View key={exercise.id} style={styles.addRowWrap}>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={adding}
+                  onPress={() => void pickExercise(exercise)}
+                  style={styles.addRow}>
+                  <Text style={styles.addName} numberOfLines={1}>
+                    {favouriteIds.has(exercise.id) ? '★ ' : ''}
+                    {exerciseTitle(exercise.name)}
+                  </Text>
+                  <Text style={styles.addMeta} numberOfLines={1}>
+                    {[exercise.bodyPart, exercise.equipment].filter(Boolean).join(' · ')}
+                  </Text>
+                </Pressable>
+                {userId ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      favouriteIds.has(exercise.id) ? 'Remove favourite' : 'Add favourite'
+                    }
+                    disabled={adding}
+                    hitSlop={8}
+                    onPress={() => void toggleFavouriteExercise(exercise.id)}
+                    style={styles.addFav}>
+                    <Text style={styles.addFavLabel}>{favouriteIds.has(exercise.id) ? '★' : '☆'}</Text>
+                  </Pressable>
+                ) : null}
+              </View>
             ))}
             {addResults.length === 0 ? <Text style={styles.addEmpty}>No matches</Text> : null}
           </ScrollView>
@@ -2573,12 +2672,20 @@ const styles = StyleSheet.create({
   emptyTitle: { color: colors.textMuted, fontSize: 15, fontWeight: '600' },
   addSheet: { gap: 12, maxHeight: 420 },
   addList: { maxHeight: 340 },
-  addRow: {
-    gap: 2,
-    paddingVertical: 10,
+  addRowWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border,
   },
+  addRow: {
+    flex: 1,
+    gap: 2,
+    paddingVertical: 10,
+  },
+  addFav: { paddingVertical: 10, paddingHorizontal: 4 },
+  addFavLabel: { color: colors.accent, fontSize: 18, fontWeight: '700' },
   addName: { color: colors.text, fontSize: 15, fontWeight: '600' },
   addMeta: { color: colors.textMuted, fontSize: 12 },
   addAccent: { color: colors.accent },

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useRouter, type Href } from 'expo-router';
 
 import {
   isHouseholdAudience,
@@ -75,6 +76,7 @@ export function SlotSheet({
 }: Props) {
   const { mode } = useExperienceMode();
   const desktop = mode === 'desktop';
+  const router = useRouter();
   const [filters, setFilters] = useState<SwapRecipeFilters>(EMPTY_FILTERS);
   const [viewing, setViewing] = useState<Recipe | null>(null);
   const [picking, setPicking] = useState(false);
@@ -129,6 +131,28 @@ export function SlotSheet({
 
   function openRecipe(id: string) {
     onOpenRecipe(id, slot?.targetServings);
+  }
+
+  function logThisMeal() {
+    const name = (currentRecipe?.name || slot?.recipeName || '').trim();
+    if (!name) return;
+    const calories = currentRecipe?.calories ?? slot?.calories ?? 0;
+    const protein = currentRecipe?.protein ?? slot?.protein ?? 0;
+    const carbs = currentRecipe?.carbs ?? slot?.carbs ?? 0;
+    const fat = currentRecipe?.fat ?? slot?.fat ?? 0;
+    const recipeId = currentRecipe?.id ?? slot?.recipeId ?? '';
+    const params = new URLSearchParams({
+      logName: name,
+      calories: String(Math.round(Number(calories) || 0)),
+      protein: String(Math.round(Number(protein) || 0)),
+      carbs: String(Math.round(Number(carbs) || 0)),
+      fat: String(Math.round(Number(fat) || 0)),
+      source: 'plan_meal',
+    });
+    if (slotKey) params.set('slotKey', slotKey);
+    if (recipeId) params.set('recipeId', recipeId);
+    closeSheet();
+    router.push(`/nutrition/log?${params.toString()}` as Href);
   }
 
   const sheetTitle = day
@@ -186,13 +210,12 @@ export function SlotSheet({
           target={target}
           onEdit={() => onEditRecipe(currentRecipe.id)}
           afterIdentity={
-            planActionCount > 0 ? (
-              <View style={styles.actions}>
-                {canEdit ? <ActionBtn label="Swap" onPress={() => setPicking(true)} /> : null}
-                {canEdit ? <ActionBtn label="Random" onPress={() => void Promise.resolve(onShuffle())} /> : null}
-                {canAssign ? <ActionBtn label="Clear" onPress={onClear} /> : null}
-              </View>
-            ) : undefined
+            <View style={styles.actions}>
+              <ActionBtn label="Log this" onPress={logThisMeal} />
+              {canEdit ? <ActionBtn label="Swap" onPress={() => setPicking(true)} /> : null}
+              {canEdit ? <ActionBtn label="Random" onPress={() => void Promise.resolve(onShuffle())} /> : null}
+              {canAssign ? <ActionBtn label="Clear" onPress={onClear} /> : null}
+            </View>
           }
           belowActions={
             onSetSides ? (
@@ -242,6 +265,7 @@ export function SlotSheet({
             </View>
           </Pressable>
           <View style={[styles.actions, styles.actionsSpaced]}>
+            <ActionBtn label="Log this" onPress={logThisMeal} />
             <ActionBtn label="Edit" onPress={() => slot.recipeId && onEditRecipe(slot.recipeId)} />
             <ActionBtn label="View recipe" onPress={() => slot.recipeId && openRecipe(slot.recipeId)} />
             {canAssign ? <ActionBtn label="Clear" onPress={onClear} /> : null}

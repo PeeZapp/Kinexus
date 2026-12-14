@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-export type AiChatNudgeSection = 'today' | 'calendar' | 'meals' | 'lists' | 'finances' | 'train';
+export type AiChatNudgeSection = 'today' | 'calendar' | 'meals' | 'lists' | 'finances' | 'nutrition' | 'train';
 
 export const MCP_CONNECTIONS_QUERY_KEY = ['mcp-connections'] as const;
 export const AI_CHAT_TIPS_DISMISSED_QUERY_KEY = ['ai-chat-tips-dismissed'] as const;
@@ -35,6 +35,8 @@ export function aiChatNudgeCopy(section: AiChatNudgeSection): string {
       return 'Connect an AI chat to update wishlists, watchlists, and checklists.';
     case 'finances':
       return 'Connect an AI chat to ask about budget and money tracking.';
+    case 'nutrition':
+      return 'Connect an AI chat to log meals and check your food diary.';
     case 'train':
       return 'Connect an AI chat to ask about workouts and training plans.';
   }
@@ -47,6 +49,7 @@ export const AI_CHAT_CAPABILITY_BULLETS: readonly string[] = [
   'Look up and add family calendar events',
   'Update wishlists, watchlists, checklists, and your reading list',
   'Ask about workouts, training plans, and logged sessions',
+  'Log food and check daily nutrition totals against goals',
   'Check budget months, transactions, and investment notes',
 ];
 

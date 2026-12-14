@@ -49,7 +49,9 @@ export function AppModal({
 }: AppModalProps) {
   const frameHost = useFrameOverlayHost();
   const { isPreview } = useExperienceMode();
-  const host = isPreview ? frameHost : typeof document !== 'undefined' ? document.body : null;
+  const body = typeof document !== 'undefined' ? document.body : null;
+  // Prefer the phone/tablet screen host in preview; fall back to body so global hosts never hang.
+  const host = (isPreview ? frameHost : null) ?? body;
 
   useEffect(() => {
     if (!visible || !host || !onRequestClose) return;

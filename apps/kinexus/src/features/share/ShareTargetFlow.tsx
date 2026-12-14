@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Href } from 'expo-router';
 
 import {
@@ -22,10 +22,12 @@ import {
   type LastUsedShareList,
   type ShareListKind,
 } from '@/src/features/share/share-target-last-list';
+import { filterShareTargetsByEnabledModules } from '@/src/features/shell/module-pages';
 import { useStashSync } from '@/src/features/stash/use-stash-sync';
 import { useWatchlistSync } from '@/src/features/stash/use-watchlist-sync';
 import { useAuth } from '@/src/lib/auth';
 import { useHousehold } from '@/src/lib/household';
+import { useModulePrefs } from '@/src/lib/use-module-prefs';
 
 const LIST_PAGES: Record<ShareListKind, string> = {
   saves: '/lists/saves',
@@ -50,11 +52,24 @@ export type ShareTargetFlowProps = {
 export function ShareTargetFlow({ guess, files, router, onConsumed, onCancel }: ShareTargetFlowProps) {
   const { user } = useAuth();
   const { people, role } = useHousehold();
+  const { enabledKeys } = useModulePrefs();
   const watchlist = useWatchlistSync();
   const readlist = useReadlistSync();
   const stash = useStashSync();
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState<{ kind: ShareListKind; list: LastUsedShareList | null } | null>(null);
+
+  const filteredGuess = useMemo<ShareTargetGuess>(
+    () => ({
+      ...guess,
+      targets: filterShareTargetsByEnabledModules(guess.targets, enabledKeys),
+    }),
+    [enabledKeys, guess],
+  );
+
+  useEffect(() => {
+    if (filteredGuess.targets.length === 0) onCancel();
+  }, [filteredGuess.targets.length, onCancel]);
 
   const access = useMemo(() => {
     const userId = user?.id ?? null;
@@ -90,7 +105,8 @@ export function ShareTargetFlow({ guess, files, router, onConsumed, onCancel }: 
 
   async function onPick(input: { target: ShareTarget; list: LastUsedShareList | null }) {
     const kind = files?.length ? null : shareListKind(input.target);
-    const watchlistImport = kind === 'watchlist' && guess.url && isWatchlistListImportUrl(guess.url);
+    const watchlistImport =
+      kind === 'watchlist' && filteredGuess.url && isWatchlistListImportUrl(filteredGuess.url);
     if (kind && !watchlistImport) {
       setSaving({ kind, list: input.list });
       return;
@@ -99,7 +115,13 @@ export function ShareTargetFlow({ guess, files, router, onConsumed, onCancel }: 
     try {
       onConsumed?.();
       await handoffShareTarget(
-        { target: input.target, url: guess.url, text: guess.text, list: input.list, files },
+        {
+          target: input.target,
+          url: filteredGuess.url,
+          text: filteredGuess.text,
+          list: input.list,
+          files,
+        },
         router,
       );
     } finally {
@@ -124,9 +146,9 @@ export function ShareTargetFlow({ guess, files, router, onConsumed, onCancel }: 
       <ShareSaveSheet
         visible
         kind={saving.kind}
-        url={guess.url}
-        text={guess.text}
-        previewTitle={guess.preview.title}
+        url={filteredGuess.url}
+        text={filteredGuess.text}
+        previewTitle={filteredGuess.preview.title}
         lists={lists[saving.kind] ?? []}
         initialList={saving.list}
         stash={stash}
@@ -140,10 +162,12 @@ export function ShareTargetFlow({ guess, files, router, onConsumed, onCancel }: 
     );
   }
 
+  if (filteredGuess.targets.length === 0) return null;
+
   return (
     <ShareTargetPicker
       visible
-      guess={guess}
+      guess={filteredGuess}
       lists={lists}
       busy={busy}
       onCancel={onCancel}

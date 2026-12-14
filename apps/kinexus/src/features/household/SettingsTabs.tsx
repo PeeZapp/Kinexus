@@ -7,6 +7,7 @@ import { GoogleCalendarPanel } from '@/src/features/household/GoogleCalendarPane
 import { ConnectedAiChats } from '@/src/features/connectors/ConnectedAiChats';
 import { AiKeySettings } from '@/src/features/household/AiKeySettings';
 import { GrokBotSettings } from '@/src/features/household/GrokBotSettings';
+import { PreferencesFeatureLinks } from '@/src/features/household/PreferencesFeatureLinks';
 import { ProfileSection, UsernameSetupPrompt } from '@/src/features/household/profile-settings';
 import { RecipeImageUploadLink } from '@/src/features/household/RecipeImageUploadLink';
 import { RolePreviewCard } from '@/src/features/household/RolePreview';
@@ -21,10 +22,11 @@ import { useDeveloperSettingsAccess } from '@/src/features/household/useDevelope
 import { UnitsSettings } from '@/src/features/household/UnitsSettings';
 import { TimerAlertSettingsPanel } from '@/src/features/timers/TimerAlertSettingsPanel';
 import { LegalLinks } from '@/src/features/legal/LegalLinks';
+import { ModulePrefsPanel } from '@/src/features/shell/ModulePrefsPanel';
+import { colors } from '@/src/features/shell/theme';
 import { StaffSettingsLink } from '@/src/features/staff/StaffSettingsLink';
 import { StreamingServicesLink } from '@/src/features/stash/watchlist/StreamingServicesSettings';
 import { NewsTopicsLink } from '@/src/features/today/NewsTopicsScreen';
-import { colors } from '@/src/features/shell/theme';
 import { useExperienceMode } from '@/src/lib/experience-mode';
 import { useHousehold } from '@/src/lib/household';
 
@@ -126,6 +128,8 @@ export function SettingsPreferencesTab() {
 
   return (
     <SettingsPage error={error}>
+      <ModulePrefsPanel />
+      <PreferencesFeatureLinks />
       {activeHousehold ? <AlertSettingsPanel /> : null}
       <TimerAlertSettingsPanel />
       {activeHousehold ? <LocationPanel /> : null}

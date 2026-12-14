@@ -1674,6 +1674,55 @@ export function useMealsSync() {
     [hiddenQuery.data, householdId, online, queryClient, recipeKey, userId],
   );
 
+  /** Bulk "Not for my family": hide or restore many recipes for the household at once. */
+  const setRecipesNotForFamily = useCallback(
+    async (recipeIds: readonly string[], hide: boolean) => {
+      if (!householdId || !supabase) throw new Error('Not ready');
+      if (!online) throw new Error('Updating recipes needs a connection');
+      const current = hiddenQuery.data ?? [];
+      const ids = [...new Set(recipeIds)];
+      if (ids.length === 0) return;
+      const idSet = new Set(ids);
+      const next = hide ? [...new Set([...current, ...ids])] : current.filter((id) => !idSet.has(id));
+      const prevRecipes = queryClient.getQueryData<Recipe[]>(recipeKey);
+      queryClient.setQueryData<string[]>(hiddenKey(householdId), next);
+      if (!hide) {
+        queryClient.setQueryData<Recipe[]>(recipeKey, (list) =>
+          (list ?? []).map((recipe) => (idSet.has(recipe.id) ? { ...recipe, excludedFromAuto: false } : recipe)),
+        );
+      }
+      try {
+        for (let i = 0; i < ids.length; i += 200) {
+          const chunk = ids.slice(i, i + 200);
+          if (hide) {
+            const { error } = await supabase.from('household_hidden_recipes').upsert(
+              chunk.map((recipe_id) => ({ household_id: householdId, recipe_id, created_by: userId })),
+              { onConflict: 'household_id,recipe_id' },
+            );
+            if (error) throw error;
+          } else {
+            const { error } = await supabase
+              .from('household_hidden_recipes')
+              .delete()
+              .eq('household_id', householdId)
+              .in('recipe_id', chunk);
+            if (error) throw error;
+            await supabase
+              .from('recipes')
+              .update({ excluded_from_auto: false })
+              .in('id', chunk)
+              .eq('household_id', householdId);
+          }
+        }
+      } catch (err) {
+        queryClient.setQueryData<string[]>(hiddenKey(householdId), current);
+        if (prevRecipes) queryClient.setQueryData<Recipe[]>(recipeKey, prevRecipes);
+        throw err;
+      }
+    },
+    [hiddenQuery.data, householdId, online, queryClient, recipeKey, userId],
+  );
+
   const saveHouseholdRecipe = useCallback(
     async (draft: Omit<Recipe, 'id' | 'householdId'>) => {
       if (!householdId || !supabase) throw new Error('Not ready');
@@ -2222,6 +2271,7 @@ export function useMealsSync() {
     clearCheckedShopping,
     toggleFavourite,
     toggleNotForFamily,
+    setRecipesNotForFamily,
     setSlotApproval,
     saveHouseholdRecipe,
     saveRecipeForHousehold,

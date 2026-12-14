@@ -70,6 +70,8 @@ export function computePlanDaySchedule(input: {
   focus: string[];
   scheduledTime: string | null;
   durationMin: number | null;
+  /** Optional free-text header; preferred over focus for calendar titles. */
+  title?: string | null;
 }): PlanDaySchedule {
   const usedDefaultTime = !normalizePlanClock(input.scheduledTime);
   const startTime = normalizePlanClock(input.scheduledTime) ?? DEFAULT_TIME;
@@ -77,6 +79,10 @@ export function computePlanDaySchedule(input: {
     input.durationMin && input.durationMin > 0 ? input.durationMin : DEFAULT_DURATION_MIN;
   const startsOn = dayDateIso(input.weekStart, input.day);
   const end = addMinutesToPlanClock(startsOn, startTime, durationMin);
+  const label =
+    (typeof input.title === 'string' && input.title.trim() ? input.title.trim() : null) ??
+    input.focus[0] ??
+    'Train';
   return {
     startsOn,
     endsOn: end.dateIso,
@@ -84,7 +90,7 @@ export function computePlanDaySchedule(input: {
     endTime: end.timeHhMm,
     durationMin,
     usedDefaultTime,
-    title: trainingPlanEventTitle(input.focus[0] ?? 'Train', durationMin),
+    title: trainingPlanEventTitle(label, durationMin),
   };
 }
 
@@ -111,7 +117,7 @@ async function loadPlanWithDay(
   const dayResult = await client
     .from('training_plan_days')
     .select(
-      'id, plan_id, day, position, workout_id, generated_spec, rest_day, scheduled_time, duration_min, focus, status, session_id',
+      'id, plan_id, day, position, workout_id, generated_spec, rest_day, scheduled_time, duration_min, focus, title, notes, status, session_id',
     )
     .eq('id', dayId)
     .maybeSingle();
@@ -188,6 +194,8 @@ function mapTrainingPlanRow(row: Record<string, unknown>): TrainingPlanWeekRow |
       scheduledTime: typeof d.scheduled_time === 'string' ? d.scheduled_time : null,
       durationMin: typeof d.duration_min === 'number' ? d.duration_min : null,
       focus: Array.isArray(d.focus) ? d.focus.map(String) : [],
+      title: typeof d.title === 'string' && d.title.trim() ? d.title.trim() : null,
+      notes: typeof d.notes === 'string' && d.notes.trim() ? d.notes.trim() : null,
       status,
       sessionId: typeof d.session_id === 'string' ? d.session_id : null,
       visibility: (typeof d.visibility === 'string' ? d.visibility : 'private') as TrainingPlanWeekRow['visibility'],
@@ -312,6 +320,7 @@ export async function handleUpsertTrainingPlanDayEvent(
     focus: day.focus,
     scheduledTime: day.scheduledTime,
     durationMin: day.durationMin,
+    title: day.title,
   });
 
   const mapping = await client
@@ -659,6 +668,8 @@ export async function handleUpdateTrainingPlanDaySchedule(
     restDay?: boolean;
     /** Intent label(s) for the day. Setting focus clears rest. */
     focus?: string[];
+    title?: string | null;
+    notes?: string | null;
     pushToGoogle?: PlanCalendarPush;
     deleteFromGoogle?: PlanCalendarDeletePush;
   },
@@ -690,12 +701,22 @@ export async function handleUpdateTrainingPlanDaySchedule(
       patch.workout_id = null;
     }
   }
+  if (input.title !== undefined) {
+    const trimmed = typeof input.title === 'string' ? input.title.trim() : '';
+    patch.title = trimmed || null;
+  }
+  if (input.notes !== undefined) {
+    const trimmed = typeof input.notes === 'string' ? input.notes.trim() : '';
+    patch.notes = trimmed || null;
+  }
   if (input.restDay !== undefined) {
     patch.rest_day = Boolean(input.restDay);
     if (input.restDay) {
       patch.workout_id = null;
       patch.duration_min = null;
       patch.focus = [];
+      patch.title = null;
+      patch.notes = null;
     }
   }
 
@@ -708,7 +729,7 @@ export async function handleUpdateTrainingPlanDaySchedule(
     .update(patch)
     .eq('id', input.dayId)
     .select(
-      'id, day, rest_day, scheduled_time, duration_min, focus, status, session_id, workout_id, position, generated_spec',
+      'id, day, rest_day, scheduled_time, duration_min, focus, title, notes, status, session_id, workout_id, position, generated_spec',
     )
     .maybeSingle();
 

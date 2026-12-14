@@ -21,6 +21,7 @@ import {
   clusterExercises,
   defaultTrackingTargets,
   exerciseGuideKind,
+  filterExerciseLibraryPrefs,
   formatTrackingTarget,
   guideOptionsFor,
   guideTitleFor,
@@ -35,6 +36,7 @@ import {
   estimateWorkout,
   getRemixDefaultsForCategory,
   remixCategoryOf,
+  sortFavouritesFirst,
   TARGET_UNITS,
   targetUnitFrom,
   targetUnitLabel,
@@ -50,6 +52,7 @@ import {
   trainVisibilityOptions,
   unlinkSuperset,
   type EffortLevel,
+  type ExerciseLibraryShow,
   type RemixCategory,
   type TargetUnit,
   type TrainGlobalEquipment,
@@ -67,7 +70,17 @@ import { colors, radius, space } from '@/src/features/shell/theme';
 import { useExperienceMode } from '@/src/lib/experience-mode';
 import { useCreator } from '@/src/features/creators/use-creator';
 import { useStaffAccess } from '@/src/features/staff/use-staff';
-import { loadLibrary, type LibraryExercise, type WorkoutDraft } from '@/src/features/train/api';
+import {
+  favouriteExercise,
+  hideExercise,
+  loadFavouriteExerciseIds,
+  loadHiddenExerciseIds,
+  loadLibrary,
+  unfavouriteExercise,
+  unhideExercise,
+  type LibraryExercise,
+  type WorkoutDraft,
+} from '@/src/features/train/api';
 import { CustomExerciseForm } from '@/src/features/train/CustomExerciseForm';
 import {
   loadExerciseGroups,
@@ -402,7 +415,9 @@ export function WorkoutBuilder({
   const [libraryReady, setLibraryReady] = useState(cachedLibrary !== null);
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<RemixCategory | ''>('');
-  const [inWorkoutOnly, setInWorkoutOnly] = useState(false);
+  const [libraryShow, setLibraryShow] = useState<'all' | 'favourites' | 'workout' | 'hidden'>('all');
+  const [favouriteIds, setFavouriteIds] = useState<Set<string>>(new Set());
+  const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
   const [preview, setPreview] = useState<LibraryExercise | null>(null);
   const [returnToWorkout, setReturnToWorkout] = useState(false);
   const [pairFrom, setPairFrom] = useState<string | null>(null);
@@ -443,6 +458,29 @@ export function WorkoutBuilder({
       .catch(() => setGroups([]));
   }, [userId]);
 
+  useEffect(() => {
+    if (!userId) {
+      setFavouriteIds(new Set());
+      setHiddenIds(new Set());
+      return;
+    }
+    let cancelled = false;
+    Promise.all([loadFavouriteExerciseIds(userId), loadHiddenExerciseIds(userId)])
+      .then(([favourites, hidden]) => {
+        if (cancelled) return;
+        setFavouriteIds(new Set(favourites));
+        setHiddenIds(new Set(hidden));
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setFavouriteIds(new Set());
+        setHiddenIds(new Set());
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
+
   const catalog = useMemo<CatalogRow[]>(
     () =>
       library
@@ -481,17 +519,40 @@ export function WorkoutBuilder({
 
   const matches = useMemo(() => {
     const ranked: { row: CatalogRow; score: number }[] = [];
+    const prefShow: ExerciseLibraryShow =
+      libraryShow === 'favourites' ? 'favourites' : libraryShow === 'hidden' ? 'hidden' : 'all';
+    const prefFiltered =
+      libraryShow === 'workout'
+        ? catalog
+        : filterExerciseLibraryPrefs(
+            catalog.map((row) => row.exercise),
+            { hiddenIds, favouriteIds, show: prefShow },
+          );
+    const allowed = libraryShow === 'workout' ? null : new Set(prefFiltered.map((exercise) => exercise.id));
+
     for (const row of catalog) {
       const taken = selectedIds.has(row.exercise.id);
-      if (inWorkoutOnly ? !taken : split && taken) continue;
+      if (libraryShow === 'workout') {
+        if (!taken) continue;
+      } else {
+        if (allowed && !allowed.has(row.exercise.id)) continue;
+        if (split && taken) continue;
+      }
       if (category && !exerciseMatchesRemixCategory(row.exercise, category)) continue;
       const score = exerciseSearchScore(query, row.haystack);
       if (score === null) continue;
       ranked.push({ row, score });
     }
     ranked.sort((a, b) => a.score - b.score);
-    return ranked.map((item) => item.row);
-  }, [catalog, category, inWorkoutOnly, query, selectedIds, split]);
+    const ordered = ranked.map((item) => item.row);
+    if (libraryShow !== 'all') return ordered;
+    const favourited = sortFavouritesFirst(
+      ordered.map((row) => row.exercise),
+      favouriteIds,
+    );
+    const byId = new Map(ordered.map((row) => [row.exercise.id, row]));
+    return favourited.map((exercise) => byId.get(exercise.id)!);
+  }, [catalog, category, favouriteIds, hiddenIds, libraryShow, query, selectedIds, split]);
 
   const estimate = useMemo(
     () =>
@@ -603,6 +664,52 @@ export function WorkoutBuilder({
     });
     setOpenKey(exercise.id);
     setPreview(null);
+  }
+
+  async function toggleFavouriteExercise(exerciseId: string) {
+    if (!userId) return;
+    const isFavourite = favouriteIds.has(exerciseId);
+    setFavouriteIds((current) => {
+      const next = new Set(current);
+      if (isFavourite) next.delete(exerciseId);
+      else next.add(exerciseId);
+      return next;
+    });
+    try {
+      if (isFavourite) await unfavouriteExercise({ exerciseId, userId });
+      else await favouriteExercise({ exerciseId, userId });
+    } catch (err: unknown) {
+      setFavouriteIds((current) => {
+        const next = new Set(current);
+        if (isFavourite) next.add(exerciseId);
+        else next.delete(exerciseId);
+        return next;
+      });
+      setError(err instanceof Error ? err.message : 'Could not update favourite');
+    }
+  }
+
+  async function toggleHideExercise(exerciseId: string) {
+    if (!userId) return;
+    const isHidden = hiddenIds.has(exerciseId);
+    setHiddenIds((current) => {
+      const next = new Set(current);
+      if (isHidden) next.delete(exerciseId);
+      else next.add(exerciseId);
+      return next;
+    });
+    try {
+      if (isHidden) await unhideExercise({ exerciseId, userId });
+      else await hideExercise({ exerciseId, userId });
+    } catch (err: unknown) {
+      setHiddenIds((current) => {
+        const next = new Set(current);
+        if (isHidden) next.add(exerciseId);
+        else next.delete(exerciseId);
+        return next;
+      });
+      setError(err instanceof Error ? err.message : 'Could not update hide');
+    }
   }
 
   function swapExercise(key: string, exercise: LibraryExercise) {
@@ -1282,16 +1389,26 @@ export function WorkoutBuilder({
           <FilterDropdown
             id="show"
             label="Show"
-            value={inWorkoutOnly ? 'workout' : 'all'}
-            valueLabel={inWorkoutOnly ? `In workout (${selectedIds.size})` : 'All'}
+            value={libraryShow}
+            valueLabel={
+              libraryShow === 'favourites'
+                ? `Favourites (${favouriteIds.size})`
+                : libraryShow === 'workout'
+                  ? `In workout (${selectedIds.size})`
+                  : libraryShow === 'hidden'
+                    ? `Hidden (${hiddenIds.size})`
+                    : 'All'
+            }
             open={openMenu === 'show'}
             options={[
               { value: 'all' as const, label: 'All' },
+              { value: 'favourites' as const, label: 'Favourites' },
               { value: 'workout' as const, label: 'In workout' },
+              { value: 'hidden' as const, label: 'Hidden' },
             ]}
-            active={inWorkoutOnly}
+            active={libraryShow !== 'all'}
             onToggle={toggleMenu}
-            onSelect={pick((value: 'all' | 'workout') => setInWorkoutOnly(value === 'workout'))}
+            onSelect={pick(setLibraryShow)}
           />
           {editable && userId && !swapFrom ? (
             <TrainButton label="Add custom exercise" tone="ghost" compact onPress={() => setCustomOpen(true)} />
@@ -1305,6 +1422,10 @@ export function WorkoutBuilder({
               exercise={preview}
               editable={editable && !selectedIds.has(preview.id)}
               actionLabel={swapFrom ? 'Swap' : 'Add to workout'}
+              favourite={favouriteIds.has(preview.id)}
+              hidden={hiddenIds.has(preview.id)}
+              onToggleFavourite={userId ? () => void toggleFavouriteExercise(preview.id) : undefined}
+              onToggleHide={userId ? () => void toggleHideExercise(preview.id) : undefined}
               onClose={() => setPreview(null)}
               onAdd={() => pickLibraryExercise(preview)}
             />
@@ -1315,6 +1436,10 @@ export function WorkoutBuilder({
             exercise={preview}
             editable={editable && !selectedIds.has(preview.id)}
             actionLabel={swapFrom ? 'Swap' : 'Add to workout'}
+            favourite={favouriteIds.has(preview.id)}
+            hidden={hiddenIds.has(preview.id)}
+            onToggleFavourite={userId ? () => void toggleFavouriteExercise(preview.id) : undefined}
+            onToggleHide={userId ? () => void toggleHideExercise(preview.id) : undefined}
             onClose={() => {
               setPreview(null);
               if (returnToWorkout) {
@@ -1335,11 +1460,24 @@ export function WorkoutBuilder({
             contentContainerStyle={styles.listContent}
             initialNumToRender={16}
             windowSize={8}
-            ListEmptyComponent={<Text style={styles.empty}>{inWorkoutOnly ? 'Nothing added yet' : 'No exercises'}</Text>}
+            ListEmptyComponent={
+              <Text style={styles.empty}>
+                {libraryShow === 'workout'
+                  ? 'Nothing added yet'
+                  : libraryShow === 'favourites'
+                    ? 'No favourites'
+                    : libraryShow === 'hidden'
+                      ? 'No hidden exercises'
+                      : 'No exercises'}
+              </Text>
+            }
             renderItem={({ item }) => {
               const taken = selectedIds.has(item.exercise.id);
               const removable = taken && editable && !swapFrom;
-              const line = taken ? 'In workout' : [item.category, prettyLabel(item.exercise.equipment)].filter(Boolean).join(' · ');
+              const isFavourite = favouriteIds.has(item.exercise.id);
+              const line = taken
+                ? 'In workout'
+                : [item.category, prettyLabel(item.exercise.equipment)].filter(Boolean).join(' · ');
               return (
                 <View style={styles.libraryRow}>
                   <Pressable
@@ -1365,12 +1503,28 @@ export function WorkoutBuilder({
                       pressed && editable && !taken && styles.pressed,
                     ]}>
                     <Text style={[styles.exerciseName, taken && styles.takenName]} numberOfLines={2}>
+                      {isFavourite ? '★ ' : ''}
                       {exerciseTitle(item.exercise.name)}
                     </Text>
                     {line ? <Text style={[styles.meta, taken && styles.takenName]}>{line}</Text> : null}
                   </Pressable>
+                  {userId ? (
+                    <TextAction
+                      label={isFavourite ? '★' : '☆'}
+                      tone="accent"
+                      onPress={() => void toggleFavouriteExercise(item.exercise.id)}
+                    />
+                  ) : null}
                   {removable ? (
                     <TrainButton label="Remove" tone="danger" compact onPress={() => removeLibraryExercise(item.exercise.id)} />
+                  ) : null}
+                  {userId && libraryShow === 'hidden' ? (
+                    <TrainButton
+                      label="Unhide"
+                      tone="ghost"
+                      compact
+                      onPress={() => void toggleHideExercise(item.exercise.id)}
+                    />
                   ) : null}
                   <TrainButton
                     label="Details"
@@ -1641,12 +1795,20 @@ function ExercisePreview({
   exercise,
   editable,
   actionLabel = 'Add to workout',
+  favourite = false,
+  hidden = false,
+  onToggleFavourite,
+  onToggleHide,
   onClose,
   onAdd,
 }: {
   exercise: LibraryExercise;
   editable: boolean;
   actionLabel?: string;
+  favourite?: boolean;
+  hidden?: boolean;
+  onToggleFavourite?: () => void;
+  onToggleHide?: () => void;
   onClose: () => void;
   onAdd: () => void;
 }) {
@@ -1673,6 +1835,21 @@ function ExercisePreview({
       ) : null}
       <ExerciseSteps instructions={exercise.instructions} />
       {credit ? <Text style={styles.credit}>{credit}</Text> : null}
+      {onToggleFavourite || onToggleHide ? (
+        <View style={styles.previewActions}>
+          {onToggleFavourite ? (
+            <TrainButton
+              label={favourite ? 'Unfavourite' : 'Favourite'}
+              tone="ghost"
+              compact
+              onPress={onToggleFavourite}
+            />
+          ) : null}
+          {onToggleHide ? (
+            <TrainButton label={hidden ? 'Unhide' : 'Hide'} tone="ghost" compact onPress={onToggleHide} />
+          ) : null}
+        </View>
+      ) : null}
       {editable ? <TrainButton label={actionLabel} fill onPress={onAdd} /> : null}
     </ScrollView>
   );
@@ -2460,6 +2637,7 @@ const styles = StyleSheet.create({
   preview: { flex: 1 },
   previewContent: { gap: space.md, paddingBottom: space.md },
   previewHead: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  previewActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   previewTitle: { flex: 1, color: colors.text, fontSize: 18, fontWeight: '700' },
   pills: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   credit: { color: colors.textDim, fontSize: 12 },

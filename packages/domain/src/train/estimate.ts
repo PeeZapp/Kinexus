@@ -3,7 +3,7 @@ import { clusterExercises } from './supersets';
 
 const WORK_SEC = 45;
 const REST_SEC = 75;
-const BODY_KG = 70;
+const DEFAULT_BODY_KG = 70;
 
 const MET: Record<RemixCategory, number> = {
   Chest: 6,
@@ -35,9 +35,13 @@ export type WorkoutEstimate = {
 };
 
 /** Seconds of work plus one rest per set. A superset rests once per round. */
-export function estimateWorkout(exercises: readonly EstimateExercise[]): WorkoutEstimate {
+export function estimateWorkout(
+  exercises: readonly EstimateExercise[],
+  bodyKg: number = DEFAULT_BODY_KG,
+): WorkoutEstimate {
   if (exercises.length === 0) return { minutes: 0, calories: 0, focuses: [] };
 
+  const kg = Number.isFinite(bodyKg) && bodyKg > 0 ? bodyKg : DEFAULT_BODY_KG;
   const prepared = exercises.map((exercise) => ({
     ...exercise,
     supersetId: exercise.supersetId ?? null,
@@ -58,7 +62,7 @@ export function estimateWorkout(exercises: readonly EstimateExercise[]): Workout
   }
 
   const minutes = Math.max(1, Math.round(seconds / 60));
-  const kcal = (metSeconds / 3600) * BODY_KG;
+  const kcal = (metSeconds / 3600) * kg;
   const calories = Math.max(10, Math.round(kcal / 10) * 10);
   const focuses: RemixCategory[] = [];
   for (const exercise of prepared) {
@@ -74,7 +78,10 @@ export type EstimateSessionSet = {
 };
 
 /** Estimate burn from logged sets. Only `done` sets count so partial sessions stay fair. */
-export function estimateSessionFromSets(sets: readonly EstimateSessionSet[]): WorkoutEstimate {
+export function estimateSessionFromSets(
+  sets: readonly EstimateSessionSet[],
+  bodyKg: number = DEFAULT_BODY_KG,
+): WorkoutEstimate {
   const byPosition = new Map<number, { name: string; doneCount: number }>();
   for (const set of sets) {
     if (!set.done) continue;
@@ -91,5 +98,5 @@ export function estimateSessionFromSets(sets: readonly EstimateSessionSet[]): Wo
       name: value.name,
       targetSets: value.doneCount,
     }));
-  return estimateWorkout(exercises);
+  return estimateWorkout(exercises, bodyKg);
 }

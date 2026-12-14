@@ -11,11 +11,13 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.peezapp.kinexus",
       "infoPlist": {
+        "NSCameraUsageDescription": "Scan food barcodes to log nutrition.",
         "LSApplicationQueriesSchemes": ["grokbot"]
       }
     },
     "android": {
       "package": "com.peezapp.kinexus",
+      "permissions": ["android.permission.CAMERA"],
       "adaptiveIcon": {
         "backgroundColor": "#FDF5E8",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -39,6 +41,13 @@
     "plugins": [
       "expo-router",
       "expo-web-browser",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Scan food barcodes to log nutrition.",
+          "barcodeScannerEnabled": true
+        }
+      ],
       [
         "expo-splash-screen",
         {

@@ -12,6 +12,7 @@ import { isModulePathActive, SETTINGS_HREF, SETTINGS_PATH, visibleModules } from
 import { colors, radius, space } from '@/src/features/shell/theme';
 import { useAuth } from '@/src/lib/auth';
 import { useHousehold } from '@/src/lib/household';
+import { useModulePrefs } from '@/src/lib/use-module-prefs';
 
 const SIDEBAR_COLLAPSED_KEY = 'kinexus.sidebarCollapsed';
 
@@ -111,6 +112,7 @@ export function DesktopSidebar() {
   const pathname = usePathname();
   const { user, signOut } = useAuth();
   const { activeHousehold, role } = useHousehold();
+  const { enabledKeys } = useModulePrefs();
   const settingsActive = pathname === SETTINGS_PATH || pathname.startsWith(`${SETTINGS_PATH}/`);
   const [collapsed, setCollapsed] = useState(false);
   const [tip, setTip] = useState<string | null>(null);
@@ -145,7 +147,7 @@ export function DesktopSidebar() {
       {collapsed ? <HeaderDate compact style={styles.headerDateCollapsed} /> : null}
 
       <View style={styles.nav}>
-        {visibleModules(role).map((mod) => {
+        {visibleModules(role, { enabledKeys }).map((mod) => {
           const active = isModulePathActive(mod, pathname);
           return (
             <SidebarLink

@@ -1,6 +1,7 @@
 import { Slot } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
+import { AiKeyConnectNudge } from '@/src/features/ai/AiKeyConnectNudge';
 import { AiChatConnectNudge } from '@/src/features/connectors/AiChatConnectNudge';
 import { HouseholdGate } from '@/src/features/household/HouseholdGate';
 import { ListsBackProvider } from '@/src/features/stash/ListsBackContext';
@@ -14,6 +15,7 @@ export default function ListsLayout() {
         <View style={styles.root}>
           <StashSubnav />
           <AiChatConnectNudge section="lists" />
+          <AiKeyConnectNudge section="lists" />
           <View style={styles.body}>
             <Slot />
           </View>

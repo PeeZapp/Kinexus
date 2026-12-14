@@ -1,6 +1,6 @@
 import { Children, type ReactNode, useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import type { Href } from 'expo-router';
+import { useRouter, type Href } from 'expo-router';
 import { ALLERGEN_OPTIONS, CUISINE_SUGGESTIONS, DIETARY_OPTIONS, EQUIPMENT_OPTIONS, MEAL_SLOTS, RECIPE_CLASSES, type RecipeClass } from '@kinexus/domain';
 
 import { OptionTiles } from '@/src/features/household/option-tiles';
@@ -122,6 +122,7 @@ export function ImportView(props: ImportRecipeViewProps) {
 }
 
 export function ImportExtractCard(props: ImportRecipeViewProps) {
+  const router = useRouter();
   const loading = props.phase !== 'idle';
   const aiLocked =
     (props.tab === 'text' || props.tab === 'photo') && Boolean(props.aiBlocked);
@@ -141,6 +142,7 @@ export function ImportExtractCard(props: ImportRecipeViewProps) {
         <Segment label="Link" active={props.tab === 'url'} onPress={() => props.setTab('url')} />
         <Segment label="Text" active={props.tab === 'text'} onPress={() => props.setTab('text')} />
         <Segment label="Photo" active={props.tab === 'photo'} onPress={() => props.setTab('photo')} />
+        <Segment label="Other app" active={false} onPress={() => router.push('/meals/recipes/import-app' as Href)} />
       </View>
       {props.tab === 'url' ? (
         <Field

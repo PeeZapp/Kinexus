@@ -18,6 +18,8 @@ const MENU_MAX_HEIGHT = 372;
 export type FilterOption<T extends string | number | null> = {
   value: T;
   label: string;
+  /** Optional count shown dim on the right (multi menus). */
+  count?: number;
 };
 
 export function useFilterMenus() {
@@ -127,11 +129,109 @@ export function FilterDropdown<T extends string | number | null>({
   );
 }
 
+/** Same look as FilterDropdown, but picks several values; the menu stays open while picking. */
+export function FilterMultiDropdown<T extends string>({
+  id,
+  label,
+  values,
+  open,
+  options,
+  onToggle,
+  onChange,
+  anyLabel = 'Any',
+  style,
+}: {
+  id: string;
+  label: string;
+  values: readonly T[];
+  open: boolean;
+  options: FilterOption<T>[];
+  onToggle: (id: string) => void;
+  onChange: (values: T[]) => void;
+  anyLabel?: string;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const highlighted = values.length > 0;
+  const { height: windowHeight } = useWindowDimensions();
+  const menuMaxHeight = Math.min(MENU_MAX_HEIGHT, Math.max(180, Math.round(windowHeight * 0.45)));
+  const first = options.find((o) => o.value === values[0])?.label ?? String(values[0] ?? '');
+  const valueLabel = values.length === 0 ? anyLabel : values.length === 1 ? first : `${first} +${values.length - 1}`;
+  const toggleValue = (value: T) =>
+    onChange(values.includes(value) ? values.filter((v) => v !== value) : [...values, value]);
+
+  return (
+    <View style={[styles.dropdown, style, open && styles.dropdownOpen]} collapsable={false}>
+      {open ? (
+        <Pressable accessibilityLabel={`Close ${label} filter`} onPress={() => onToggle(id)} style={styles.backdrop} />
+      ) : null}
+      <Pressable
+        onPress={() => onToggle(id)}
+        style={[
+          styles.dropdownTrigger,
+          (highlighted || open) && styles.dropdownTriggerActive,
+          open && styles.dropdownFront,
+        ]}>
+        <Text style={styles.dropdownKind}>{label}</Text>
+        <Text style={[styles.dropdownValue, highlighted && styles.dropdownValueActive]} numberOfLines={1} ellipsizeMode="tail">
+          {valueLabel}
+        </Text>
+        <Text style={styles.dropdownChevron}>{open ? '▴' : '▾'}</Text>
+      </Pressable>
+      {open ? (
+        <View style={[styles.dropdownMenu, { maxHeight: menuMaxHeight }]} pointerEvents="auto">
+          <ScrollView
+            style={{ maxHeight: menuMaxHeight }}
+            nestedScrollEnabled
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator
+            bounces={false}>
+            <Pressable
+              onPress={(event) => {
+                event.stopPropagation?.();
+                onChange([]);
+              }}
+              style={[styles.dropdownItem, values.length === 0 && styles.dropdownItemActive]}>
+              <Text style={[styles.dropdownItemLabel, values.length === 0 && styles.dropdownItemLabelActive]}>{anyLabel}</Text>
+            </Pressable>
+            {options.map((option) => {
+              const selected = values.includes(option.value);
+              return (
+                <Pressable
+                  key={`${id}-${option.value}`}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: selected }}
+                  onPress={(event) => {
+                    event.stopPropagation?.();
+                    toggleValue(option.value);
+                  }}
+                  style={[styles.dropdownItem, styles.dropdownItemBorder, styles.multiItem, selected && styles.dropdownItemActive]}>
+                  <Text style={[styles.dropdownItemLabel, styles.multiLabel, selected && styles.dropdownItemLabelActive]}>
+                    {option.label}
+                  </Text>
+                  {option.count != null ? <Text style={styles.multiCount}>{option.count}</Text> : null}
+                  <Text style={[styles.multiCheck, selected && styles.dropdownItemLabelActive]}>{selected ? '✓' : ''}</Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  multiMenu: { minWidth: 200 },
+  multiItem: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  multiCount: { color: colors.textDim, fontSize: 12, fontWeight: '600' },
+  multiLabel: { flex: 1 },
+  multiCheck: { width: 14, color: colors.textDim, fontSize: 13, fontWeight: '800', textAlign: 'right' },
   filterRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'flex-start',
+    alignSelf: 'stretch',
+    width: '100%',
     gap: 8,
     position: 'relative',
     zIndex: 20,

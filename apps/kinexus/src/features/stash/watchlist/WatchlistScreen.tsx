@@ -127,7 +127,7 @@ export function WatchlistScreen() {
   const deepGlobalListId =
     typeof params.globalListId === 'string' ? params.globalListId : params.globalListId?.[0] ?? null;
   const shareHandled = useRef(false);
-  const titleDeepLink = useRef<string | null>(null);
+  const [pendingTitleId, setPendingTitleId] = useState<string | null>(null);
   const { people, role, activeHousehold, refresh } = useHousehold();
   const selfName = user?.displayName?.trim() || 'You';
   const selfId = selfAdultId(people, user?.id, selfName);
@@ -576,14 +576,24 @@ export function WatchlistScreen() {
     router.replace('/lists/watchlist' as Href);
   }, [router, shareListId, shareUrl, watchlist.lists]);
 
+  // Deep link (e.g. from a streaming alert): /lists/watchlist?titleId=… opens that title.
+  // setParams keeps this screen mounted; replace() remounts and drops openItemId.
   useEffect(() => {
-    if (!deepTitleId) {
-      titleDeepLink.current = null;
-      return;
-    }
-    if (titleDeepLink.current === deepTitleId || watchlist.loading) return;
-    titleDeepLink.current = deepTitleId;
-    const entry = entries.find((row) => row.title.id === deepTitleId) ?? null;
+    if (!deepTitleId) return;
+    setPendingTitleId(deepTitleId);
+    router.setParams({ titleId: undefined });
+  }, [deepTitleId, router]);
+
+  useEffect(() => {
+    if (!pendingTitleId) return;
+    if (watchlist.loading || !watchlist.fetched) return;
+
+    const matches = entries.filter((row) => row.title.id === pendingTitleId);
+    const entry =
+      matches.find((row) => !isWatchedList(row.list) && row.item.status === 'want') ??
+      matches.find((row) => !isWatchedList(row.list)) ??
+      matches[0] ??
+      null;
     if (entry) {
       setSelectedListId(entry.list.id);
       setStatus(null);
@@ -592,8 +602,8 @@ export function WatchlistScreen() {
       setOpenItemId(entry.item.id);
       void watchlist.refreshTitle(entry.title).catch(() => undefined);
     }
-    router.replace('/lists/watchlist' as Href);
-  }, [deepTitleId, entries, router, watchlist.loading, watchlist.refreshTitle]);
+    setPendingTitleId(null);
+  }, [pendingTitleId, entries, watchlist.fetched, watchlist.loading, watchlist.refreshTitle]);
 
   useEffect(() => {
     if (!deepGlobalListId) return;

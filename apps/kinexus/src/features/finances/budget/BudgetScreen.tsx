@@ -147,6 +147,7 @@ export function BudgetScreen() {
     addTransactions?: string | string[];
     bankFeed?: string | string[];
     reason?: string | string[];
+    setup?: string | string[];
   }>();
   const finances = useFinancesSync();
   const bankFeed = useBankFeed();
@@ -214,6 +215,19 @@ export function BudgetScreen() {
     setBankReturn(true);
     router.replace('/finances');
   }, [params.bankFeed, params.reason, router]);
+
+  // From the onboarding wizard: /finances?setup=open opens budget setup.
+  useEffect(() => {
+    const flag = Array.isArray(params.setup) ? params.setup[0] : params.setup;
+    if (flag !== 'open' || !canManage || !finances.budget) return;
+    // Already set up: start from the current plan, like "Redo setup".
+    if (finances.budget.setupCompletedAt && finances.lines.length > 0) {
+      setWizardSeed(setupStateFromLines(finances.lines));
+    }
+    setWizardOpen(true);
+    // setParams, not replace: replacing remounts this screen and drops wizardOpen.
+    router.setParams({ setup: undefined });
+  }, [canManage, finances.budget, finances.lines, params.setup, router]);
 
   // Back from the bank: mid-setup goes straight back into the wizard, otherwise the bank feed sheet.
   useEffect(() => {

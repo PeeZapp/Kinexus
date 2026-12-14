@@ -7,6 +7,8 @@ import {
   generateRecipeFromName,
 } from './ai/extract.js';
 import { estimateRecipeNutritionWithAi } from './ai/nutrition.js';
+import { logFoodFromPhotoWithAi, logFoodFromTextWithAi } from './ai/log-food.js';
+import { assertFoodAiPlatformQuota } from './ai/food-rate-limit.js';
 import { classifyBudgetMerchantsWithAi, type BudgetClassifyMerchant } from './ai/classify-budget.js';
 import { suggestBillCyclesWithAi, type BillCycleQuestion } from './ai/bill-cycles.js';
 import { readBankScreenshotsWithAi } from './ai/read-bank-screenshots.js';
@@ -49,6 +51,8 @@ export type AiTask =
   | 'extract_recipe_from_photo'
   | 'generate_recipe_from_name'
   | 'estimate_recipe_nutrition'
+  | 'log_food_from_text'
+  | 'log_food_from_photo'
   | 'summarize_news';
 
 export type AiRequestBody = {
@@ -156,6 +160,18 @@ export async function handleAi(
         provider: string;
         resultsMayVary?: boolean;
       }
+    | {
+        food: {
+          name: string;
+          calories?: number;
+          protein?: number;
+          carbs?: number;
+          fat?: number;
+          note?: string;
+        };
+        provider: string;
+        resultsMayVary?: boolean;
+      }
     | { articles: NewsCatchupArticle[]; provider: string; resultsMayVary?: boolean }
     | { error: string; code?: string };
 }> {
@@ -166,13 +182,15 @@ export async function handleAi(
     task !== 'extract_recipe_from_photo' &&
     task !== 'generate_recipe_from_name' &&
     task !== 'estimate_recipe_nutrition' &&
+    task !== 'log_food_from_text' &&
+    task !== 'log_food_from_photo' &&
     task !== 'summarize_news'
   ) {
     return {
       status: 400,
       body: {
         error:
-          'task must be extract_recipe, extract_recipe_from_url, extract_recipe_from_photo, generate_recipe_from_name, estimate_recipe_nutrition, or summarize_news',
+          'task must be extract_recipe, extract_recipe_from_url, extract_recipe_from_photo, generate_recipe_from_name, estimate_recipe_nutrition, log_food_from_text, log_food_from_photo, or summarize_news',
       },
     };
   }
@@ -202,9 +220,14 @@ export async function handleAi(
         },
       };
     }
-    if (task === 'extract_recipe_from_photo') {
+    if (task === 'extract_recipe_from_photo' || task === 'log_food_from_photo') {
       const imageUrl = typeof body.imageUrl === 'string' ? body.imageUrl.trim() : '';
-      if (!imageUrl) return { status: 400, body: { error: 'Upload a recipe photo first' } };
+      if (!imageUrl) {
+        return {
+          status: 400,
+          body: { error: task === 'log_food_from_photo' ? 'Upload a meal photo first' : 'Upload a recipe photo first' },
+        };
+      }
       if (!/^https:\/\//i.test(imageUrl)) {
         return { status: 400, body: { error: 'Photo URL must be https' } };
       }
@@ -215,10 +238,25 @@ export async function handleAi(
         return { status: 400, body: { error: 'Use a JPEG, PNG, or WebP photo' } };
       }
       const resolved = await resolveVisionAiClient({ userId, householdId, feature });
+      if (task === 'log_food_from_photo' && resolved.keySource === 'platform') {
+        await assertFoodAiPlatformQuota(householdId);
+      }
       const image: AiImageInput = {
         mime,
         base64: Buffer.from(file.bytes).toString('base64'),
       };
+      if (task === 'log_food_from_photo') {
+        const hint = typeof body.content === 'string' ? body.content.trim() : '';
+        const result = await logFoodFromPhotoWithAi(resolved, [image], hint || undefined);
+        return {
+          status: 200,
+          body: {
+            food: result.value,
+            provider: result.provider,
+            ...(result.resultsMayVary ? { resultsMayVary: true } : {}),
+          },
+        };
+      }
       const result = await extractRecipeFromPhoto(resolved, [image]);
       const recipe = {
         ...result.value,
@@ -237,6 +275,9 @@ export async function handleAi(
       };
     }
     const resolved = await resolveAiClient({ userId, householdId, feature });
+    if (task === 'log_food_from_text' && resolved.keySource === 'platform') {
+      await assertFoodAiPlatformQuota(householdId);
+    }
     if (task === 'extract_recipe') {
       const content = body.content?.trim() ?? '';
       if (content.length < 20) return { status: 400, body: { error: 'Paste more of the recipe text' } };
@@ -287,6 +328,20 @@ export async function handleAi(
         },
       };
     }
+    if (task === 'log_food_from_text') {
+      const content = body.content?.trim() ?? '';
+      if (content.length < 3) return { status: 400, body: { error: 'Describe what you ate' } };
+      if (content.length > 4000) return { status: 400, body: { error: 'That description is too long' } };
+      const result = await logFoodFromTextWithAi(resolved, content);
+      return {
+        status: 200,
+        body: {
+          food: result.value,
+          provider: result.provider,
+          ...(result.resultsMayVary ? { resultsMayVary: true } : {}),
+        },
+      };
+    }
     const url = body.url?.trim() ?? '';
     if (!url) return { status: 400, body: { error: 'url is required' } };
     if (isSocialVideoUrl(url)) {
@@ -307,6 +362,14 @@ export async function handleAi(
   } catch (err) {
     if (err instanceof AiBlockedError) return aiBlockedHttp(err);
     const message = scrubErrorMessage(err);
+    if (
+      err &&
+      typeof err === 'object' &&
+      'code' in err &&
+      (err as { code?: string }).code === 'rate_limited'
+    ) {
+      return { status: 429, body: { error: message, code: 'rate_limited' } };
+    }
     if (message.includes('is not set')) return { status: 503, body: { error: 'AI provider is not configured' } };
     if (message.includes('Not a member')) return { status: 403, body: { error: message } };
     return { status: 500, body: { error: message.slice(0, 300) } };

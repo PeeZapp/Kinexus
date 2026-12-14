@@ -57,7 +57,9 @@ import {
   verifyJournalPin,
   type JournalLock,
 } from '@/src/features/today/journal-lock';
+import { linkedPersonForUser } from '@/src/features/meals/picker-access';
 import { loadDayMenu, type MenuCourse } from '@/src/features/today/menu';
+import { loadDayNutrition, type DayNutritionSummary } from '@/src/features/today/nutrition';
 import {
   addTalkItem,
   loadTalkItems,
@@ -317,6 +319,20 @@ function DayBoard({
     staleTime: 60 * 1000,
   });
 
+  const linkedPerson = linkedPersonForUser(people, user.id);
+  const nutrition = useQuery({
+    queryKey: ['today-nutrition', activeHousehold?.id, linkedPerson?.id, user.id, day.date],
+    enabled: Boolean(activeHousehold && linkedPerson && isSupabaseConfigured && !user.isDevBypass),
+    queryFn: () =>
+      loadDayNutrition({
+        householdId: activeHousehold!.id,
+        personId: linkedPerson!.id,
+        userId: user.id,
+        date: day.date,
+      }),
+    staleTime: 60 * 1000,
+  });
+
   const calendar = useQuery({
     queryKey: ['today-events', activeHousehold?.id, day.date],
     enabled: Boolean(activeHousehold && isSupabaseConfigured),
@@ -412,6 +428,20 @@ function DayBoard({
           />
         </View>
       </View>
+      <NutritionPanel
+        ready={isReady}
+        hasHousehold={Boolean(activeHousehold)}
+        hasPerson={Boolean(linkedPerson)}
+        loading={Boolean(activeHousehold && linkedPerson) && nutrition.isLoading}
+        error={
+          nutrition.error instanceof Error
+            ? nutrition.error.message
+            : nutrition.isError
+              ? 'Could not load nutrition.'
+              : null
+        }
+        summary={nutrition.data ?? null}
+      />
       {onToday ? <JournalPanel date={day.date} onOpenDay={onOpenDay} user={user} /> : null}
     </View>
   );
@@ -1474,6 +1504,55 @@ function MenuPanel({
       })}
       {ready && hasHousehold && !loading && !error && courses.length === 0 ? (
         <Text style={styles.empty}>Nothing is planned for this day.</Text>
+      ) : null}
+    </View>
+  );
+}
+
+function NutritionPanel({
+  ready,
+  hasHousehold,
+  hasPerson,
+  loading,
+  error,
+  summary,
+}: {
+  ready: boolean;
+  hasHousehold: boolean;
+  hasPerson: boolean;
+  loading: boolean;
+  error: string | null;
+  summary: DayNutritionSummary | null;
+}) {
+  const router = useRouter();
+  const meta = summary
+    ? `${summary.totals.calories} / ${summary.goals.calories} kcal`
+    : null;
+  return (
+    <View style={styles.panel}>
+      <View style={styles.panelHead}>
+        <Text style={styles.panelTitle}>Nutrition</Text>
+        <Pressable accessibilityRole="link" onPress={() => router.push('/nutrition' as Href)} hitSlop={6}>
+          <Text style={styles.link}>Food log</Text>
+        </Pressable>
+      </View>
+      {!ready || loading ? <Text style={styles.empty}>Checking the log…</Text> : null}
+      {ready && !hasHousehold ? <Text style={styles.empty}>Join a household to track nutrition.</Text> : null}
+      {ready && hasHousehold && !hasPerson ? (
+        <Text style={styles.empty}>Link your profile to a household person to log food.</Text>
+      ) : null}
+      <ErrorText message={error} />
+      {summary ? (
+        <View style={styles.course}>
+          <Text style={styles.courseSlot}>{summary.entryCount} logged</Text>
+          <Text style={styles.courseName} numberOfLines={1}>
+            {meta}
+            {summary.burnedCalories > 0 ? ` · burned ${summary.burnedCalories}` : ''}
+          </Text>
+        </View>
+      ) : null}
+      {ready && hasHousehold && hasPerson && !loading && !error && !summary ? (
+        <Text style={styles.empty}>Nothing logged yet.</Text>
       ) : null}
     </View>
   );

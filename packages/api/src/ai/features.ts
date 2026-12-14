@@ -4,6 +4,8 @@ export type AiFeature =
   | 'extract_recipe_from_photo'
   | 'generate_recipe_from_name'
   | 'estimate_recipe_nutrition'
+  | 'log_food_from_text'
+  | 'log_food_from_photo'
   | 'classify_budget'
   | 'read_bank_screenshots'
   | 'read_shopping_list'

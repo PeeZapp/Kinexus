@@ -9,7 +9,7 @@ Live-checked 2026-11-10 against:
 Production MCP URL (never type this — copy from Kinexus or use **Open Claude**):
 
 ```
-https://kinexus-green.vercel.app/ai/mcp
+https://www.kinexusapp.com/ai/mcp
 ```
 
 Availability (per support article): Free (1 custom connector), Pro, Max, Ultra, Team, Enterprise — web, Desktop, Cowork, mobile. Claude reaches the server from Anthropic’s cloud (public HTTPS required).

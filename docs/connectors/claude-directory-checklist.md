@@ -26,11 +26,11 @@
 
 | Field | Value |
 | --- | --- |
-| MCP server URL | `https://kinexus-green.vercel.app/ai/mcp` |
-| Privacy policy | `https://kinexus-green.vercel.app/privacy` — **confirm page exists before submit** |
-| Docs | `https://kinexus-green.vercel.app/docs/ai-connectors` (also linked from protected-resource metadata) |
+| MCP server URL | `https://www.kinexusapp.com/ai/mcp` |
+| Privacy policy | `https://www.kinexusapp.com/privacy` — **confirm page exists before submit** |
+| Docs | `https://www.kinexusapp.com/docs/ai-connectors` (also linked from protected-resource metadata) |
 | Support contact | Product owner email / in-app support channel — **fill before submit** |
-| Homepage | `https://kinexus-green.vercel.app` |
+| Homepage | `https://www.kinexusapp.com` |
 
 ## Auth (submission portal)
 

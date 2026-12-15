@@ -42,12 +42,12 @@ Organization owners (or members with `api.apps.write`) create drafts and submit.
 
 | Field | Value |
 | --- | --- |
-| MCP server URL | `https://kinexus-green.vercel.app/ai/mcp` |
-| Privacy policy | `https://kinexus-green.vercel.app/privacy` — **confirm page exists before submit** |
-| Website | `https://kinexus-green.vercel.app` |
+| MCP server URL | `https://www.kinexusapp.com/ai/mcp` |
+| Privacy policy | `https://www.kinexusapp.com/privacy` — **confirm page exists before submit** |
+| Website | `https://www.kinexusapp.com` |
 | Support | Product owner email / in-app support — **fill before submit** |
 | Terms of service | **fill HTTPS URL before submit** |
-| Docs | `https://kinexus-green.vercel.app/docs/ai-connectors` |
+| Docs | `https://www.kinexusapp.com/docs/ai-connectors` |
 
 ## Countries
 

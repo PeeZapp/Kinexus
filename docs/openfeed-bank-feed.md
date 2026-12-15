@@ -72,7 +72,7 @@ The new settings only take effect after a fresh deploy.
 
 OpenFeed will read a web page that shows the *public* half of your key (safe to share).
 
-1. Open this link in your browser: **https://kinexus-green.vercel.app/budget/bank-feed/jwks.json**
+1. Open this link in your browser: **https://www.kinexusapp.com/budget/bank-feed/jwks.json**
 2. ✅ **Working:** you see a short block of text starting with `{"keys":[{"kty":"RSA"…`
 3. ❌ **Not working:** you see an error saying the key isn't configured → go back to Step 2,
    check `OPENFEED_APP_PRIVATE_KEY` was saved, then redo Step 3.
@@ -89,12 +89,12 @@ OpenFeed will read a web page that shows the *public* half of your key (safe to 
    | --- | --- |
    | Name | `Kinexus` |
    | Description | `Household budgeting — import bank transactions to sort into budget categories.` |
-   | Website | `https://kinexus-green.vercel.app` |
-   | Privacy policy URL | `https://kinexus-green.vercel.app/privacy` |
+   | Website | `https://www.kinexusapp.com` |
+   | Privacy policy URL | `https://www.kinexusapp.com/privacy` |
    | Scopes / data requested | Tick **Banking — read** only (`openfeed-au:data:banking:read`) |
    | Authentication method | `private_key_jwt` (it may already be chosen for you) |
-   | Public key | Choose the **JWKS URL** option and paste: `https://kinexus-green.vercel.app/budget/bank-feed/jwks.json` |
-   | Post-logout redirect URI | `https://kinexus-green.vercel.app/` ← **include the slash at the end** |
+   | Public key | Choose the **JWKS URL** option and paste: `https://www.kinexusapp.com/budget/bank-feed/jwks.json` |
+   | Post-logout redirect URI | `https://www.kinexusapp.com/` ← **include the slash at the end** |
 
    If the form asks for a "redirect URI" for sign-in, you can skip it — Kinexus sends that itself.
 

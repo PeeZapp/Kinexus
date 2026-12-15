@@ -5,9 +5,9 @@
   "description": "Meal plans, fitness, and lists for your household — ask ChatGPT what’s for dinner or log a workout.",
   "author": {
     "name": "Kinexus",
-    "url": "https://kinexus-green.vercel.app"
+    "url": "https://www.kinexusapp.com"
   },
-  "homepage": "https://kinexus-green.vercel.app",
+  "homepage": "https://www.kinexusapp.com",
   "keywords": ["meals", "recipes", "fitness", "shopping", "household"],
   "extensions": {
     "com.openai": {
@@ -18,10 +18,10 @@
         "developerName": "Kinexus",
         "category": "Productivity",
         "capabilities": ["Read meal plans", "Manage shopping lists", "Log workouts", "Manage watch and wish lists"],
-        "websiteURL": "https://kinexus-green.vercel.app",
-        "supportURL": "https://kinexus-green.vercel.app",
-        "privacyPolicyURL": "https://kinexus-green.vercel.app/privacy",
-        "termsOfServiceURL": "https://kinexus-green.vercel.app/terms",
+        "websiteURL": "https://www.kinexusapp.com",
+        "supportURL": "https://www.kinexusapp.com",
+        "privacyPolicyURL": "https://www.kinexusapp.com/privacy",
+        "termsOfServiceURL": "https://www.kinexusapp.com/terms",
         "defaultPrompt": [
           "What's on my meal plan this week?",
           "What's on my shopping list this week?",

@@ -1,5 +1,5 @@
 /** Production AI-chat MCP URL — Claude must reach a public HTTPS host (never localhost). */
-export const CLAUDE_PRODUCTION_MCP_URL = 'https://kinexus-green.vercel.app/ai/mcp';
+export const CLAUDE_PRODUCTION_MCP_URL = 'https://www.kinexusapp.com/ai/mcp';
 
 export const CLAUDE_CONNECTOR_NAME = 'Kinexus';
 

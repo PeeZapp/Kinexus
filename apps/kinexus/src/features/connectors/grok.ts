@@ -1,5 +1,5 @@
 /** Production AI-chat MCP URL — Grok must reach a public HTTPS host (never localhost). */
-export const GROK_PRODUCTION_MCP_URL = 'https://kinexus-green.vercel.app/ai/mcp';
+export const GROK_PRODUCTION_MCP_URL = 'https://www.kinexusapp.com/ai/mcp';
 
 export const GROK_CONNECTOR_NAME = 'Kinexus';
 

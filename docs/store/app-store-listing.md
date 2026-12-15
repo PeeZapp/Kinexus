@@ -8,11 +8,11 @@ Everything you paste into App Store Connect and the Google Play Console. Draft f
 
 | Field | Value |
 |---|---|
-| Marketing / website URL | https://kinexus-green.vercel.app |
-| Support URL | https://kinexus-green.vercel.app/support |
-| Privacy Policy URL | https://kinexus-green.vercel.app/privacy |
-| Terms (custom EULA, Apple) | https://kinexus-green.vercel.app/terms |
-| Account deletion URL (Google) | https://kinexus-green.vercel.app/data-deletion |
+| Marketing / website URL | https://www.kinexusapp.com |
+| Support URL | https://www.kinexusapp.com/support |
+| Privacy Policy URL | https://www.kinexusapp.com/privacy |
+| Terms (custom EULA, Apple) | https://www.kinexusapp.com/terms |
+| Account deletion URL (Google) | https://www.kinexusapp.com/data-deletion |
 | Contact email | pzappft@gmail.com |
 
 When you move to a custom domain, change `SITE_URL` in `apps/kinexus/src/features/site/site.ts` and update every URL above in both consoles.

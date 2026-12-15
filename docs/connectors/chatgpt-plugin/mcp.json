@@ -3,7 +3,7 @@
   "mcpServers": {
     "kinexus": {
       "type": "streamable-http",
-      "url": "https://kinexus-green.vercel.app/ai/mcp",
+      "url": "https://www.kinexusapp.com/ai/mcp",
       "extensions": {
         "com.openai": {
           "auth": {

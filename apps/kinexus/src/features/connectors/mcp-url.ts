@@ -1,5 +1,5 @@
 /** Default hosted MCP Claude/ChatGPT/etc. can reach when local origin is not public. */
-export const DEFAULT_PUBLIC_AI_CHAT_MCP_URL = 'https://kinexus-green.vercel.app/ai/mcp';
+export const DEFAULT_PUBLIC_AI_CHAT_MCP_URL = 'https://www.kinexusapp.com/ai/mcp';
 
 export function resolvePublicWebOrigin(origins: {
   pageOrigin?: string;

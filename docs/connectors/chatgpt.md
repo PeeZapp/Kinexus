@@ -12,7 +12,7 @@ Live-checked 2026-11-10 against:
 Production MCP URL (never type this — copy from Kinexus or paste after **Copy URL**):
 
 ```
-https://kinexus-green.vercel.app/ai/mcp
+https://www.kinexusapp.com/ai/mcp
 ```
 
 ## Which plans can add a custom MCP app

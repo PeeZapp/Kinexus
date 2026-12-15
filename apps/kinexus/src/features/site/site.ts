@@ -1,5 +1,5 @@
 /** Public-site constants shared by the marketing, support, and legal pages. */
-export const SITE_URL = 'https://kinexus-green.vercel.app';
+export const SITE_URL = 'https://www.kinexusapp.com';
 export const CONTACT_EMAIL = 'pzappft@gmail.com';
 export const CONTACT_MAILTO = `mailto:${CONTACT_EMAIL}`;
 

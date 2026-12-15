@@ -53,11 +53,15 @@ export function dayMacroProgress(input: {
   burnedCalories?: number;
 }): DayMacroProgress {
   const totals = sumFoodLogMacros(input.entries);
+  const burnedCalories = clampMacro(Number(input.burnedCalories ?? 0));
+  const remaining = remainingToGoal(totals, input.goals);
+  // Train burn expands the calorie budget (eat-back), matching energyBalance vsGoal.
+  remaining.calories = Math.max(0, input.goals.calories + burnedCalories - totals.calories);
   return {
     totals,
     goals: input.goals,
-    remaining: remainingToGoal(totals, input.goals),
-    burnedCalories: clampMacro(Number(input.burnedCalories ?? 0)),
+    remaining,
+    burnedCalories,
   };
 }
 

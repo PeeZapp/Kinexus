@@ -12,6 +12,7 @@ import type {
 } from '@kinexus/domain';
 import { normalizeMacros } from '@kinexus/domain';
 
+import { localDayBounds, localDayKey } from '@/src/features/nutrition/dates';
 import { supabase } from '@/src/lib/supabase';
 
 const SHARE_COLUMNS =
@@ -332,13 +333,13 @@ export async function loadDayCaloriesBurned(input: {
   loggedOn: string;
 }): Promise<number> {
   if (!supabase) return 0;
-  const start = `${input.loggedOn}T00:00:00.000Z`;
-  const end = `${input.loggedOn}T23:59:59.999Z`;
+  const { start, end } = localDayBounds(input.loggedOn);
   const { data, error } = await supabase
     .from('workout_sessions')
     .select('calories_burned')
     .eq('household_id', input.householdId)
     .eq('user_id', input.userId)
+    .not('finished_at', 'is', null)
     .gte('started_at', start)
     .lte('started_at', end);
   if (error) throw error;
@@ -352,19 +353,20 @@ export async function loadCaloriesBurnedRange(input: {
   to: string;
 }): Promise<Record<string, number>> {
   if (!supabase) return {};
-  const start = `${input.from}T00:00:00.000Z`;
-  const end = `${input.to}T23:59:59.999Z`;
+  const { start } = localDayBounds(input.from);
+  const { end } = localDayBounds(input.to);
   const { data, error } = await supabase
     .from('workout_sessions')
     .select('calories_burned, started_at')
     .eq('household_id', input.householdId)
     .eq('user_id', input.userId)
+    .not('finished_at', 'is', null)
     .gte('started_at', start)
     .lte('started_at', end);
   if (error) throw error;
   const byDay: Record<string, number> = {};
   for (const row of data ?? []) {
-    const started = typeof row.started_at === 'string' ? row.started_at.slice(0, 10) : '';
+    const started = typeof row.started_at === 'string' ? localDayKey(row.started_at) : '';
     if (!started) continue;
     byDay[started] = (byDay[started] ?? 0) + (row.calories_burned ?? 0);
   }

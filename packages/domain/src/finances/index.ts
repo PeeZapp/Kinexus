@@ -462,10 +462,23 @@ export {
   isTradeSide,
   tradeJournalSummary,
 } from './investments';
+export {
+  allocateTradeLots,
+  buildLotMatches,
+  cgtReport,
+  financialYearLabel,
+  financialYearOf,
+  heldOverTwelveMonths,
+  parseLotMatches,
+  pickedBuyIds,
+  tradeKey,
+} from './trade-lots';
+export type { CgtReport, LotAllocation, OpenLot, TradeParcel } from './trade-lots';
 export type {
   FinanceInvestmentAlert,
   FinanceInvestmentItem,
   FinanceTradeJournalEntry,
+  TradeLotMatch,
   InvestmentAlertKind,
   InvestmentStatus,
   InvestmentVisibility,

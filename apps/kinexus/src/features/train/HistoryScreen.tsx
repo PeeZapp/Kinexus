@@ -1,12 +1,14 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useRouter, type Href } from 'expo-router';
+import { useQueryClient } from '@tanstack/react-query';
 
 import { bestForTime, formatElapsed } from '@kinexus/domain';
 
 import { ListImportWizard } from '@/src/features/lists/ListImportWizard';
 import { type ListImportWriters, workoutWeightToKg } from '@/src/features/lists/list-io-adapters';
 import { shareOrDownloadExport } from '@/src/features/lists/list-file-io';
+import { invalidateTrainBurnQueries } from '@/src/features/nutrition/use-nutrition';
 import {
   createWorkout,
   deleteFinishedSessions,
@@ -153,6 +155,7 @@ export function HistoryScreen() {
   const router = useRouter();
   const { user } = useAuth();
   const { activeHousehold } = useHousehold();
+  const queryClient = useQueryClient();
   const { weightUnit } = useUnits();
   const userId = user && !user.isDevBypass ? user.id : null;
   const [rows, setRows] = useState<FinishedSessionRow[]>([]);
@@ -274,6 +277,10 @@ export function HistoryScreen() {
     const ids = [...selectedIds];
     try {
       await deleteFinishedSessions({ userId, householdId: activeHousehold.id, sessionIds: ids });
+      await invalidateTrainBurnQueries(queryClient, {
+        householdId: activeHousehold.id,
+        userId,
+      });
       const removed = new Set(ids);
       setRows((current) => current.filter((row) => !removed.has(row.id)));
       setSelectedIds(new Set());
@@ -592,6 +599,10 @@ export function HistoryScreen() {
                             durationSec: set.durationSec,
                           })),
                         })),
+                      });
+                      await invalidateTrainBurnQueries(queryClient, {
+                        householdId: activeHousehold.id,
+                        userId,
                       });
                       setHistoryKeys(await loadHistoryDedupeKeys(userId, activeHousehold.id));
                       await refresh();

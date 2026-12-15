@@ -27,6 +27,7 @@ import {
 import { colors, radius, space } from '@/src/features/shell/theme';
 import { useExperienceMode } from '@/src/lib/experience-mode';
 import { useUnits } from '@/src/lib/use-units';
+import { useStepSave } from '@/src/features/onboarding/step-context';
 
 const FALLBACK: NutritionGoals = { calories: 2000, protein: 120, carbs: 250, fat: 65 };
 
@@ -112,6 +113,35 @@ export function GoalsScreen() {
   const presets = useMemo(() => goalPresetsForMetrics(metricsInput), [metricsInput]);
   const activePreset = presets.find((item) => goalsMatch(draft, item.goals));
   const tdee = metricsInput ? estimateTdee(metricsInput) : null;
+
+  function draftMetrics(): NutritionBodyMetrics {
+    return {
+      weightKg: displayToKg(weightText, weightUnit),
+      heightCm: displayToCm(heightText, imperialHeight),
+      sex,
+      activity,
+    };
+  }
+
+  // In setup: Next/Back saves whatever was changed here.
+  useStepSave(async () => {
+    const saved = goalsQuery.data ?? FALLBACK;
+    const goalsDirty =
+      draft.calories !== saved.calories ||
+      draft.protein !== saved.protein ||
+      draft.carbs !== saved.carbs ||
+      draft.fat !== saved.fat;
+    const metrics = draftMetrics();
+    const was = metricsQuery.data;
+    const metricsDirty = was
+      ? metrics.weightKg !== was.weightKg ||
+        metrics.heightCm !== was.heightCm ||
+        metrics.sex !== was.sex ||
+        metrics.activity !== was.activity
+      : metrics.weightKg != null || metrics.heightCm != null || metrics.sex != null;
+    if (metricsDirty) await saveMetrics.mutateAsync(metrics);
+    if (goalsDirty) await save.mutateAsync({ goals: draft, preset: activePreset?.id ?? preset ?? 'custom' });
+  });
 
   async function onSaveGoals() {
     setError(null);

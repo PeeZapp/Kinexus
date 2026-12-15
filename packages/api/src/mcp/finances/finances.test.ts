@@ -227,6 +227,7 @@ describe('finances MCP', () => {
         'get_investment_item',
         'preview_add_investment_idea',
         'list_trade_journal',
+        'get_cgt_report',
         'preview_add_trade',
         'list_investment_alerts',
       ]),

@@ -18,6 +18,7 @@ import { canManageMealPlan } from '@/src/features/meals/picker-access';
 import { colors, radius, space } from '@/src/features/shell/theme';
 import { useHousehold } from '@/src/lib/household';
 import { LoadingState } from '@/src/features/shell/states';
+import { useStepSave } from '@/src/features/onboarding/step-context';
 
 export function FoodSettingsScreen() {
   const queryClient = useQueryClient();
@@ -56,6 +57,11 @@ export function FoodSettingsScreen() {
   });
 
   const dirty = useMemo(() => (prefs && query.data ? !foodPrefsEqual(prefs, query.data) : false), [prefs, query.data]);
+
+  // In setup: Next/Back saves unsaved picks, so nobody has to find the Save button.
+  useStepSave(async () => {
+    if (canEdit && dirty) await save.mutateAsync();
+  });
 
   if (!canManageMealPlan(role)) {
     return <Redirect href="/meals" />;

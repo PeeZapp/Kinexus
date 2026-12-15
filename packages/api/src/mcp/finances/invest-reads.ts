@@ -2,7 +2,11 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   canViewInvestmentItem,
   canViewTradeEntry,
+  cgtReport,
+  financialYearOf,
+  parseLotMatches,
   tradeJournalSummary,
+  type CgtReport,
   type FinanceInvestmentAlert,
   type FinanceInvestmentItem,
   type FinanceTradeJournalEntry,
@@ -68,6 +72,7 @@ export function mapTrade(row: Record<string, unknown>): FinanceTradeJournalEntry
     thesis: String(row.thesis ?? ''),
     emotions: String(row.emotions ?? ''),
     notes: String(row.notes ?? ''),
+    lotMatches: row.side === 'sell' ? parseLotMatches(row.lot_matches) : null,
     createdAt: String(row.created_at ?? ''),
     updatedAt: String(row.updated_at ?? ''),
   };
@@ -180,5 +185,32 @@ export async function listInvestmentAlerts(
   return {
     householdId,
     alerts: (data ?? []).map((row) => mapAlert(row as Record<string, unknown>)),
+  };
+}
+
+/** Capital gains for one Australian financial year (Jul–Jun), from all visible trades. */
+export async function getCgtReport(
+  client: SupabaseClient,
+  userId: string,
+  opts: { fyStart?: number; priorLosses?: number; discountRate?: number } = {},
+): Promise<{ householdId: string; report: CgtReport }> {
+  const { householdId, role } = await resolveCallerHousehold(client, userId);
+  assertCanViewFinances(role);
+  const { data, error } = await client
+    .from('finance_trade_journal')
+    .select('*')
+    .eq('household_id', householdId)
+    .order('traded_on', { ascending: true })
+    .limit(5000);
+  if (error) throw new Error(error.message);
+  const optsAccess = accessOpts(role, userId);
+  const entries = (data ?? [])
+    .map((row) => mapTrade(row as Record<string, unknown>))
+    .filter((entry) => canViewTradeEntry(entry, optsAccess));
+  const sold = entries.filter((entry) => entry.side === 'sell').map((entry) => financialYearOf(entry.tradedOn));
+  const fyStart = opts.fyStart ?? (sold.length ? Math.max(...sold) : financialYearOf(new Date().toISOString().slice(0, 10)));
+  return {
+    householdId,
+    report: cgtReport(entries, fyStart, { priorLosses: opts.priorLosses, discountRate: opts.discountRate }),
   };
 }

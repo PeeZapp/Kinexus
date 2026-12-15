@@ -17,6 +17,7 @@ import {
 import { useAuth } from '@/src/lib/auth';
 import { useHousehold } from '@/src/lib/household';
 import { useBackLink } from '@/src/lib/navigation';
+import { useStepSave } from '@/src/features/onboarding/step-context';
 
 /** Number of chosen streaming services (null while loading). */
 export function useStreamingServiceCount(): number | null {
@@ -60,7 +61,8 @@ export function StreamingServicesLink() {
   );
 }
 
-export function StreamingServicesScreen() {
+/** `embedded`: shown inside the setup wizard, without its own back link. */
+export function StreamingServicesScreen({ embedded = false }: { embedded?: boolean } = {}) {
   const back = useBackLink('/settings/preferences' as Href, 'Preferences');
   const { user } = useAuth();
   const { activeHousehold } = useHousehold();
@@ -73,6 +75,8 @@ export function StreamingServicesScreen() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const queue = useRef(Promise.resolve());
+  // In setup: Next waits for the last toggle to finish saving.
+  useStepSave(() => queue.current);
 
   useEffect(() => {
     if (!user) {
@@ -161,8 +165,8 @@ export function StreamingServicesScreen() {
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      <BackLink label={back.label} onPress={back.onPress} />
-      <Text style={styles.title}>Streaming services</Text>
+      {embedded ? null : <BackLink label={back.label} onPress={back.onPress} />}
+      {embedded ? null : <Text style={styles.title}>Streaming services</Text>}
 
       <Text style={styles.section}>RECOMMENDATIONS</Text>
       <View style={styles.pills}>

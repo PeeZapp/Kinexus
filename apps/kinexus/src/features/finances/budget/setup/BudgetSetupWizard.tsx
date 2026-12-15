@@ -132,6 +132,8 @@ export function BudgetSetupWizard({
   bankFeed,
   seed,
   onClose,
+  finishLabel = 'Go to budget',
+  onFinished,
 }: {
   visible: boolean;
   finances: Finances;
@@ -139,6 +141,10 @@ export function BudgetSetupWizard({
   /** Start from this state at the first screen (Redo setup) instead of resuming. */
   seed?: SetupState | null;
   onClose: () => void;
+  /** Last button. The onboarding wizard uses "Continue" to move to its next step. */
+  finishLabel?: string;
+  /** Runs instead of onClose when the finished screen's button is pressed. */
+  onFinished?: () => void;
 }) {
   const { mode } = useExperienceMode();
   const desktop = mode === 'desktop';
@@ -493,7 +499,7 @@ export function BudgetSetupWizard({
         void finish();
         return;
       case 'finished':
-        onClose();
+        (onFinished ?? onClose)();
         return;
       default:
         go(nextScreen(screen, state.source));
@@ -600,7 +606,7 @@ export function BudgetSetupWizard({
       case 'summary':
         return { label: 'Finish' };
       case 'finished':
-        return { label: 'Go to budget' };
+        return { label: finishLabel };
       default:
         return { label: 'Next' };
     }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useQueryClient } from '@tanstack/react-query';
 import { useRouter, type Href } from 'expo-router';
 
 import {
@@ -103,6 +104,7 @@ import {
   saveSessionFocusSetId,
 } from '@/src/features/train/session-focus';
 import { useCreator } from '@/src/features/creators/use-creator';
+import { invalidateTrainBurnQueries } from '@/src/features/nutrition/use-nutrition';
 import { Badge, Choice, EffortBadge, ExerciseSteps, Field, MediaGallery, NoteLine, Pill, Segmented, TrainButton, TrainPage } from '@/src/features/train/ui';
 import { ErrorBanner } from '@/src/features/shell/states';
 import { colors, radius } from '@/src/features/shell/theme';
@@ -282,6 +284,7 @@ export function SessionScreen({
   const narrow = width < 420;
   const { user } = useAuth();
   const { activeHousehold, people, role } = useHousehold();
+  const queryClient = useQueryClient();
   const { weightUnit } = useUnits();
   const creator = useCreator();
   const userId = user && !user.isDevBypass ? user.id : null;
@@ -1550,6 +1553,10 @@ export function SessionScreen({
         records,
         workoutId: linkedWorkoutId,
         timing: finishTiming(),
+      });
+      await invalidateTrainBurnQueries(queryClient, {
+        householdId: activeHousehold.id,
+        userId,
       });
       await clearSessionFocusSetId(sessionId);
       if (score !== null && activeHousehold && linkedWorkoutId) {

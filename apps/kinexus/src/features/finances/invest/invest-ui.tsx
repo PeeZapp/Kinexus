@@ -1,16 +1,21 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
   INVESTMENT_STATUSES,
   TRADE_SIDES,
+  allocateTradeLots,
+  buildLotMatches,
   formatMoney,
   investmentStatusLabel,
+  parseMoney,
   type FinanceInvestmentItem,
   type FinanceTradeJournalEntry,
   type InvestmentAlertKind,
   type InvestmentStatus,
   type InvestmentVisibility,
+  type OpenLot,
+  type TradeLotMatch,
   type TradeSide,
 } from '@kinexus/domain';
 
@@ -58,6 +63,12 @@ export function ideaLabel(item: Pick<FinanceInvestmentItem, 'symbol' | 'title'>)
 
 export function tradeLabel(entry: Pick<FinanceTradeJournalEntry, 'symbol'>, item?: Pick<FinanceInvestmentItem, 'symbol' | 'title'> | null): string {
   return entry.symbol || (item ? ideaLabel(item) : 'Trade');
+}
+
+function shortDate(iso: string): string {
+  const date = new Date(`${iso}T00:00:00`);
+  if (Number.isNaN(date.getTime())) return iso;
+  return date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 export function SectionLabel({ children }: { children: string }) {
@@ -250,6 +261,8 @@ export function TradeSheet({
   visible,
   entry,
   items,
+  trades = [],
+  currency = 'AUD',
   lockedItemId,
   busy,
   error,
@@ -261,6 +274,9 @@ export function TradeSheet({
   visible: boolean;
   entry: FinanceTradeJournalEntry | null;
   items: readonly FinanceInvestmentItem[];
+  /** Existing trades: a new sell picks from the positions they leave open. */
+  trades?: readonly FinanceTradeJournalEntry[];
+  currency?: string;
   /** Pre-links a new trade to an idea and hides the idea picker. */
   lockedItemId?: string | null;
   busy?: boolean;
@@ -281,9 +297,25 @@ export function TradeSheet({
   const [emotions, setEmotions] = useState('');
   const [notes, setNotes] = useState('');
   const [visibility, setVisibility] = useState<InvestmentVisibility>('household');
+  const [pickedIds, setPickedIds] = useState<string[]>([]);
+  const [pickError, setPickError] = useState<string | null>(null);
+
+  // Lots open before this trade: an edited sell gets back the parcels it used.
+  const openLots = useMemo(() => {
+    const others = entry ? trades.filter((trade) => trade.id !== entry.id) : trades;
+    const lockedItem = lockedItemId ? items.find((item) => item.id === lockedItemId) ?? null : null;
+    return allocateTradeLots(others).openLots.filter(
+      (lot) =>
+        !lockedItemId ||
+        lot.buy.itemId === lockedItemId ||
+        (lockedItem?.symbol != null && lot.key === lockedItem.symbol.toUpperCase()),
+    );
+  }, [entry, trades, lockedItemId, items]);
 
   useEffect(() => {
     if (!visible) return;
+    setPickedIds(entry?.side === 'sell' ? (entry.lotMatches ?? []).map((match) => match.buyId) : []);
+    setPickError(null);
     const preset = !entry && lockedItemId ? items.find((item) => item.id === lockedItemId) ?? null : null;
     setItemId(entry?.itemId ?? preset?.id ?? null);
     setSymbol(entry?.symbol ?? preset?.symbol ?? '');
@@ -306,8 +338,52 @@ export function TradeSheet({
     if (!entry) setVisibility(next.visibility);
   }
 
+  const lotsInRange = openLots.filter((lot) => !tradedOn || lot.buy.tradedOn <= tradedOn);
+  const pickedLots = lotsInRange.filter((lot) => pickedIds.includes(lot.buy.id));
+  const pickedKey = pickedLots[0]?.key ?? null;
+
+  function lotLabel(lot: OpenLot): string {
+    const idea = lot.buy.itemId ? items.find((item) => item.id === lot.buy.itemId) : null;
+    return lot.buy.symbol || (idea ? ideaLabel(idea) : lot.key);
+  }
+
+  function toggleLot(lot: OpenLot) {
+    setPickError(null);
+    const next = pickedIds.includes(lot.buy.id)
+      ? pickedLots.filter((picked) => picked.buy.id !== lot.buy.id)
+      : [...pickedLots, lot];
+    setPickedIds(next.map((picked) => picked.buy.id));
+    if (next.length === 0) return;
+    const first = next[0].buy;
+    const idea = first.itemId ? items.find((item) => item.id === first.itemId) ?? null : null;
+    setSymbol(first.symbol ?? '');
+    setItemId(first.itemId);
+    setQty(String(Math.round(next.reduce((sum, picked) => sum + picked.remaining, 0) * 1e6) / 1e6));
+    if (!entry) {
+      setVisibility(first.visibility);
+      if (idea?.lastPrice != null && !price.trim()) setPrice(String(idea.lastPrice));
+    }
+  }
+
+  function save() {
+    let lotMatches: TradeLotMatch[] | null = null;
+    if (side === 'sell' && pickedLots.length > 0) {
+      try {
+        lotMatches = buildLotMatches(pickedLots, parseMoney(qty) ?? 0);
+      } catch (err) {
+        setPickError(err instanceof Error ? err.message : 'Check the quantity');
+        return;
+      }
+    }
+    void onSave({ itemId, symbol, side, qty, price, fees, tradedOn, thesis, emotions, notes, visibility, lotMatches });
+  }
+
   const locked = Boolean(readOnly);
-  const showIdeas = !lockedItemId && items.length > 0;
+  const choosingLots = !locked && side === 'sell';
+  const lotsPicked = choosingLots && pickedLots.length > 0;
+  const showIdeas = !lockedItemId && items.length > 0 && !lotsPicked;
+  // A new sell starts from its parcels; the form follows once one is picked.
+  const hideForm = choosingLots && !entry && !lotsPicked;
 
   return (
     <Sheet visible={visible} title={entry ? 'Edit trade' : 'Log trade'} onClose={onClose}>
@@ -321,12 +397,57 @@ export function TradeSheet({
                 label={option === 'buy' ? 'Buy' : 'Sell'}
                 active={side === option}
                 disabled={locked}
-                onPress={() => setSide(option)}
+                onPress={() => {
+                  setSide(option);
+                  setPickedIds([]);
+                  setPickError(null);
+                }}
               />
             ))}
           </TileGrid>
         </View>
-        <Field label="Symbol" value={symbol} onChangeText={setSymbol} placeholder="CBA" autoCapitalize="characters" editable={!locked} />
+        {choosingLots ? (
+          <View style={styles.section}>
+            <SectionLabel>Parcels</SectionLabel>
+            {lotsInRange.length === 0 ? (
+              <Text style={investStyles.meta}>No open buys.</Text>
+            ) : (
+              lotsInRange.map((lot) => {
+                const active = pickedIds.includes(lot.buy.id);
+                const other = pickedKey != null && lot.key !== pickedKey;
+                return (
+                  <Pressable
+                    key={lot.buy.id}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: active, disabled: other }}
+                    disabled={other}
+                    onPress={() => toggleLot(lot)}
+                    style={({ pressed }) => [
+                      styles.position,
+                      active && styles.positionActive,
+                      other && styles.positionDim,
+                      pressed && styles.pressed,
+                    ]}>
+                    <View style={investStyles.rowCopy}>
+                      <Text style={investStyles.symbol} numberOfLines={1}>
+                        {lotLabel(lot)}
+                      </Text>
+                      <Text style={investStyles.meta} numberOfLines={1}>
+                        {shortDate(lot.buy.tradedOn)} · {lot.remaining} @ {formatMoney(lot.unitCost, currency)}
+                      </Text>
+                    </View>
+                    <Text style={active ? styles.change : investStyles.value}>
+                      {active ? '✓' : formatMoney(lot.remaining * lot.unitCost, currency)}
+                    </Text>
+                  </Pressable>
+                );
+              })
+            )}
+          </View>
+        ) : null}
+        {hideForm ? null : (
+          <>
+        <Field label="Symbol" value={symbol} onChangeText={setSymbol} placeholder="CBA" autoCapitalize="characters" editable={!locked && !lotsPicked} />
         {locked ? (
           <Field label="Date" value={tradedOn} onChangeText={setTradedOn} editable={false} />
         ) : (
@@ -371,14 +492,16 @@ export function TradeSheet({
         <Field label="Thesis" value={thesis} onChangeText={setThesis} multiline autoCapitalize="sentences" editable={!locked} />
         <Field label="Emotions" value={emotions} onChangeText={setEmotions} autoCapitalize="sentences" editable={!locked} />
         <Field label="Notes" value={notes} onChangeText={setNotes} multiline autoCapitalize="sentences" editable={!locked} />
-        <ErrorText message={error ?? null} />
-        {locked ? null : (
+          </>
+        )}
+        <ErrorText message={pickError ?? error ?? null} />
+        {locked || hideForm ? null : (
           <>
             <Btn
               label={entry ? 'Save' : 'Log trade'}
               busy={busy}
               disabled={!qty.trim() || !price.trim() || (!symbol.trim() && !itemId)}
-              onPress={() => void onSave({ itemId, symbol, side, qty, price, fees, tradedOn, thesis, emotions, notes, visibility })}
+              onPress={save}
             />
             {entry && onDelete ? <Btn label="Remove" variant="danger" onPress={() => void onDelete()} disabled={busy} /> : null}
           </>
@@ -423,6 +546,21 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   cell: { flex: 1, minWidth: 96 },
   cellWide: { flexGrow: 2, flexBasis: 160 },
+  position: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    minHeight: 56,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.bgHover,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  positionActive: { borderColor: colors.accent, backgroundColor: colors.accentSoft },
+  positionDim: { opacity: 0.4 },
+  change: { color: colors.accent, fontSize: 13, fontWeight: '700' },
   sectionLabel: {
     color: colors.textDim,
     fontSize: 12,

@@ -19,6 +19,7 @@ export type Database = {
           nav_primary_modules: string[] | null;
           enabled_modules: string[] | null;
           module_page_prefs: Record<string, string[]> | null;
+          setup_state: Json | null;
           created_at: string;
           updated_at: string;
         };
@@ -32,6 +33,7 @@ export type Database = {
           nav_primary_modules?: string[] | null;
           enabled_modules?: string[] | null;
           module_page_prefs?: Record<string, string[]> | null;
+          setup_state?: Json | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -44,6 +46,7 @@ export type Database = {
           nav_primary_modules?: string[] | null;
           enabled_modules?: string[] | null;
           module_page_prefs?: Record<string, string[]> | null;
+          setup_state?: Json | null;
           updated_at?: string;
         };
         Relationships: [];
@@ -3408,6 +3411,7 @@ export type Database = {
           thesis: string;
           emotions: string;
           notes: string;
+          lot_matches: Json | null;
           created_at: string;
           updated_at: string;
         };
@@ -3426,6 +3430,7 @@ export type Database = {
           thesis?: string;
           emotions?: string;
           notes?: string;
+          lot_matches?: Json | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -3441,6 +3446,7 @@ export type Database = {
           thesis?: string;
           emotions?: string;
           notes?: string;
+          lot_matches?: Json | null;
         };
         Relationships: [
           {
@@ -3570,12 +3576,6 @@ export type Database = {
         };
         Relationships: [];
       };
-      finance_metal_holdings: {
-        Row: {
-          id: string;
-          household_id: string;
-          created_by: string | null;
-          metal: 'gold' | 'silver' | 'platinum' | 'palladium';
       finance_crypto_wallets: {
         Row: {
           id: string;
@@ -3647,6 +3647,12 @@ export type Database = {
         };
         Relationships: [];
       };
+      finance_metal_holdings: {
+        Row: {
+          id: string;
+          household_id: string;
+          created_by: string | null;
+          metal: 'gold' | 'silver' | 'platinum' | 'palladium';
           name: string | null;
           weight: number;
           unit: 'oz' | 'g' | 'kg';

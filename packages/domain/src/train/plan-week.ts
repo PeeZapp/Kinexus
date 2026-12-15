@@ -238,7 +238,43 @@ export async function handleListTrainingPlansByWeek(
     .map((row: unknown) => (row && typeof row === 'object' ? mapPlanRow(row as Record<string, unknown>) : null))
     .filter((plan: TrainingPlanWeekRow | null): plan is TrainingPlanWeekRow => Boolean(plan));
 
-  return { status: 200, body: { plans } };
+  return { status: 200, body: { plans: await dropStrangerGlobalDays(client, plans, input) } };
+}
+
+/**
+ * RLS lets any signed-in user read 'global' (Everyone) days so they can be viewed on a
+ * creator's profile. The week plan is personal: only keep Everyone days from yourself,
+ * your household, or accepted train buddies.
+ */
+async function dropStrangerGlobalDays(
+  client: PlanWeekDbClient,
+  plans: TrainingPlanWeekRow[],
+  input: { householdId: string; authUserId: string },
+): Promise<TrainingPlanWeekRow[]> {
+  const isStranger = (plan: TrainingPlanWeekRow) =>
+    plan.ownerId !== input.authUserId && plan.householdId !== input.householdId;
+  const needsCheck = plans.some(
+    (plan) =>
+      isStranger(plan) &&
+      (plan.visibility === 'global' || plan.days.some((day) => day.visibility === 'global')),
+  );
+  if (!needsCheck) return plans;
+
+  const buddyIds = new Set<string>();
+  const buddies = await client
+    .from('train_buddies')
+    .select('requester_id, addressee_id')
+    .eq('status', 'accepted')
+    .or(`requester_id.eq.${input.authUserId},addressee_id.eq.${input.authUserId}`);
+  for (const row of (buddies.data ?? []) as { requester_id: string; addressee_id: string }[]) {
+    buddyIds.add(row.requester_id === input.authUserId ? row.addressee_id : row.requester_id);
+  }
+
+  return plans.flatMap((plan) => {
+    if (!isStranger(plan) || buddyIds.has(plan.ownerId)) return [plan];
+    const days = plan.days.filter((day) => day.visibility !== 'global');
+    return days.length > 0 ? [{ ...plan, days }] : [];
+  });
 }
 
 export type UpdateTrainingPlanVisibilityResult =

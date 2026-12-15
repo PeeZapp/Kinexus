@@ -255,6 +255,8 @@ export function InvestDetailScreen({ itemId }: { itemId: string }) {
         visible={tradeOpen}
         entry={editingTrade}
         items={invest.items}
+        trades={trades}
+        currency={item.currency}
         lockedItemId={item.id}
         busy={busy}
         error={actionError}

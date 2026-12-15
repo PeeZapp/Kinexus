@@ -11,12 +11,14 @@ import {
   isAsxSymbol,
   normalizeAsxSymbol,
   parseMoney,
+  pickedBuyIds,
   type FinanceInvestmentAlert,
   type FinanceInvestmentItem,
   type FinanceTradeJournalEntry,
   type InvestmentAlertKind,
   type InvestmentStatus,
   type InvestmentVisibility,
+  type TradeLotMatch,
   type TradeSide,
 } from '@kinexus/domain';
 
@@ -65,6 +67,8 @@ export type TradeDraft = {
   emotions: string;
   notes: string;
   visibility: InvestmentVisibility;
+  /** Sells: the buy parcels being closed. */
+  lotMatches: TradeLotMatch[] | null;
 };
 
 export function todayIso(): string {
@@ -369,6 +373,10 @@ export function useInvestSync() {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(tradedOn) || Number.isNaN(Date.parse(tradedOn))) {
         throw new Error('Use a date like 2026-11-15');
       }
+      const lotMatches = draft.side === 'sell' && draft.lotMatches?.length ? draft.lotMatches : null;
+      if (lotMatches && lotMatches.reduce((sum, match) => sum + match.qty, 0) > qty + 1e-9) {
+        throw new Error('Parcels add up to more than the quantity');
+      }
       return {
         visibility: draft.visibility,
         item_id: draft.itemId,
@@ -381,6 +389,7 @@ export function useInvestSync() {
         thesis: draft.thesis.trim(),
         emotions: draft.emotions.trim(),
         notes: draft.notes.trim(),
+        lot_matches: lotMatches,
       };
     },
     [items],
@@ -416,11 +425,12 @@ export function useInvestSync() {
   const deleteTrade = useCallback(
     async (id: string) => {
       if (!householdId || !supabase) throw new Error('Not ready');
+      if (pickedBuyIds(tradesQuery.data ?? []).has(id)) throw new Error('A sell is matched to this buy. Change that sell first.');
       const { error } = await supabase.from('finance_trade_journal').delete().eq('id', id);
       throwIfError(error);
       await queryClient.invalidateQueries({ queryKey: tradesKey(householdId) });
     },
-    [householdId, queryClient],
+    [householdId, queryClient, tradesQuery.data],
   );
 
   const loading =

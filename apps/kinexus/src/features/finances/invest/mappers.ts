@@ -2,6 +2,7 @@ import type { Database } from '@kinexus/db';
 import {
   isInvestmentStatus,
   isTradeSide,
+  parseLotMatches,
   INVESTMENT_ALERT_KINDS,
   type FinanceInvestmentAlert,
   type FinanceInvestmentItem,
@@ -85,6 +86,7 @@ export function tradeFromRow(row: TradeRow): FinanceTradeJournalEntry {
     thesis: row.thesis ?? '',
     emotions: row.emotions ?? '',
     notes: row.notes ?? '',
+    lotMatches: row.side === 'sell' ? parseLotMatches(row.lot_matches) : null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

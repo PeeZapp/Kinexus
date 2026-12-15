@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { AiKeyConnectNudge } from '@/src/features/ai/AiKeyConnectNudge';
 import { AiChatConnectNudge } from '@/src/features/connectors/AiChatConnectNudge';
+import { SetupNudge } from '@/src/features/onboarding/SetupNudge';
 import { HouseholdGate } from '@/src/features/household/HouseholdGate';
 import { ListsBackProvider } from '@/src/features/stash/ListsBackContext';
 import { StashSubnav } from '@/src/features/stash/StashSubnav';
@@ -14,6 +15,7 @@ export default function ListsLayout() {
       <ListsBackProvider>
         <View style={styles.root}>
           <StashSubnav />
+          <SetupNudge sections={['lists']} />
           <AiChatConnectNudge section="lists" />
           <AiKeyConnectNudge section="lists" />
           <View style={styles.body}>

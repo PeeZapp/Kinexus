@@ -6,6 +6,7 @@ import {
   canEditTradeEntry,
   isInvestmentStatus,
   isTradeSide,
+  type TradeLotMatch,
   type InvestmentStatus,
   type InvestmentVisibility,
   type TradeSide,
@@ -53,6 +54,7 @@ export type InvestWriteAction =
       emotions: string;
       notes: string;
       visibility: InvestmentVisibility;
+      lotMatches: TradeLotMatch[] | null;
     }
   | {
       action: 'update_trade';
@@ -222,6 +224,7 @@ export async function previewAddTrade(
     emotions?: string;
     notes?: string;
     visibility?: string;
+    lotMatches?: { buyId: string; qty: number }[] | null;
   },
 ): Promise<PreviewResult> {
   const { householdId, role } = await resolveCallerHousehold(caller.client, caller.userId);
@@ -242,6 +245,30 @@ export async function previewAddTrade(
   }
   if (itemId) await getInvestmentItem(caller.client, caller.userId, itemId);
 
+  let lotMatches: TradeLotMatch[] | null = null;
+  if (input.side === 'sell' && input.lotMatches?.length) {
+    lotMatches = input.lotMatches.filter((match) => match.buyId && match.qty > 0);
+    const total = lotMatches.reduce((sum, match) => sum + match.qty, 0);
+    if (total > input.qty + 1e-9) {
+      return { kind: 'blocked', summary: 'Too many parcels', message: 'lotMatches qty adds up to more than qty' };
+    }
+    const { data: buys, error: buysError } = await caller.client
+      .from('finance_trade_journal')
+      .select('id, side, traded_on')
+      .eq('household_id', householdId)
+      .in('id', lotMatches.map((match) => match.buyId));
+    if (buysError) throw new Error(buysError.message);
+    const ok = new Set(
+      (buys ?? [])
+        .filter((row) => row.side === 'buy' && String(row.traded_on).slice(0, 10) <= input.tradedOn)
+        .map((row) => String(row.id)),
+    );
+    const bad = lotMatches.find((match) => !ok.has(match.buyId));
+    if (bad) {
+      return { kind: 'blocked', summary: 'Unknown parcel', message: `${bad.buyId} is not a buy on or before tradedOn` };
+    }
+  }
+
   return savePreview(
     caller,
     householdId,
@@ -259,8 +286,9 @@ export async function previewAddTrade(
       emotions: (input.emotions ?? '').slice(0, 1000),
       notes: (input.notes ?? '').slice(0, 4000),
       visibility: input.visibility === 'private' ? 'private' : 'household',
+      lotMatches,
     },
-    `Log ${input.side} ${input.qty} @ ${input.price}`,
+    `Log ${input.side} ${input.qty} @ ${input.price}${lotMatches ? ` against ${lotMatches.length} parcel(s)` : ''}`,
     ['Insert finance_trade_journal row'],
   );
 }
@@ -356,6 +384,18 @@ export async function previewRemoveTrade(
   if (!canEditTradeEntry(entry, { role: asHouseholdRole(role), userId: caller.userId })) {
     return { kind: 'blocked', summary: 'Cannot remove', message: 'You cannot delete this trade' };
   }
+  if (entry.side === 'buy') {
+    const { data: pickers, error: pickError } = await caller.client
+      .from('finance_trade_journal')
+      .select('id')
+      .eq('household_id', householdId)
+      .contains('lot_matches', [{ buyId: entry.id }])
+      .limit(1);
+    if (pickError) throw new Error(pickError.message);
+    if (pickers?.length) {
+      return { kind: 'blocked', summary: 'Buy is matched', message: 'A sell is matched to this buy; change that sell first' };
+    }
+  }
   return savePreview(
     caller,
     householdId,
@@ -444,6 +484,7 @@ async function executeWrite(
         emotions: payload.emotions,
         notes: payload.notes,
         visibility: payload.visibility,
+        lot_matches: payload.side === 'sell' ? payload.lotMatches ?? null : null,
       });
       if (error) throw new Error(error.message);
       return { affectedIds: [id], result: { entryId: id } };

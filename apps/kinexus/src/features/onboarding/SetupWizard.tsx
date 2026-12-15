@@ -11,12 +11,13 @@ import { useModulePrefs } from '@/src/lib/use-module-prefs';
 import { useOnboardingProgress } from './progress';
 import { sectionsFor, type SectionKey } from './sections';
 import { SectionBody } from './steps';
+import { StepScopeProvider, useStepScope } from './step-context';
 
 export const SETUP_HUB_HREF = '/settings/setup' as Href;
 
 /**
  * Full setup flow. `single` runs one section and returns to the Settings hub.
- * Not auto-opened yet: reachable from Settings → Setup while under test.
+ * New sign-ups reach it from the first-run prompt; anyone can re-run it from Settings → Setup.
  */
 export function SetupWizard({ startAt, single }: { startAt?: SectionKey; single?: boolean }) {
   const router = useRouter();
@@ -31,6 +32,19 @@ export function SetupWizard({ startAt, single }: { startAt?: SectionKey; single?
     [activeHousehold, prefs.enabledKeys, role],
   );
   const [current, setCurrent] = useState<SectionKey | 'done'>(startAt ?? 'welcome');
+  const step = useStepScope(current === 'done' ? 'welcome' : current);
+  const [leaving, setLeaving] = useState(false);
+
+  /** Save whatever the step has open, then move. Stays put if a save failed (the step shows why). */
+  const leave = async (move: () => void) => {
+    if (leaving) return;
+    setLeaving(true);
+    try {
+      if (await step.flush()) move();
+    } finally {
+      setLeaving(false);
+    }
+  };
 
   // A section can drop out (module turned off); land on the nearest one still shown.
   const loaded = isReady && prefs.ready && ready;
@@ -49,23 +63,27 @@ export function SetupWizard({ startAt, single }: { startAt?: SectionKey; single?
 
   const index = sections.findIndex((s) => s.key === current);
   const section = index >= 0 ? sections[index] : null;
-  const exit = () => router.navigate(SETUP_HUB_HREF);
+  const exit = () => (single && router.canGoBack() ? router.back() : router.navigate(SETUP_HUB_HREF));
 
-  const advance = (status: 'done' | 'skipped') => {
-    if (!section) return;
-    mark(section.key, status);
-    if (single) return exit();
-    setCurrent(sections[index + 1]?.key ?? 'done');
-  };
-
-  const skipSection = () => {
-    if (single || !section) return exit();
-    // "Skip all": mark everything left as skipped and finish.
-    sections.slice(index).forEach((s) => {
-      if (!progress.sections[s.key]) mark(s.key, 'skipped');
+  const advance = (status: 'done' | 'skipped') =>
+    void leave(() => {
+      if (!section) return;
+      mark(section.key, status);
+      if (single) return exit();
+      setCurrent(sections[index + 1]?.key ?? 'done');
     });
-    setCurrent('done');
-  };
+
+  const goTo = (key: SectionKey) => void leave(() => setCurrent(key));
+
+  const skipSection = () =>
+    void leave(() => {
+      if (single || !section) return exit();
+      // "Skip all": mark everything left as skipped and finish.
+      sections.slice(index).forEach((s) => {
+        if (!progress.sections[s.key]) mark(s.key, 'skipped');
+      });
+      setCurrent('done');
+    });
 
   const rail = (
     <View style={[styles.rail, !desktop && styles.railMobile]}>
@@ -75,7 +93,7 @@ export function SetupWizard({ startAt, single }: { startAt?: SectionKey; single?
         return (
           <Pressable
             key={s.key}
-            onPress={() => setCurrent(s.key)}
+            onPress={() => goTo(s.key)}
             accessibilityRole="tab"
             accessibilityState={{ selected: active }}
             accessibilityLabel={s.title}
@@ -133,24 +151,31 @@ export function SetupWizard({ startAt, single }: { startAt?: SectionKey; single?
           <Text style={styles.count}>
             {index + 1}/{sections.length}
           </Text>
-          <Pressable onPress={exit} accessibilityRole="button" style={({ pressed }) => pressed && styles.pressed}>
+          <Pressable onPress={() => void leave(exit)} accessibilityRole="button" style={({ pressed }) => pressed && styles.pressed}>
             <Text style={styles.exit}>Exit</Text>
           </Pressable>
         </View>
         {!desktop ? rail : null}
         <View style={styles.body}>
-          <SectionBody section={section.key} prefs={prefs} />
+          <StepScopeProvider value={step.value}>
+            <SectionBody section={section.key} prefs={prefs} onComplete={() => advance('done')} />
+          </StepScopeProvider>
         </View>
         <View style={styles.footer}>
           {!single && index > 0 ? (
-            <Btn label="Back" variant="ghost" compact onPress={() => setCurrent(sections[index - 1].key)} />
+            <Btn label="Back" variant="ghost" compact disabled={leaving} onPress={() => goTo(sections[index - 1].key)} />
           ) : (
             <View />
           )}
           <View style={styles.footerRight}>
-            <Btn label={single ? 'Cancel' : 'Skip all'} variant="ghost" compact onPress={skipSection} />
-            <Btn label="Skip" variant="secondary" compact onPress={() => advance('skipped')} />
-            <Btn label={single || index === sections.length - 1 ? 'Done' : 'Next'} compact onPress={() => advance('done')} />
+            <Btn label={single ? 'Cancel' : 'Skip all'} variant="ghost" compact disabled={leaving} onPress={single ? exit : skipSection} />
+            <Btn label="Skip" variant="secondary" compact disabled={leaving} onPress={() => advance('skipped')} />
+            <Btn
+              label={single || index === sections.length - 1 ? 'Done' : 'Next'}
+              compact
+              busy={leaving}
+              onPress={() => advance('done')}
+            />
           </View>
         </View>
       </View>

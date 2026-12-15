@@ -1,3 +1,4 @@
+import { router, type Href } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -89,11 +90,12 @@ export function InvestJournalScreen() {
     <>
       <FinancesChrome desktop={desktop} kicker="Trades" title="Journal">
         <ErrorText message={invest.error ? actionErrorMessage(invest.error) : actionError} />
-        {invest.canWrite ? (
-          <View style={investStyles.actions}>
-            <Btn label="Log trade" onPress={() => openSheet(null)} disabled={!invest.online} />
-          </View>
-        ) : null}
+        <View style={investStyles.actions}>
+          {invest.canWrite ? <Btn label="Log trade" onPress={() => openSheet(null)} disabled={!invest.online} /> : null}
+          {invest.trades.some((entry) => entry.side === 'sell') ? (
+            <Btn label="Tax report" variant="secondary" onPress={() => router.push('/finances/journal/tax' as Href)} />
+          ) : null}
+        </View>
         {invest.trades.length === 0 ? (
           <EmptyState
             title="No trades yet"
@@ -185,6 +187,8 @@ export function InvestJournalScreen() {
         visible={sheetOpen}
         entry={editing}
         items={invest.items}
+        trades={invest.trades}
+        currency={currency}
         busy={busy}
         error={actionError}
         readOnly={editing ? !invest.canEditTrade(editing) : !invest.canWrite}

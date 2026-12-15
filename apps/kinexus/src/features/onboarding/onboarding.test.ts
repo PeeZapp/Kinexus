@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { applyAiFirst, isAiFirst } from './ai-first';
-import { parseProgress } from './progress-model';
+import { mergeLocalProgress, parseProgress, shouldNudge } from './progress-model';
 import { sectionsFor } from './sections';
 
 describe('sectionsFor', () => {
@@ -44,8 +44,40 @@ describe('ai-first', () => {
 describe('parseProgress', () => {
   it('drops unknown statuses', () => {
     expect(parseProgress({ sections: { ai: 'done', x: 'nope' }, finishedAt: 5 })).toEqual({
+      choice: null,
       sections: { ai: 'done' },
       finishedAt: null,
+      dismissed: [],
     });
+  });
+
+  it('treats a missing row as never asked', () => {
+    expect(parseProgress(null).choice).toBeNull();
+    expect(parseProgress({ choice: 'existing' }).choice).toBe('existing');
+  });
+});
+
+describe('mergeLocalProgress', () => {
+  it('keeps server statuses over local ones', () => {
+    const server = parseProgress({ choice: 'existing', sections: { ai: 'skipped' } });
+    const local = parseProgress({ sections: { ai: 'done', train: 'done' }, finishedAt: '2026-12-01' });
+    const merged = mergeLocalProgress(server, local);
+    expect(merged.sections).toEqual({ ai: 'skipped', train: 'done' });
+    expect(merged.choice).toBe('existing');
+    expect(merged.finishedAt).toBe('2026-12-01');
+  });
+});
+
+describe('shouldNudge', () => {
+  it('never nudges pre-wizard accounts or unanswered prompts', () => {
+    expect(shouldNudge(parseProgress({ choice: 'existing' }), 'train')).toBe(false);
+    expect(shouldNudge(parseProgress({}), 'train')).toBe(false);
+  });
+
+  it('nudges skipped sections until done or dismissed', () => {
+    expect(shouldNudge(parseProgress({ choice: 'skipped' }), 'train')).toBe(true);
+    expect(shouldNudge(parseProgress({ choice: 'wizard', sections: { train: 'skipped' } }), 'train')).toBe(true);
+    expect(shouldNudge(parseProgress({ choice: 'wizard', sections: { train: 'done' } }), 'train')).toBe(false);
+    expect(shouldNudge(parseProgress({ choice: 'skipped', dismissed: ['train'] }), 'train')).toBe(false);
   });
 });

@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type {
   BodyMetricsInput,
   FoodLogDraft,
@@ -51,6 +51,18 @@ export function nutritionGoalsKey(householdId: string, personId: string | null) 
 
 export function burnedKey(householdId: string, userId: string, loggedOn: string) {
   return ['nutrition', 'burned', householdId, userId, loggedOn] as const;
+}
+
+/** After a train session finishes / imports — refresh nutrition burn + Today HUD. */
+export async function invalidateTrainBurnQueries(
+  queryClient: QueryClient,
+  input: { householdId: string; userId: string },
+) {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: ['nutrition', 'burned', input.householdId, input.userId] }),
+    queryClient.invalidateQueries({ queryKey: ['nutrition', 'week', input.householdId] }),
+    queryClient.invalidateQueries({ queryKey: ['today-nutrition', input.householdId] }),
+  ]);
 }
 
 export function stepsKey(householdId: string, personId: string, loggedOn: string) {

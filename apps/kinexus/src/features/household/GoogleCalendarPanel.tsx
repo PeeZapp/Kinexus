@@ -12,6 +12,7 @@ import {
 import { Btn, Card, ErrorText } from '@/src/features/household/ui';
 import { colors } from '@/src/features/shell/theme';
 import { useHousehold } from '@/src/lib/household';
+import { markSetupReturn, useSetupSection } from '@/src/features/onboarding/step-context';
 
 function canConnectGoogle(role: string | null | undefined): boolean {
   return role === 'owner' || role === 'admin' || role === 'adult';
@@ -82,6 +83,7 @@ function AccountBlock({
 }
 
 export function GoogleCalendarPanel({ fill = false }: { fill?: boolean } = {}) {
+  const setupSection = useSetupSection();
   const { role, activeHousehold } = useHousehold();
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
@@ -130,6 +132,8 @@ export function GoogleCalendarPanel({ fill = false }: { fill?: boolean } = {}) {
     try {
       const url = await startGoogleCalendarConnect();
       if (Platform.OS === 'web') {
+        // Started from setup: Google returns to /settings, which forwards back to this step.
+        if (setupSection) await markSetupReturn(setupSection);
         window.location.assign(url);
         return;
       }

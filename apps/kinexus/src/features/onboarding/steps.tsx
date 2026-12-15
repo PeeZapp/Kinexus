@@ -1,5 +1,5 @@
-import { useRouter } from 'expo-router';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useLocalSearchParams } from 'expo-router';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Linking, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { AlertSettingsPanel } from '@/src/features/alerts/AlertSettingsPanel';
@@ -9,6 +9,10 @@ import { aiChatPlatformById, AI_CHAT_PLATFORMS, chatOpenUrlForPlatform } from '@
 import { GoogleCalendarPanel } from '@/src/features/household/GoogleCalendarPanel';
 import { HouseholdSettingsSection } from '@/src/features/household/household-settings';
 import { ProfileSection } from '@/src/features/household/profile-settings';
+import { setupStateFromLines } from '@/src/features/finances/budget/edit/edit-model';
+import { BudgetSetupWizard } from '@/src/features/finances/budget/setup/BudgetSetupWizard';
+import { useBankFeed } from '@/src/features/finances/budget/use-bank-feed';
+import { useFinancesSync } from '@/src/features/finances/use-finances-sync';
 import { CreateJoinPanel } from '@/src/features/household/sections';
 import { Btn, Card } from '@/src/features/household/ui';
 import { UnitsSettings } from '@/src/features/household/UnitsSettings';
@@ -19,15 +23,17 @@ import { GoalsScreen } from '@/src/features/nutrition/GoalsScreen';
 import { isPagedModuleKey, pagesForModule } from '@/src/features/shell/module-pages';
 import { MODULES, roleAllowedPlaceableKeys, type NavPrimaryModuleKey } from '@/src/features/shell/modules';
 import { colors, radius, space } from '@/src/features/shell/theme';
-import { StreamingServicesLink } from '@/src/features/stash/watchlist/StreamingServicesSettings';
+import { StreamingServicesScreen } from '@/src/features/stash/watchlist/StreamingServicesSettings';
 import { TimerAlertSettingsPanel } from '@/src/features/timers/TimerAlertSettingsPanel';
 import { TrainSettingsScreen } from '@/src/features/train/TrainSettingsScreen';
 import { useHousehold } from '@/src/lib/household';
 import type { useModulePrefs } from '@/src/lib/use-module-prefs';
 
 import { applyAiFirst, isAiFirst } from './ai-first';
+import { ModuleGuideSheet } from './ModuleGuideSheet';
 import { RecipeLibraryPicker } from './RecipeLibraryPicker';
 import type { SectionKey } from './sections';
+import { markSetupReturn } from './step-context';
 
 export type ModulePrefsApi = ReturnType<typeof useModulePrefs>;
 
@@ -52,44 +58,52 @@ function WelcomeStep() {
 function ModulesStep({ prefs }: { prefs: ModulePrefsApi }) {
   const { role } = useHousehold();
   const keys = roleAllowedPlaceableKeys(role);
+  const [openKey, setOpenKey] = useState<NavPrimaryModuleKey | null>(null);
   return (
-    <Scroll>
-      {keys.map((key) => {
-        const mod = MODULES.find((item) => item.key === key)!;
-        const on = prefs.enabledKeys.includes(key);
-        const pages = on && isPagedModuleKey(key) ? pagesForModule(key) : [];
-        const pageOn = isPagedModuleKey(key) ? new Set(prefs.pageKeys(key)) : new Set<string>();
-        return (
-          <Card key={key} style={[styles.moduleCard, on && styles.moduleCardOn]}>
-            <View style={styles.row}>
-              <View style={styles.fill}>
-                <Text style={styles.moduleTitle}>{mod.label}</Text>
-                <Text style={styles.muted}>{mod.description}</Text>
+    <>
+      <Scroll>
+        {keys.map((key) => {
+          const mod = MODULES.find((item) => item.key === key)!;
+          const on = prefs.enabledKeys.includes(key);
+          const pages = on && isPagedModuleKey(key) ? pagesForModule(key) : [];
+          const pageOn = isPagedModuleKey(key) ? new Set(prefs.pageKeys(key)) : new Set<string>();
+          return (
+            <Card key={key} style={[styles.moduleCard, on && styles.moduleCardOn]}>
+              <View style={styles.row}>
+                <Pressable
+                  onPress={() => setOpenKey(key)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${mod.label} details`}
+                  style={({ pressed }) => [styles.fill, pressed && styles.pressed]}>
+                  <Text style={styles.moduleTitle}>{mod.label}</Text>
+                  <Text style={styles.muted}>{mod.description}</Text>
+                </Pressable>
+                <Switch
+                  value={on}
+                  onValueChange={() => void prefs.toggleModule(key)}
+                  trackColor={{ true: colors.accentMuted, false: colors.border }}
+                  thumbColor={on ? colors.accent : colors.textMuted}
+                  accessibilityLabel={mod.label}
+                />
               </View>
-              <Switch
-                value={on}
-                onValueChange={() => void prefs.toggleModule(key as NavPrimaryModuleKey)}
-                trackColor={{ true: colors.accentMuted, false: colors.border }}
-                thumbColor={on ? colors.accent : colors.textMuted}
-                accessibilityLabel={mod.label}
-              />
-            </View>
-            {pages.length > 0 ? (
-              <View style={styles.chips}>
-                {pages.map((page) => (
-                  <Chip
-                    key={page.key}
-                    label={page.label}
-                    on={pageOn.has(page.key)}
-                    onPress={() => void prefs.togglePage(key as Parameters<ModulePrefsApi['togglePage']>[0], page.key)}
-                  />
-                ))}
-              </View>
-            ) : null}
-          </Card>
-        );
-      })}
-    </Scroll>
+              {pages.length > 0 ? (
+                <View style={styles.chips}>
+                  {pages.map((page) => (
+                    <Chip
+                      key={page.key}
+                      label={page.label}
+                      on={pageOn.has(page.key)}
+                      onPress={() => void prefs.togglePage(key, page.key)}
+                    />
+                  ))}
+                </View>
+              ) : null}
+            </Card>
+          );
+        })}
+      </Scroll>
+      <ModuleGuideSheet moduleKey={openKey} prefs={prefs} onClose={() => setOpenKey(null)} />
+    </>
   );
 }
 
@@ -176,14 +190,58 @@ function RecipesStep() {
   return <RecipeLibraryPicker onImport={() => setImporting(true)} />;
 }
 
-function MoneyStep() {
-  const router = useRouter();
+/** Budget setup runs right here; its last button hands back to the next wizard step. */
+function MoneyStep({ onComplete }: { onComplete: () => void }) {
+  const finances = useFinancesSync();
+  const bankFeedApi = useBankFeed();
+  const params = useLocalSearchParams<{ bankFeed?: string }>();
+  const [open, setOpen] = useState(false);
+  const done = Boolean(finances.budget?.setupCompletedAt);
+
+  // Bank consent comes back to this step (?bankFeed=…): carry on where the budget setup left off.
+  const returnedFromBank = Boolean(params.bankFeed);
+  useEffect(() => {
+    if (returnedFromBank && finances.budget) setOpen(true);
+  }, [finances.budget, returnedFromBank]);
+
+  // Leaving for the bank: remember to come back to this step, not the Money page.
+  const bankFeed = useMemo(
+    () => ({
+      ...bankFeedApi,
+      connect: async (...args: Parameters<typeof bankFeedApi.connect>) => {
+        await markSetupReturn('money');
+        return bankFeedApi.connect(...args);
+      },
+    }),
+    [bankFeedApi],
+  );
+
   return (
     <Scroll>
       <Card style={styles.gap}>
         <Text style={styles.moduleTitle}>Budget</Text>
-        <Btn label="Set up budget" onPress={() => router.push('/finances?setup=open')} />
+        {done ? <Text style={styles.muted}>✓ Set up</Text> : null}
+        <Btn
+          label={done ? 'Redo budget setup' : 'Set up budget'}
+          variant={done ? 'secondary' : 'primary'}
+          disabled={!finances.budget}
+          onPress={() => setOpen(true)}
+        />
       </Card>
+      {finances.budget ? (
+        <BudgetSetupWizard
+          visible={open}
+          finances={finances}
+          bankFeed={bankFeed}
+          seed={open && done && finances.lines.length > 0 ? setupStateFromLines(finances.lines) : null}
+          finishLabel="Continue"
+          onClose={() => setOpen(false)}
+          onFinished={() => {
+            setOpen(false);
+            onComplete();
+          }}
+        />
+      ) : null}
     </Scroll>
   );
 }
@@ -197,7 +255,16 @@ function HouseholdStep() {
   );
 }
 
-export function SectionBody({ section, prefs }: { section: SectionKey; prefs: ModulePrefsApi }) {
+export function SectionBody({
+  section,
+  prefs,
+  onComplete,
+}: {
+  section: SectionKey;
+  prefs: ModulePrefsApi;
+  /** A step that ends in its own "done" (budget) moves the wizard on. */
+  onComplete: () => void;
+}) {
   switch (section) {
     case 'welcome':
       return <WelcomeStep />;
@@ -218,13 +285,9 @@ export function SectionBody({ section, prefs }: { section: SectionKey; prefs: Mo
     case 'nutrition':
       return <GoalsScreen />;
     case 'money':
-      return <MoneyStep />;
+      return <MoneyStep onComplete={onComplete} />;
     case 'lists':
-      return (
-        <Scroll>
-          <StreamingServicesLink />
-        </Scroll>
-      );
+      return <StreamingServicesScreen embedded />;
     case 'calendar':
       return (
         <Scroll>
@@ -274,6 +337,8 @@ const styles = StyleSheet.create({
   muted: { color: colors.textMuted, fontSize: 13, marginTop: 2 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: {
+    maxWidth: '100%',
+    flexShrink: 1,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: radius.xl,
@@ -282,7 +347,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.bgElevated,
   },
   chipOn: { borderColor: colors.accent, backgroundColor: colors.accentSoft },
-  chipLabel: { color: colors.textMuted, fontSize: 13, fontWeight: '600' },
+  chipLabel: { color: colors.textMuted, fontSize: 13, fontWeight: '600', flexShrink: 1 },
   chipLabelOn: { color: colors.accent },
   pressed: { opacity: 0.7 },
 });

@@ -18,7 +18,7 @@ describe('nutrition totals', () => {
       goals: { calories: 2000, protein: 120, carbs: 250, fat: 65 },
       burnedCalories: 250,
     });
-    expect(progress.remaining.calories).toBe(1000);
+    expect(progress.remaining.calories).toBe(1250);
     expect(progress.burnedCalories).toBe(250);
   });
 

@@ -1,5 +1,6 @@
 import type { HouseholdRole } from '../household/types';
 import { canSeeShared, canEditShared } from '../household/access';
+import { allocateTradeLots } from './trade-lots';
 
 export const INVESTMENT_STATUSES = ['watching', 'idea', 'holding', 'closed'] as const;
 export type InvestmentStatus = (typeof INVESTMENT_STATUSES)[number];
@@ -48,6 +49,8 @@ export type FinanceInvestmentAlert = {
   updatedAt: string;
 };
 
+export type TradeLotMatch = { buyId: string; qty: number };
+
 export type FinanceTradeJournalEntry = {
   id: string;
   householdId: string;
@@ -63,6 +66,8 @@ export type FinanceTradeJournalEntry = {
   thesis: string;
   emotions: string;
   notes: string;
+  /** Sells only: buy parcels the user chose; null means first-in-first-out. */
+  lotMatches: TradeLotMatch[] | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -130,7 +135,7 @@ export function canEditTradeEntry(
   return canEditInvestmentItem(entry, opts);
 }
 
-/** Simple realized P/L for matched sell lots against average buy cost (honest/simple). */
+/** Totals plus realized P/L from matched parcels (picked buys, else first-in-first-out). */
 export function tradeJournalSummary(entries: readonly FinanceTradeJournalEntry[]): {
   buys: number;
   sells: number;
@@ -140,41 +145,18 @@ export function tradeJournalSummary(entries: readonly FinanceTradeJournalEntry[]
   let buys = 0;
   let sells = 0;
   let fees = 0;
-  const bySymbol = new Map<string, { qty: number; cost: number }>();
-
-  const sorted = [...entries].sort((a, b) => a.tradedOn.localeCompare(b.tradedOn) || a.createdAt.localeCompare(b.createdAt));
-  let realized = 0;
-  let hasRealized = false;
-
-  for (const entry of sorted) {
+  for (const entry of entries) {
     fees += entry.fees;
-    const key = (entry.symbol ?? entry.itemId ?? '').toUpperCase();
-    if (!key) continue;
-    const lot = bySymbol.get(key) ?? { qty: 0, cost: 0 };
-    if (entry.side === 'buy') {
-      buys += entry.qty * entry.price;
-      lot.cost += entry.qty * entry.price + entry.fees;
-      lot.qty += entry.qty;
-      bySymbol.set(key, lot);
-    } else {
-      sells += entry.qty * entry.price;
-      if (lot.qty > 0) {
-        const avg = lot.cost / lot.qty;
-        const closed = Math.min(entry.qty, lot.qty);
-        realized += closed * entry.price - closed * avg - entry.fees;
-        hasRealized = true;
-        lot.qty -= closed;
-        lot.cost = avg * lot.qty;
-        bySymbol.set(key, lot);
-      }
-    }
+    if (entry.side === 'buy') buys += entry.qty * entry.price;
+    else sells += entry.qty * entry.price;
   }
-
+  const { parcels } = allocateTradeLots(entries);
+  const realized = parcels.reduce((sum, parcel) => sum + parcel.gain, 0);
   return {
     buys: Math.round(buys * 100) / 100,
     sells: Math.round(sells * 100) / 100,
     fees: Math.round(fees * 100) / 100,
-    realizedPnl: hasRealized ? Math.round(realized * 100) / 100 : null,
+    realizedPnl: parcels.length > 0 ? Math.round(realized * 100) / 100 : null,
   };
 }
 

@@ -119,13 +119,21 @@ export function DashboardScreen() {
             <View style={styles.panelHead}>
               <Text style={styles.panelTitle}>Macros</Text>
               <Text style={styles.panelMeta}>
-                {progress.totals.calories} / {progress.goals.calories} kcal
+                {progress.totals.calories} / {progress.goals.calories + progress.burnedCalories} kcal
               </Text>
             </View>
-            <MacroBar label="Calories" value={progress.totals.calories} goal={progress.goals.calories} unit="kcal" />
+            <MacroBar
+              label="Calories"
+              value={progress.totals.calories}
+              goal={progress.goals.calories + progress.burnedCalories}
+              unit="kcal"
+            />
             <MacroBar label="Protein" value={progress.totals.protein} goal={progress.goals.protein} unit="g" />
             <MacroBar label="Carbs" value={progress.totals.carbs} goal={progress.goals.carbs} unit="g" />
             <MacroBar label="Fat" value={progress.totals.fat} goal={progress.goals.fat} unit="g" />
+            {progress.burnedCalories > 0 ? (
+              <Text style={styles.panelMeta}>Train burned ~{progress.burnedCalories} kcal</Text>
+            ) : null}
           </View>
 
           <View style={styles.panel}>

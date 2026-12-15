@@ -5,13 +5,26 @@ import { DAYS, MEAL_SLOTS, isRecipeClass, normalizeFoodTags, parsePriceOverrideM
 type RecipeRow = Database['public']['Tables']['recipes']['Row'];
 type SlotRow = Database['public']['Tables']['meal_slots']['Row'];
 type GoalsRow = Database['public']['Tables']['nutrition_goals']['Row'];
+type RecipeMethod = NonNullable<Recipe['method']>;
 
 const SLOT_KEYS = new Set<string>(MEAL_SLOTS.map((s) => s.key));
 const DAY_KEYS = new Set<string>(DAYS);
 
-function asStringArray(value: Json): string[] {
+/** Accepts legacy string[] and structured `{ text, section? }` steps written by cook/import saves. */
+function mapMethod(value: Json): RecipeMethod {
   if (!Array.isArray(value)) return [];
-  return value.filter((item): item is string => typeof item === 'string');
+  return value.flatMap((item) => {
+    if (typeof item === 'string') {
+      const text = item.trim();
+      return text ? [text] : [];
+    }
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return [];
+    const rec = item as Record<string, unknown>;
+    const text = typeof rec.text === 'string' ? rec.text.trim() : '';
+    if (!text) return [];
+    const section = typeof rec.section === 'string' ? rec.section.trim() : '';
+    return [{ text, ...(section ? { section } : {}) }];
+  });
 }
 
 function asNum(value: unknown): number | undefined {
@@ -63,7 +76,7 @@ export function recipeFromRow(row: RecipeRow): Recipe {
     fat: asNum(row.fat),
     vegetarian: row.vegetarian ?? undefined,
     ingredients: mapIngredients(row.ingredients),
-    method: asStringArray(row.method),
+    method: mapMethod(row.method),
     chefTip: row.chef_tip ?? undefined,
     notes: row.notes ?? undefined,
     mealSlots: row.meal_slots.filter((s): s is MealSlotKey => SLOT_KEYS.has(s)),

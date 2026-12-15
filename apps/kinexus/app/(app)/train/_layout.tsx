@@ -5,6 +5,7 @@ import { AiKeyConnectNudge } from '@/src/features/ai/AiKeyConnectNudge';
 import { AiChatConnectNudge } from '@/src/features/connectors/AiChatConnectNudge';
 import { TrainSubnav } from '@/src/features/train/TrainSubnav';
 import { TrainWeekProvider } from '@/src/features/train/TrainWeekContext';
+import { SetupNudge } from '@/src/features/onboarding/SetupNudge';
 import { HouseholdGate } from '@/src/features/household/HouseholdGate';
 import { colors } from '@/src/features/shell/theme';
 
@@ -14,6 +15,7 @@ export default function TrainLayout() {
       <TrainWeekProvider>
         <View style={styles.root}>
           <TrainSubnav />
+          <SetupNudge sections={['train']} />
           <AiChatConnectNudge section="train" />
           <AiKeyConnectNudge section="train" />
           <View style={styles.body}>

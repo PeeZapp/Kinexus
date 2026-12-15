@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { McpToolDefinition } from '../registry.js';
 import type { McpCaller } from '../context.js';
 import {
+  getCgtReport,
   getInvestmentItem,
   listInvestmentAlerts,
   listInvestmentWatchlist,
@@ -429,6 +430,7 @@ const listTradeJournalOutput = z.object({
       thesis: z.string(),
       notes: z.string(),
       visibility: z.string(),
+      lotMatches: z.array(z.object({ buyId: z.string(), qty: z.number() })).nullable(),
     }),
   ),
   summary: z.object({
@@ -467,8 +469,66 @@ export const listTradeJournalTool: McpToolDefinition<
           thesis: entry.thesis,
           notes: entry.notes,
           visibility: entry.visibility,
+          lotMatches: entry.lotMatches,
         })),
         summary: result.summary,
+      };
+    }),
+};
+
+const cgtReportInput = z.object({
+  fyStart: z.number().int().min(1990).max(2100).optional().describe('Financial year start, e.g. 2024 for Jul 2024–Jun 2025. Defaults to the latest year with sales.'),
+  priorLosses: z.number().min(0).optional().describe('Net capital losses carried in from earlier years.'),
+  discountRate: z.number().min(0).max(1).optional().describe('CGT discount: 0.5 individuals/trusts (default), 1/3 super funds, 0 companies.'),
+});
+const parcelSchema = z.object({
+  sellId: z.string(),
+  buyId: z.string(),
+  symbol: z.string().nullable(),
+  qty: z.number(),
+  boughtOn: z.string(),
+  soldOn: z.string(),
+  costBase: z.number(),
+  proceeds: z.number(),
+  gain: z.number(),
+  daysHeld: z.number(),
+  discountEligible: z.boolean(),
+  picked: z.boolean(),
+});
+const cgtReportOutput = z.object({
+  householdId: z.string(),
+  fyStart: z.number(),
+  from: z.string(),
+  to: z.string(),
+  proceeds: z.number(),
+  costBase: z.number(),
+  shortGains: z.number(),
+  longGains: z.number(),
+  losses: z.number(),
+  priorLosses: z.number(),
+  discountRate: z.number(),
+  discount: z.number(),
+  netCapitalGain: z.number(),
+  lossCarriedForward: z.number(),
+  parcels: z.array(parcelSchema),
+});
+
+export const getCgtReportTool: McpToolDefinition<typeof cgtReportInput, typeof cgtReportOutput> = {
+  name: 'get_cgt_report',
+  title: 'Get CGT report',
+  description:
+    'Australian capital gains for one financial year from the trade journal: sold parcels (picked buys, else first-in-first-out), 12-month discount, losses applied. A guide, not tax advice.',
+  inputSchema: cgtReportInput,
+  outputSchema: cgtReportOutput,
+  scope: 'finances:read',
+  annotations: readAnnotations,
+  handler: async (args, caller) =>
+    withFinancesAudit(caller, { tool: 'get_cgt_report', mode: 'read' }, async () => {
+      const { householdId, report } = await getCgtReport(caller.client, caller.userId, args);
+      return {
+        householdId,
+        ...report,
+        parcels: report.parcels.map(({ key: _key, itemId: _itemId, ...parcel }) => parcel),
       };
     }),
 };
@@ -485,6 +545,12 @@ const addTradeInput = z.object({
   emotions: z.string().optional(),
   notes: z.string().optional(),
   visibility: z.enum(['household', 'private']).optional(),
+  lotMatches: z
+    .array(z.object({ buyId: z.string(), qty: z.number().positive() }))
+    .max(200)
+    .nullable()
+    .optional()
+    .describe('Sells only: buy entry ids and quantities this sale closes. Omit to match first-in-first-out.'),
 });
 
 export const previewAddTradeTool: McpToolDefinition<typeof addTradeInput, typeof previewResultSchema> = {
@@ -584,6 +650,7 @@ export const FINANCES_MCP_TOOLS = [
   previewUpdateInvestmentIdeaTool,
   previewRemoveInvestmentIdeaTool,
   listTradeJournalTool,
+  getCgtReportTool,
   previewAddTradeTool,
   previewUpdateTradeTool,
   previewRemoveTradeTool,

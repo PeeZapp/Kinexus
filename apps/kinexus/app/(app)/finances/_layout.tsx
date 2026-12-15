@@ -5,6 +5,7 @@ import { StyleSheet, View } from 'react-native';
 import { AiBlockedBanner } from '@/src/features/ai/AiBlockedBanner';
 import { AiKeyConnectNudge } from '@/src/features/ai/AiKeyConnectNudge';
 import { AiChatConnectNudge } from '@/src/features/connectors/AiChatConnectNudge';
+import { SetupNudge } from '@/src/features/onboarding/SetupNudge';
 import { HouseholdGate } from '@/src/features/household/HouseholdGate';
 import { FinancesSubnav } from '@/src/features/finances/FinancesSubnav';
 import { EmptyState } from '@/src/features/shell/states';
@@ -19,6 +20,7 @@ export default function FinancesLayout() {
       <View style={styles.root}>
         <FinancesSubnav />
         <AiBlockedBanner />
+        <SetupNudge sections={['money']} />
         <AiChatConnectNudge section="finances" />
         <AiKeyConnectNudge section="finances" />
         <View style={styles.body}>

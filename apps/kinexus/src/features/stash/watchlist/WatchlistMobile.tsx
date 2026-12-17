@@ -71,6 +71,7 @@ export function WatchlistMobile(props: WatchlistLayoutProps) {
         addingKey={props.addingKey}
         onListKeys={props.onListKeys}
         onPickHit={props.onPickHit}
+        onOpenHit={props.onOpenHit}
         searchPlaceholder={props.searchPlaceholder}
         showStatus={props.showStatus}
         addLabel={props.catalogAddLabel}

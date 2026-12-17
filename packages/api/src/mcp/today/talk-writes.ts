@@ -13,6 +13,7 @@ import {
 
 export type TalkWriteAction =
   | { action: 'add_talk_item'; body: string }
+  | { action: 'update_talk_item'; itemId: string; body: string; previousBody: string }
   | { action: 'set_talk_item_done'; itemId: string; done: boolean; body: string }
   | { action: 'remove_talk_item'; itemId: string; body: string };
 
@@ -81,6 +82,41 @@ export async function previewAddTalkItem(
     { action: 'add_talk_item', body },
     `Add talk item: "${body}"`,
     ['Insert household talk item', 'Notify household (talk segment)'],
+  );
+}
+
+export async function previewUpdateTalkItem(
+  caller: McpCaller,
+  input: { itemId: string; body: string },
+): Promise<PreviewResult> {
+  const { householdId } = await resolveCallerHousehold(caller.client, caller.userId);
+  const item = await loadTalkItemOrThrow(caller.client, householdId, input.itemId);
+  const previousBody = String(item.body ?? '');
+  const body = cleanTalkBody(input.body);
+  if (!body) {
+    return { kind: 'blocked', summary: 'Could not update talk item', message: 'Write something to talk about.' };
+  }
+  if (body === previousBody) {
+    return {
+      kind: 'noop',
+      summary: 'Unchanged',
+      message: `"${body}" is already the talk item text`,
+      itemId: String(item.id),
+    };
+  }
+
+  return savePreview(
+    caller,
+    householdId,
+    'preview_update_talk_item',
+    {
+      action: 'update_talk_item',
+      itemId: String(item.id),
+      body,
+      previousBody,
+    },
+    `Update talk item to "${body}"`,
+    [`Patch talk item ${item.id} body`],
   );
 }
 
@@ -201,6 +237,21 @@ async function executeWrite(
         },
       };
     }
+    case 'update_talk_item': {
+      const { data, error } = await client
+        .from('household_talk_items')
+        .update({ body: payload.body })
+        .eq('id', payload.itemId)
+        .eq('household_id', householdId)
+        .select('id, body')
+        .maybeSingle();
+      if (error) throw new Error(error.message);
+      if (!data) throw new Error(TALK_ITEM_NOT_FOUND);
+      return {
+        affectedIds: [payload.itemId],
+        result: { itemId: payload.itemId, body: String((data as { body: string }).body) },
+      };
+    }
     case 'set_talk_item_done': {
       const { data, error } = await client
         .from('household_talk_items')
@@ -266,6 +317,7 @@ export async function commitTalkPreview(
 
 export const TALK_PREVIEW_TOOLS = [
   'preview_add_talk_item',
+  'preview_update_talk_item',
   'preview_set_talk_item_done',
   'preview_remove_talk_item',
 ] as const;

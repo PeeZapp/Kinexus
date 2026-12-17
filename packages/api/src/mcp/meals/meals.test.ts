@@ -10,6 +10,7 @@ import {
   previewClearCheckedShopping,
   previewCreateRecipe,
   previewAddMeal,
+  previewUpdateShoppingItem,
 } from './writes.js';
 import { getRecipe, getPantry, searchRecipes } from './reads.js';
 import { MEALS_MCP_TOOLS } from './tools.js';
@@ -797,6 +798,34 @@ describe('meals MCP tools', () => {
     const committed = await commitMealsPreview(caller, { previewId: preview.previewId });
     expect(committed.result).toMatchObject({ itemId: 'shop-1', checked: true });
     expect(client._shopping[0]?.checked).toBe(true);
+  });
+
+  it('preview→commit update shopping item name/amount', async () => {
+    const client = mealsClient({
+      userId: 'user-a',
+      householdId: 'hh-a',
+      shopping: [
+        {
+          id: 'shop-1',
+          household_id: 'hh-a',
+          week_start: '2026-11-10',
+          name: 'Milk',
+          amount: null,
+          checked: false,
+        },
+      ],
+    });
+    const caller = callerFor(client);
+    const preview = await previewUpdateShoppingItem(caller, {
+      itemId: 'shop-1',
+      name: 'Oat milk',
+      amount: '1L',
+    });
+    expect(preview.kind).toBe('preview');
+    if (preview.kind !== 'preview') return;
+    const committed = await commitMealsPreview(caller, { previewId: preview.previewId });
+    expect(committed.result).toMatchObject({ itemId: 'shop-1', name: 'Oat milk', amount: '1L' });
+    expect(client._shopping[0]).toMatchObject({ name: 'Oat milk', amount: '1L' });
   });
 
   it('preview→commit clear checked shopping', async () => {

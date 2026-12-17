@@ -82,12 +82,6 @@ export const MODULE_PAGES: Record<PagedModuleKey, readonly ModulePageDef[]> = {
       href: '/lists/saves' as Href,
       match: (p) => p.startsWith('/lists/saves'),
     },
-    {
-      key: 'reader',
-      label: 'Reader',
-      href: '/lists/reader' as Href,
-      match: (p) => p.startsWith('/lists/reader'),
-    },
   ],
   finances: [
     {

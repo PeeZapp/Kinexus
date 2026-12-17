@@ -73,11 +73,13 @@ import { useStaffAccess } from '@/src/features/staff/use-staff';
 import {
   favouriteExercise,
   hideExercise,
+  loadExerciseTrackingPrefs,
   loadFavouriteExerciseIds,
   loadHiddenExerciseIds,
   loadLibrary,
   unfavouriteExercise,
   unhideExercise,
+  upsertExerciseTrackingPref,
   type LibraryExercise,
   type WorkoutDraft,
 } from '@/src/features/train/api';
@@ -418,6 +420,7 @@ export function WorkoutBuilder({
   const [libraryShow, setLibraryShow] = useState<'all' | 'favourites' | 'workout' | 'hidden'>('all');
   const [favouriteIds, setFavouriteIds] = useState<Set<string>>(new Set());
   const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
+  const [trackingPrefs, setTrackingPrefs] = useState<Map<string, TargetUnit>>(() => new Map());
   const [preview, setPreview] = useState<LibraryExercise | null>(null);
   const [returnToWorkout, setReturnToWorkout] = useState(false);
   const [pairFrom, setPairFrom] = useState<string | null>(null);
@@ -462,19 +465,26 @@ export function WorkoutBuilder({
     if (!userId) {
       setFavouriteIds(new Set());
       setHiddenIds(new Set());
+      setTrackingPrefs(new Map());
       return;
     }
     let cancelled = false;
-    Promise.all([loadFavouriteExerciseIds(userId), loadHiddenExerciseIds(userId)])
-      .then(([favourites, hidden]) => {
+    Promise.all([
+      loadFavouriteExerciseIds(userId),
+      loadHiddenExerciseIds(userId),
+      loadExerciseTrackingPrefs(userId),
+    ])
+      .then(([favourites, hidden, prefs]) => {
         if (cancelled) return;
         setFavouriteIds(new Set(favourites));
         setHiddenIds(new Set(hidden));
+        setTrackingPrefs(new Map(prefs.map((row) => [row.exerciseId, row.targetUnit])));
       })
       .catch(() => {
         if (cancelled) return;
         setFavouriteIds(new Set());
         setHiddenIds(new Set());
+        setTrackingPrefs(new Map());
       });
     return () => {
       cancelled = true;
@@ -607,12 +617,15 @@ export function WorkoutBuilder({
 
   function builtFromLibrary(exercise: LibraryExercise): Omit<BuiltExercise, 'key' | 'note' | 'personalNote' | 'supersetId'> {
     const nextCategory = remixCategoryOf(exercise);
-    const targetUnit = inferTracking({
-      name: exercise.name,
-      category: nextCategory ?? exercise.category,
-      canonicalKey: exercise.canonicalKey,
-      instructions: exercise.instructions,
-    });
+    const preferred = trackingPrefs.get(exercise.id);
+    const targetUnit =
+      preferred ??
+      inferTracking({
+        name: exercise.name,
+        category: nextCategory ?? exercise.category,
+        canonicalKey: exercise.canonicalKey,
+        instructions: exercise.instructions,
+      });
     const trackingDefaults = defaultTrackingTargets(targetUnit);
     const repsDefaults = getRemixDefaultsForCategory(nextCategory ?? '');
     return {
@@ -1280,7 +1293,7 @@ export function WorkoutBuilder({
               onCancelPair={() => setPairFrom(null)}
               onPair={() => pairWith(exercise.key)}
               onUnlink={() => unlink(exercise.key)}
-              onUnit={(targetUnit) => {
+              onUnit={(targetUnit, applyToLibrary) => {
                 const defaults = defaultTrackingTargets(targetUnit);
                 const repsDefaults = getRemixDefaultsForCategory(exercise.category ?? '');
                 setSelected((current) =>
@@ -1318,6 +1331,26 @@ export function WorkoutBuilder({
                       : row,
                   ),
                 );
+                if (!applyToLibrary || !userId) return;
+                const previousPref = trackingPrefs.get(exercise.exerciseId);
+                setTrackingPrefs((current) => {
+                  const next = new Map(current);
+                  next.set(exercise.exerciseId, targetUnit);
+                  return next;
+                });
+                void upsertExerciseTrackingPref({
+                  exerciseId: exercise.exerciseId,
+                  userId,
+                  targetUnit,
+                }).catch((err: unknown) => {
+                  setTrackingPrefs((current) => {
+                    const next = new Map(current);
+                    if (previousPref) next.set(exercise.exerciseId, previousPref);
+                    else next.delete(exercise.exerciseId);
+                    return next;
+                  });
+                  setError(err instanceof Error ? err.message : 'Could not save library default');
+                });
               }}
               onSets={(value) => {
                 const targetSets = value.replace(/[^\d]/g, '');
@@ -1992,7 +2025,7 @@ function SelectedExercise({
   onUnlink: () => void;
   onDetails: () => void;
   detailsReady: boolean;
-  onUnit: (value: TargetUnit) => void;
+  onUnit: (value: TargetUnit, applyToLibrary: boolean) => void;
   onSets: (value: string) => void;
   onReps: (value: string) => void;
   onDistance: (value: string) => void;
@@ -2003,6 +2036,7 @@ function SelectedExercise({
   const guideKind = exerciseGuideKind(exercise.category);
   const guideOptions = guideOptionsFor(guideKind);
   const [unitOpen, setUnitOpen] = useState(false);
+  const [unitScope, setUnitScope] = useState<'workout' | 'library'>('workout');
   const [effortOpen, setEffortOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [noteOpen, setNoteOpen] = useState(false);
@@ -2013,10 +2047,15 @@ function SelectedExercise({
   useEffect(() => {
     if (open) return;
     setUnitOpen(false);
+    setUnitScope('workout');
     setEffortOpen(false);
     setMenuOpen(false);
     setNoteOpen(false);
   }, [open]);
+
+  useEffect(() => {
+    if (!unitOpen) setUnitScope('workout');
+  }, [unitOpen]);
   const setsFaded = fadeSets(exercise.targetUnit, exercise.targetSets);
   const amountKeyboard =
     exercise.targetUnit === 'reps'
@@ -2326,20 +2365,41 @@ function SelectedExercise({
               </Pressable>
             </View>
             {unitOpen && editable ? (
-              <View style={styles.pickerRow}>
-                {TARGET_UNITS.map((unit) => (
+              <>
+                <View style={styles.pickerRow}>
+                  {TARGET_UNITS.map((unit) => (
+                    <CardChip
+                      grow
+                      key={unit}
+                      label={targetUnitLabel(unit)}
+                      active={unit === exercise.targetUnit}
+                      onPress={() => {
+                        const applyToLibrary = unitScope === 'library';
+                        if (unit !== exercise.targetUnit) onUnit(unit, applyToLibrary);
+                        else if (applyToLibrary) onUnit(unit, true);
+                        setUnitOpen(false);
+                        setUnitScope('workout');
+                      }}
+                    />
+                  ))}
+                </View>
+                <View style={styles.pickerRow}>
                   <CardChip
                     grow
-                    key={unit}
-                    label={targetUnitLabel(unit)}
-                    active={unit === exercise.targetUnit}
-                    onPress={() => {
-                      if (unit !== exercise.targetUnit) onUnit(unit);
-                      setUnitOpen(false);
-                    }}
+                    label="Workout"
+                    tone="accent"
+                    active={unitScope === 'workout'}
+                    onPress={() => setUnitScope('workout')}
                   />
-                ))}
-              </View>
+                  <CardChip
+                    grow
+                    label="Library"
+                    tone="accent"
+                    active={unitScope === 'library'}
+                    onPress={() => setUnitScope('library')}
+                  />
+                </View>
+              </>
             ) : null}
             {effortOpen && editable ? (
               <View style={styles.pickerRow}>

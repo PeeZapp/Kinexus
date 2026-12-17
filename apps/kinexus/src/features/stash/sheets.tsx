@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
-import { router } from 'expo-router';
 
 import {
   CHECKLIST_CATEGORIES,
@@ -1093,14 +1092,6 @@ export function LinkSheet({
           {error ? <Text style={styles.error}>{error}</Text> : null}
           {canEdit ? <Btn label="Save" onPress={() => void onSave({ title, notes })} busy={busy} /> : null}
           <Btn label="Open link" variant="secondary" onPress={() => openUrl(link.url)} />
-          <Btn
-            label="Read archived"
-            variant="secondary"
-            onPress={() => {
-              onClose();
-              router.push({ pathname: '/lists/reader', params: { url: link.url } });
-            }}
-          />
           {canEdit ? <Btn label="Remove link" variant="danger" onPress={() => void onDelete()} /> : null}
         </View>
       ) : null}

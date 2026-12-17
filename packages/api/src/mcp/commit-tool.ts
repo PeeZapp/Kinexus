@@ -26,6 +26,7 @@ const MEALS_PREVIEW_TOOLS = new Set([
   'preview_remove_meal',
   'preview_plan_meals',
   'preview_add_to_shopping_list',
+  'preview_update_shopping_item',
   'preview_check_shopping_item',
   'preview_clear_checked_shopping',
 ]);

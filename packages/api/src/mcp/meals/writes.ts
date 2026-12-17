@@ -40,6 +40,13 @@ export type MealsWriteAction =
   | { action: 'remove_meal'; step: PlanStepPayload }
   | { action: 'plan_meals'; steps: PlanStepPayload[] }
   | { action: 'add_to_shopping_list'; weekStart: string; name: string; amount?: string }
+  | {
+      action: 'update_shopping_item';
+      itemId: string;
+      name?: string;
+      amount?: string | null;
+      previousName: string;
+    }
   | { action: 'check_shopping_item'; itemId: string; checked: boolean; name: string }
   | { action: 'clear_checked_shopping'; weekStart: string; count: number };
 
@@ -727,6 +734,86 @@ export async function previewAddToShoppingList(
   );
 }
 
+export async function previewUpdateShoppingItem(
+  caller: McpCaller,
+  input: { itemId: string; name?: string; amount?: string | null },
+): Promise<PreviewResult> {
+  const { householdId, role } = await resolveCallerHousehold(caller.client, caller.userId);
+  assertCanWrite(role);
+  const itemId = String(input.itemId ?? '').trim();
+  if (!itemId) {
+    return { kind: 'blocked', summary: 'Could not update item', message: 'Provide a shopping item id.' };
+  }
+  if (input.name === undefined && input.amount === undefined) {
+    return {
+      kind: 'blocked',
+      summary: 'Nothing to update',
+      message: 'Provide name and/or amount.',
+    };
+  }
+
+  const { data, error } = await caller.client
+    .from('shopping_items')
+    .select('id, name, amount, household_id')
+    .eq('id', itemId)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data || String((data as { household_id: string }).household_id) !== householdId) {
+    return { kind: 'blocked', summary: 'Not found', message: 'Shopping item not found' };
+  }
+
+  const previousName = String((data as { name: string }).name ?? '');
+  const previousAmount =
+    (data as { amount: string | null }).amount == null
+      ? null
+      : String((data as { amount: string | null }).amount);
+  const patch: {
+    action: 'update_shopping_item';
+    itemId: string;
+    name?: string;
+    amount?: string | null;
+    previousName: string;
+  } = {
+    action: 'update_shopping_item',
+    itemId: String((data as { id: string }).id),
+    previousName,
+  };
+  const summaryParts: string[] = [];
+
+  if (input.name !== undefined) {
+    const name = input.name.trim();
+    if (!name) {
+      return { kind: 'blocked', summary: 'Could not update item', message: 'Give the item a name' };
+    }
+    patch.name = name;
+    if (name !== previousName) summaryParts.push(`rename to "${name}"`);
+  }
+  if (input.amount !== undefined) {
+    const amount = input.amount == null ? null : String(input.amount).trim() || null;
+    patch.amount = amount;
+    if (amount !== previousAmount) {
+      summaryParts.push(amount ? `amount "${amount}"` : 'clear amount');
+    }
+  }
+
+  if (summaryParts.length === 0) {
+    return {
+      kind: 'noop',
+      summary: 'Unchanged',
+      message: `"${previousName}" already has those values`,
+    };
+  }
+
+  return savePreview(
+    caller,
+    householdId,
+    'preview_update_shopping_item',
+    patch,
+    `Update "${previousName}": ${summaryParts.join(', ')}`,
+    [`Patch shopping item ${patch.itemId}`],
+  );
+}
+
 export async function previewCheckShoppingItem(
   caller: McpCaller,
   input: { itemId: string; checked?: boolean },
@@ -929,6 +1016,24 @@ async function executeWrite(
         .single();
       if (error) throw new Error(error.message);
       return { affectedIds: [data.id as string], result: { item: data } };
+    }
+    case 'update_shopping_item': {
+      const patch: Record<string, unknown> = {};
+      if (payload.name !== undefined) patch.name = payload.name;
+      if (payload.amount !== undefined) patch.amount = payload.amount;
+      const { data, error } = await client
+        .from('shopping_items')
+        .update(patch)
+        .eq('id', payload.itemId)
+        .eq('household_id', householdId)
+        .select('id, name, amount');
+      if (error) throw new Error(error.message);
+      if (!data?.length) throw new Error('Shopping item not found');
+      const row = data[0] as { id: string; name: string; amount: string | null };
+      return {
+        affectedIds: [payload.itemId],
+        result: { itemId: row.id, name: row.name, amount: row.amount },
+      };
     }
     case 'check_shopping_item': {
       const { data, error } = await client

@@ -16,6 +16,12 @@ Polish the live suite before any new major module.
 - Module opt-in / visibility foundations (so later modules can turn on without clutter)
 - Test thoroughly; fix bugs and UX debt end-to-end
 
+### 1b. Direct shopping list → online trolley — paused
+Browser-extension and in-app trolley fill are blocked by supermarket anti-bot / shopping protections. Hidden from the product for now (price match + preferred shop stay).
+
+- Later: a durable path that pushes the matched shopping list into Coles / Woolworths (official deep links, APIs, or a reliable human handoff) — not fragile page automation
+- Keep agent `prepare_trolley` / share links until that path exists; do not re-surface Fill trolley / Get extension until it works in real households
+
 ---
 
 ## Next major module
@@ -127,13 +133,13 @@ App Actions / deep links on Android phones — not Nest speakers.
 ## Agent connectors
 
 ### 13. Expand Grok Bot capabilities
-Sunday meal + shop ops ship first (plan → rebuild list → match prices → trolley / browser checkout). Expand only after that routine is reliable in real households.
+Sunday meal + shop ops ship first (plan → rebuild list → match prices). In-app / extension trolley fill is paused (see 1b); Bot checkout stays human-led until a durable trolley path returns.
 
 - Train: weekly plan fill, missed-session nudges, calendar sync checks
 - Today / Calendar: morning briefing, clash fixes, guest-driven meal swaps
 - Lists / Discuss: event-triggered capture from Slack/email
 - Money: light spend digests (read-only first)
-- Hardening: clearer fallback when supermarket login/CAPTCHA blocks Bot checkout; optional human-only handoff mode
+- Hardening: clearer fallback when supermarket login/CAPTCHA blocks automation; optional human-only handoff mode
 - Do not rebuild a full in-app agent scheduler — lean on Grok Bot routines + Kinexus MCP tools
 
 ---
@@ -186,6 +192,7 @@ Voice list capture is planned above (Alexa skill + Google phone assistant). Nest
 ## Sequence (practical)
 
 1. ~~UI / UX cleanup~~ ✅  
+1b. Direct shopping list → online trolley (paused)  
 2. ~~Nutrition & Wellbeing~~ ✅  
 3. **Public product testing** ← now  
 4. Website  

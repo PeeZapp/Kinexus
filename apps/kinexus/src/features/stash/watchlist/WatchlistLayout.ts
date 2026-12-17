@@ -29,6 +29,7 @@ export type WatchlistLayoutProps = {
   addingKey: string | null;
   onListKeys: ReadonlySet<string>;
   onPickHit: (hit: WatchlistSearchHit) => void;
+  onOpenHit: (hit: WatchlistSearchHit) => void;
   homeListMatches: WatchlistEntry[];
   listCards: WatchlistListCardModel[];
   watchedCards: WatchlistListCardModel[];

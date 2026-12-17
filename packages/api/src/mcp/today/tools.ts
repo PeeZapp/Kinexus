@@ -17,6 +17,7 @@ import {
   previewAddTalkItem,
   previewRemoveTalkItem,
   previewSetTalkItemDone,
+  previewUpdateTalkItem,
   type PreviewResult,
 } from './talk-writes.js';
 import { resolveCallerHousehold, withTodayAudit } from './shared.js';
@@ -137,6 +138,26 @@ export const previewAddTalkItemTool: McpToolDefinition<typeof addTalkItemInput, 
   annotations: writeAnnotations,
   handler: async (args, caller) =>
     auditedPreview(caller, 'preview_add_talk_item', () => previewAddTalkItem(caller, args)),
+};
+
+const updateTalkItemInput = z.object({
+  itemId: z.string(),
+  body: z.string(),
+});
+
+export const previewUpdateTalkItemTool: McpToolDefinition<
+  typeof updateTalkItemInput,
+  typeof previewResultSchema
+> = {
+  name: 'preview_update_talk_item',
+  title: 'Preview update talk item',
+  description: 'Preview editing a household Talk item’s text (max 120 chars). Confirm with commit.',
+  inputSchema: updateTalkItemInput,
+  outputSchema: previewResultSchema,
+  scope: 'today:write',
+  annotations: writeAnnotations,
+  handler: async (args, caller) =>
+    auditedPreview(caller, 'preview_update_talk_item', () => previewUpdateTalkItem(caller, args)),
 };
 
 const setTalkItemDoneInput = z.object({
@@ -495,6 +516,7 @@ export const TODAY_MCP_TOOLS = [
   listTalkItemsTool,
   getTalkItemsTool,
   previewAddTalkItemTool,
+  previewUpdateTalkItemTool,
   previewSetTalkItemDoneTool,
   previewRemoveTalkItemTool,
   getCalendarTool,

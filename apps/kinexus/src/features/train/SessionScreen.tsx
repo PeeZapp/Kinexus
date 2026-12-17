@@ -9,6 +9,7 @@ import {
   canCreateShared,
   canPublishTrainGlobal,
   clusterExercises,
+  defaultTrackingTargets,
   exerciseMatchesRemixCategory,
   exerciseSearchScore,
   filterExerciseLibraryPrefs,
@@ -18,6 +19,7 @@ import {
   formatTrackingTarget,
   generateFromCategoryMix,
   getRemixDefaultsForCategory,
+  inferTracking,
   isDurationTarget,
   moveWithinClusters,
   nextSimilarExercise,
@@ -31,7 +33,9 @@ import {
   shuffledRestQuiz,
   sortFavouritesFirst,
   startIntervalRun,
+  TARGET_UNITS,
   targetUnitFrom,
+  targetUnitLabel,
   toStoredKg,
   trackingToUnit,
   trackingTypeFrom,
@@ -55,12 +59,14 @@ import {
   addSessionSet,
   appendSessionExercise,
   attachWorkoutToPlanDay,
+  changeSessionExerciseUnit,
   createWorkout,
   displayWeight,
   favouriteExercise,
   finishSession,
   linkSessionWorkout,
   loadBestForTime,
+  loadExerciseTrackingPrefs,
   loadFavouriteExerciseIds,
   loadHiddenExerciseIds,
   loadLibrary,
@@ -85,6 +91,7 @@ import {
   setSessionSupersets,
   unfavouriteExercise,
   updateSet,
+  upsertExerciseTrackingPref,
   weightLabel,
   type LibraryExercise,
   type LiveSession,
@@ -409,6 +416,16 @@ export function SessionScreen({
   const [addShow, setAddShow] = useState<ExerciseLibraryShow>('all');
   const [favouriteIds, setFavouriteIds] = useState<Set<string>>(new Set());
   const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
+  const [trackingPrefs, setTrackingPrefs] = useState<Map<string, TargetUnit>>(() => new Map());
+  const [unitPick, setUnitPick] = useState<{
+    position: number;
+    exerciseId: string | null;
+    name: string;
+    unit: TargetUnit;
+  } | null>(null);
+  const [unitScope, setUnitScope] = useState<'workout' | 'library'>('workout');
+  const [unitBusy, setUnitBusy] = useState(false);
+  const [menuPosition, setMenuPosition] = useState<number | null>(null);
   const { openMenu: addFilterMenu, toggleMenu: toggleAddFilter, pick: pickAddFilter } = useFilterMenus();
   const [adding, setAdding] = useState(false);
   const rest = useRestTimer();
@@ -454,19 +471,26 @@ export function SessionScreen({
     if (!userId) {
       setFavouriteIds(new Set());
       setHiddenIds(new Set());
+      setTrackingPrefs(new Map());
       return;
     }
     let cancelled = false;
-    Promise.all([loadFavouriteExerciseIds(userId), loadHiddenExerciseIds(userId)])
-      .then(([favourites, hidden]) => {
+    Promise.all([
+      loadFavouriteExerciseIds(userId),
+      loadHiddenExerciseIds(userId),
+      loadExerciseTrackingPrefs(userId),
+    ])
+      .then(([favourites, hidden, prefs]) => {
         if (cancelled) return;
         setFavouriteIds(new Set(favourites));
         setHiddenIds(new Set(hidden));
+        setTrackingPrefs(new Map(prefs.map((row) => [row.exerciseId, row.targetUnit])));
       })
       .catch(() => {
         if (cancelled) return;
         setFavouriteIds(new Set());
         setHiddenIds(new Set());
+        setTrackingPrefs(new Map());
       });
     return () => {
       cancelled = true;
@@ -740,7 +764,17 @@ export function SessionScreen({
       if (!sessionId) throw new Error('Session is not ready');
       if (!activeHousehold || !userId) throw new Error('Sign in to add an exercise');
       const category = remixCategoryOf(exercise);
-      const defaults = getRemixDefaultsForCategory(category ?? 'Full Body');
+      const preferred = trackingPrefs.get(exercise.id);
+      const targetUnit =
+        preferred ??
+        inferTracking({
+          name: exercise.name,
+          category: category ?? exercise.category,
+          canonicalKey: exercise.canonicalKey,
+          instructions: exercise.instructions,
+        });
+      const trackingDefaults = defaultTrackingTargets(targetUnit);
+      const repsDefaults = getRemixDefaultsForCategory(category ?? 'Full Body');
       const loaded = records[exercise.id]
         ? records
         : { ...records, ...(await loadRecords(userId, [exercise.id])) };
@@ -751,9 +785,15 @@ export function SessionScreen({
         userId,
         exerciseId: exercise.id,
         name: exercise.name,
-        targetSets: defaults.sets,
-        targetReps: loaded[exercise.id]?.lastReps?.trim() || defaults.reps,
-        lastWeight: loaded[exercise.id]?.lastWeight ?? '',
+        targetUnit,
+        targetSets: targetUnit === 'reps' ? repsDefaults.sets : trackingDefaults.targetSets,
+        targetReps:
+          targetUnit === 'reps'
+            ? loaded[exercise.id]?.lastReps?.trim() || repsDefaults.reps
+            : trackingDefaults.targetReps,
+        targetDurationSec: trackingDefaults.targetDurationSec,
+        targetDistanceKm: trackingDefaults.targetDistanceKm,
+        lastWeight: targetUnit === 'reps' ? (loaded[exercise.id]?.lastWeight ?? '') : '',
         supersetId: await supersetIdFor(pickMode),
       });
       setSets(nextSets);
@@ -763,6 +803,58 @@ export function SessionScreen({
       setError(err instanceof Error ? err.message : 'Could not add exercise');
     } finally {
       setAdding(false);
+    }
+  }
+
+  async function applySessionUnit(nextUnit: TargetUnit) {
+    if (!unitPick || !sessionId || unitBusy) return;
+    const ownsWorkout = Boolean(workout?.id && workout.createdBy === userId);
+    setUnitBusy(true);
+    setError(null);
+    try {
+      const result = await changeSessionExerciseUnit({
+        sessionId,
+        position: unitPick.position,
+        targetUnit: nextUnit,
+        workoutId: workout?.id,
+        updateWorkout: ownsWorkout,
+      });
+      setSets(result.sets);
+      if (workout) {
+        setWorkout({
+          ...workout,
+          exercises: workout.exercises.map((exercise) =>
+            exercise.position === unitPick.position
+              ? {
+                  ...exercise,
+                  tracking: result.targets.tracking,
+                  targetUnit: result.targets.targetUnit,
+                  targetSets: result.targets.targetSets,
+                  targetReps: result.targets.targetReps,
+                  targetDurationSec: result.targets.targetDurationSec,
+                  targetDistanceKm: result.targets.targetDistanceKm,
+                  targetRestSec: null,
+                  targetWeight: null,
+                }
+              : exercise,
+          ),
+        });
+      }
+      if (unitScope === 'library' && unitPick.exerciseId && userId) {
+        const exerciseId = unitPick.exerciseId;
+        setTrackingPrefs((current) => {
+          const next = new Map(current);
+          next.set(exerciseId, nextUnit);
+          return next;
+        });
+        await upsertExerciseTrackingPref({ exerciseId, userId, targetUnit: nextUnit });
+      }
+      setUnitPick(null);
+      setUnitScope('workout');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Could not change tracking');
+    } finally {
+      setUnitBusy(false);
     }
   }
 
@@ -1768,57 +1860,109 @@ export function SessionScreen({
             const name = group[0]?.exerciseName ?? 'Exercise';
             const canUp = movedOrder(position, -1) !== null;
             const canDown = movedOrder(position, 1) !== null;
-            const actionButtons = (
-              <>
+            const menuOpen = menuPosition === position;
+            const openUnit = () => {
+              setMenuPosition(null);
+              setUnitScope('workout');
+              setUnitPick({
+                position,
+                exerciseId: group[0]?.exerciseId ?? null,
+                name,
+                unit: resolveSessionUnit(savedPlan(position, group[0]?.exerciseId), group),
+              });
+            };
+            const menuActions = [
+              {
+                key: 'up',
+                label: 'Up',
+                disabled: !canUp,
+                onPress: () => {
+                  setMenuPosition(null);
+                  void moveExercise(position, -1);
+                },
+              },
+              {
+                key: 'down',
+                label: 'Down',
+                disabled: !canDown,
+                onPress: () => {
+                  setMenuPosition(null);
+                  void moveExercise(position, 1);
+                },
+              },
+              { key: 'unit', label: 'Unit', disabled: false, onPress: openUnit },
+              {
+                key: 'swap',
+                label: 'Swap',
+                disabled: false,
+                onPress: () => {
+                  setMenuPosition(null);
+                  void openAddExercise({ kind: 'swap', position });
+                },
+              },
+              cluster.type === 'superset'
+                ? {
+                    key: 'unlink',
+                    label: 'Unlink',
+                    disabled: false,
+                    onPress: () => {
+                      setMenuPosition(null);
+                      void unlinkFromSuperset(position);
+                    },
+                  }
+                : {
+                    key: 'superset',
+                    label: 'Superset',
+                    disabled: false,
+                    onPress: () => {
+                      setMenuPosition(null);
+                      void openAddExercise({ kind: 'superset', position });
+                    },
+                  },
+            ];
+            const exerciseTools = (
+              <View style={styles.exerciseTools}>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`Move ${exerciseTitle(name)} up`}
-                  disabled={!canUp}
-                  onPress={() => void moveExercise(position, -1)}
-                  hitSlop={8}>
-                  <Text style={[styles.swap, !canUp && styles.actionDisabled]}>Up</Text>
+                  accessibilityLabel={`More for ${exerciseTitle(name)}`}
+                  accessibilityState={{ expanded: menuOpen }}
+                  onPress={() => setMenuPosition((current) => (current === position ? null : position))}
+                  hitSlop={6}
+                  style={({ pressed }) => [styles.toolBtn, styles.toolBtnInfo, pressed && styles.toolBtnPressed]}>
+                  <Text style={styles.toolGlyph}>⋯</Text>
                 </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Move ${exerciseTitle(name)} down`}
-                  disabled={!canDown}
-                  onPress={() => void moveExercise(position, 1)}
-                  hitSlop={8}>
-                  <Text style={[styles.swap, !canDown && styles.actionDisabled]}>Down</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Swap ${exerciseTitle(name)}`}
-                  onPress={() => void openAddExercise({ kind: 'swap', position })}
-                  hitSlop={8}>
-                  <Text style={styles.swap}>Swap</Text>
-                </Pressable>
-                {cluster.type === 'superset' ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Take ${exerciseTitle(name)} out of the superset`}
-                    onPress={() => void unlinkFromSuperset(position)}
-                    hitSlop={8}>
-                    <Text style={styles.swap}>Unlink</Text>
-                  </Pressable>
-                ) : (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Superset ${exerciseTitle(name)}`}
-                    onPress={() => void openAddExercise({ kind: 'superset', position })}
-                    hitSlop={8}>
-                    <Text style={styles.swap}>Superset</Text>
-                  </Pressable>
-                )}
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`Remove ${exerciseTitle(name)}`}
-                  onPress={() => void askRemoveExercise(position, name)}
-                  hitSlop={8}>
-                  <Text style={styles.remove}>Remove</Text>
+                  onPress={() => {
+                    setMenuPosition(null);
+                    void askRemoveExercise(position, name);
+                  }}
+                  hitSlop={6}
+                  style={({ pressed }) => [styles.toolBtn, styles.toolBtnRemove, pressed && styles.toolBtnPressed]}>
+                  <Text style={[styles.toolGlyph, styles.toolGlyphRemove]}>×</Text>
                 </Pressable>
-              </>
+              </View>
             );
+            const exerciseMenu = menuOpen ? (
+              <View style={styles.exerciseMenu}>
+                {menuActions.map((action) => (
+                  <Pressable
+                    key={action.key}
+                    accessibilityRole="button"
+                    accessibilityState={{ disabled: action.disabled }}
+                    disabled={action.disabled}
+                    onPress={action.onPress}
+                    style={({ pressed }) => [
+                      styles.menuChip,
+                      action.disabled && styles.actionDisabled,
+                      pressed && !action.disabled && styles.toolBtnPressed,
+                    ]}>
+                    <Text style={styles.menuChipLabel}>{action.label}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            ) : null;
             const exerciseId = group[0]?.exerciseId;
             const record = exerciseId ? records[exerciseId] : undefined;
             const plan = savedPlan(position, exerciseId);
@@ -1873,17 +2017,39 @@ export function SessionScreen({
                   }}
                   style={[styles.compactRow, exerciseDone && styles.compactRowDone]}>
                   <View style={styles.compactBody}>
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => {
-                        if (exerciseId) setDetailId(exerciseId);
-                      }}
-                      style={styles.compactCopy}>
-                      <Text style={styles.compactName} numberOfLines={1}>
-                        {exerciseTitle(name)}
-                      </Text>
-                      <Text style={styles.compactMeta}>{trackingLabel}</Text>
-                    </Pressable>
+                    <View style={styles.exerciseHead}>
+                      <View style={styles.exerciseCopy}>
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() => {
+                            if (exerciseId) setDetailId(exerciseId);
+                          }}>
+                          <Text style={styles.compactName} numberOfLines={2}>
+                            {exerciseTitle(name)}
+                          </Text>
+                        </Pressable>
+                        <Pressable accessibilityRole="button" onPress={openUnit} hitSlop={4}>
+                          <Text style={styles.compactMeta}>{trackingLabel}</Text>
+                        </Pressable>
+                      </View>
+                      {exerciseTools}
+                      <Pressable
+                        accessibilityRole="checkbox"
+                        accessibilityState={{ checked: exerciseDone }}
+                        accessibilityLabel={
+                          exerciseDone ? `${exerciseTitle(name)} done` : `Check off ${exerciseTitle(name)}`
+                        }
+                        onPress={() => {
+                          void toggleClusterExercise(cluster, group, !exerciseDone, exerciseTitle(name));
+                        }}
+                        hitSlop={8}
+                        style={[styles.setCheck, exerciseDone && styles.setCheckOn]}>
+                        <Text style={[styles.setCheckMark, exerciseDone && styles.setCheckMarkOn]}>
+                          {exerciseDone ? '✓' : ''}
+                        </Text>
+                      </Pressable>
+                    </View>
+                    {exerciseMenu}
                     {userId && workout?.id ? (
                       <NoteLine
                         label="Mine"
@@ -1894,19 +2060,7 @@ export function SessionScreen({
                       />
                     ) : null}
                     {intervalButton}
-                    <View style={styles.compactActions}>{actionButtons}</View>
                   </View>
-                  <Pressable
-                    accessibilityRole="checkbox"
-                    accessibilityState={{ checked: exerciseDone }}
-                    accessibilityLabel={exerciseDone ? `${exerciseTitle(name)} done` : `Check off ${exerciseTitle(name)}`}
-                    onPress={() => {
-                      void toggleClusterExercise(cluster, group, !exerciseDone, exerciseTitle(name));
-                    }}
-                    hitSlop={8}
-                    style={[styles.setCheck, exerciseDone && styles.setCheckOn]}>
-                    <Text style={[styles.setCheckMark, exerciseDone && styles.setCheckMarkOn]}>{exerciseDone ? '✓' : ''}</Text>
-                  </Pressable>
                 </View>
               );
             }
@@ -1927,21 +2081,27 @@ export function SessionScreen({
             return (
               <View key={position} style={styles.exercise}>
                 <View style={styles.exerciseHead}>
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => {
-                      if (exerciseId) setDetailId(exerciseId);
-                    }}
-                    style={styles.exerciseCopy}>
-                    <Text style={styles.exerciseName}>{exerciseTitle(name)}</Text>
+                  <View style={styles.exerciseCopy}>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => {
+                        if (exerciseId) setDetailId(exerciseId);
+                      }}>
+                      <Text style={styles.exerciseName}>{exerciseTitle(name)}</Text>
+                    </Pressable>
                     <View style={styles.exerciseMetaRow}>
                       {plan?.targetEffort ? <EffortBadge effort={plan.targetEffort} /> : null}
-                      {metaBits.length > 0 ? <Text style={styles.exerciseMeta}>{metaBits.join(' · ')}</Text> : null}
+                      {metaBits.length > 0 ? (
+                        <Pressable accessibilityRole="button" onPress={openUnit} hitSlop={4}>
+                          <Text style={styles.exerciseMeta}>{metaBits.join(' · ')}</Text>
+                        </Pressable>
+                      ) : null}
                     </View>
-                  </Pressable>
+                  </View>
                   {progress?.isPr ? <Badge label="PR" /> : null}
-                  {actionButtons}
+                  {exerciseTools}
                 </View>
+                {exerciseMenu}
                 {plan?.note ? <NoteLine label="Note" value={plan.note} editable={false} onSave={() => undefined} /> : null}
                 {userId && workout?.id ? (
                   <NoteLine
@@ -2233,6 +2393,70 @@ export function SessionScreen({
           onPress={() => void askFinish()}
         />
       </View>
+      <Sheet
+        visible={unitPick != null}
+        title={unitPick ? exerciseTitle(unitPick.name) : 'Unit'}
+        onClose={() => {
+          if (unitBusy) return;
+          setUnitPick(null);
+          setUnitScope('workout');
+        }}>
+        {unitPick ? (
+          <View style={styles.unitSheet}>
+            <View style={styles.unitRow}>
+              {TARGET_UNITS.map((unit) => (
+                <Pressable
+                  key={unit}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: unit === unitPick.unit }}
+                  disabled={unitBusy}
+                  onPress={() => void applySessionUnit(unit)}
+                  style={({ pressed }) => [
+                    styles.unitChip,
+                    unit === unitPick.unit && styles.unitChipActive,
+                    pressed && styles.unitChipPressed,
+                  ]}>
+                  <Text style={[styles.unitChipLabel, unit === unitPick.unit && styles.unitChipLabelActive]}>
+                    {targetUnitLabel(unit)}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+            <View style={styles.unitRow}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ selected: unitScope === 'workout' }}
+                disabled={unitBusy}
+                onPress={() => setUnitScope('workout')}
+                style={({ pressed }) => [
+                  styles.unitChip,
+                  unitScope === 'workout' && styles.unitChipActive,
+                  pressed && styles.unitChipPressed,
+                ]}>
+                <Text style={[styles.unitChipLabel, unitScope === 'workout' && styles.unitChipLabelActive]}>
+                  Workout
+                </Text>
+              </Pressable>
+              {unitPick.exerciseId ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: unitScope === 'library' }}
+                  disabled={unitBusy}
+                  onPress={() => setUnitScope('library')}
+                  style={({ pressed }) => [
+                    styles.unitChip,
+                    unitScope === 'library' && styles.unitChipActive,
+                    pressed && styles.unitChipPressed,
+                  ]}>
+                  <Text style={[styles.unitChipLabel, unitScope === 'library' && styles.unitChipLabelActive]}>
+                    Library
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+          </View>
+        ) : null}
+      </Sheet>
       <Sheet visible={addOpen} title={pickTitle} onClose={() => setAddOpen(false)}>
         <View style={styles.addSheet}>
           {pickMode.kind === 'superset' ? (
@@ -2678,6 +2902,24 @@ const styles = StyleSheet.create({
   emptySession: { gap: 12, paddingVertical: 28, alignItems: 'stretch' },
   emptyTitle: { color: colors.textMuted, fontSize: 15, fontWeight: '600' },
   addSheet: { gap: 12, maxHeight: 420 },
+  unitSheet: { gap: 12, paddingBottom: 8 },
+  unitRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  unitChip: {
+    flexGrow: 1,
+    flexBasis: '30%',
+    minHeight: 48,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.bgCard,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 10,
+  },
+  unitChipActive: { borderColor: colors.accent, backgroundColor: colors.accentSoft },
+  unitChipPressed: { opacity: 0.85 },
+  unitChipLabel: { color: colors.textMuted, fontSize: 14, fontWeight: '700' },
+  unitChipLabelActive: { color: colors.accent },
   addList: { maxHeight: 340 },
   addRowWrap: {
     flexDirection: 'row',
@@ -2721,10 +2963,8 @@ const styles = StyleSheet.create({
   },
   compactRowDone: { backgroundColor: colors.accentSoft },
   compactBody: { flex: 1, minWidth: 0, gap: 6 },
-  compactCopy: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  compactName: { flex: 1, minWidth: 0, color: colors.text, fontSize: 15, fontWeight: '700' },
-  compactMeta: { color: colors.textMuted, fontSize: 13, fontWeight: '700', flexShrink: 0 },
-  compactActions: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 12 },
+  compactName: { color: colors.text, fontSize: 15, fontWeight: '700' },
+  compactMeta: { color: colors.textMuted, fontSize: 13, fontWeight: '700' },
   exercise: {
     backgroundColor: colors.bgCard,
     borderRadius: radius.md,
@@ -2734,11 +2974,40 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     gap: 6,
   },
-  exerciseHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  exerciseCopy: { flex: 1, gap: 1 },
+  exerciseHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  exerciseCopy: { flex: 1, minWidth: 0, gap: 2 },
   exerciseName: { color: colors.text, fontSize: 15, fontWeight: '700' },
   exerciseMetaRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
   exerciseMeta: { color: colors.textMuted, fontSize: 12 },
+  exerciseTools: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingTop: 2 },
+  toolBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  toolBtnInfo: { backgroundColor: colors.accentSoft, borderColor: colors.accentMuted },
+  toolBtnRemove: { backgroundColor: colors.dangerBg, borderColor: colors.danger },
+  toolBtnPressed: { opacity: 0.85 },
+  toolGlyph: { color: colors.accent, fontSize: 18, fontWeight: '800', lineHeight: 20 },
+  toolGlyphRemove: { color: colors.danger },
+  exerciseMenu: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  menuChip: {
+    flexGrow: 1,
+    flexBasis: '30%',
+    minHeight: 40,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.bgElevated,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 10,
+  },
+  menuChipLabel: { color: colors.accent, fontSize: 13, fontWeight: '700' },
   swap: { color: colors.accent, fontSize: 13, fontWeight: '700' },
   remove: { color: colors.danger, fontSize: 13, fontWeight: '700' },
   actionDisabled: { opacity: 0.35 },

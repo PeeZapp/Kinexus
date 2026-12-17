@@ -56,6 +56,7 @@ export function WatchlistDetailToolbar({
   addingKey,
   onListKeys,
   onPickHit,
+  onOpenHit,
   searchPlaceholder = 'Search or add',
   showStatus = true,
   addLabel = 'Add',
@@ -82,6 +83,7 @@ export function WatchlistDetailToolbar({
   addingKey: string | null;
   onListKeys: ReadonlySet<string>;
   onPickHit: (hit: WatchlistSearchHit) => void;
+  onOpenHit?: (hit: WatchlistSearchHit) => void;
   searchPlaceholder?: string;
   showStatus?: boolean;
   addLabel?: string;
@@ -147,34 +149,53 @@ export function WatchlistDetailToolbar({
           {catalogHits.map((hit) => {
             const key = catalogKey(hit);
             const onList = onListKeys.has(key);
-            const adding = addingKey === key;
+            const busy = addingKey === key;
             const poster = tmdbImageUrl(hit.posterPath, 'w92');
+            const actionLabel = busy
+              ? onList
+                ? onListLabel === 'Remove'
+                  ? 'Removing…'
+                  : 'Opening…'
+                : 'Adding…'
+              : onList
+                ? onListLabel
+                : addLabel;
             return (
-              <Pressable
-                key={key}
-                onPress={() => onPickHit(hit)}
-                disabled={!online || adding}
-                style={styles.hit}>
-                {poster ? <Image source={{ uri: poster }} style={styles.hitPoster} /> : <View style={styles.hitPoster} />}
-                <View style={styles.hitCopy}>
-                  <Text style={styles.hitName} numberOfLines={1}>
-                    {hit.title}
-                  </Text>
-                  <Text style={styles.hitMeta} numberOfLines={1}>
-                    {hit.year ? `${hit.year} · ` : ''}
-                    {mediaTypeLabel(hit.mediaType)}
-                    {hit.role ? ` · ${hit.role}` : ''}
-                  </Text>
-                  {hit.director ? (
-                    <Text style={styles.hitMeta} numberOfLines={1}>
-                      Dir. {hit.director}
+              <View key={key} style={styles.hit}>
+                <Pressable
+                  onPress={() => (onOpenHit ? onOpenHit(hit) : onPickHit(hit))}
+                  disabled={!online || busy}
+                  accessibilityRole="button"
+                  accessibilityLabel={hit.title}
+                  style={styles.hitMain}>
+                  {poster ? <Image source={{ uri: poster }} style={styles.hitPoster} /> : <View style={styles.hitPoster} />}
+                  <View style={styles.hitCopy}>
+                    <Text style={styles.hitName} numberOfLines={1}>
+                      {hit.title}
                     </Text>
-                  ) : null}
-                </View>
-                <Text style={[styles.hitAction, onList && styles.hitActionDone]}>
-                  {adding ? 'Adding…' : onList ? onListLabel : addLabel}
-                </Text>
-              </Pressable>
+                    <Text style={styles.hitMeta} numberOfLines={1}>
+                      {hit.year ? `${hit.year} · ` : ''}
+                      {mediaTypeLabel(hit.mediaType)}
+                      {hit.role ? ` · ${hit.role}` : ''}
+                    </Text>
+                    {hit.director ? (
+                      <Text style={styles.hitMeta} numberOfLines={1}>
+                        Dir. {hit.director}
+                      </Text>
+                    ) : null}
+                  </View>
+                </Pressable>
+                <Pressable
+                  onPress={() => onPickHit(hit)}
+                  disabled={!online || busy}
+                  accessibilityRole="button"
+                  accessibilityLabel={actionLabel}
+                  hitSlop={6}>
+                  <Text style={[styles.hitAction, onList && onListLabel !== 'Remove' && styles.hitActionDone]}>
+                    {actionLabel}
+                  </Text>
+                </Pressable>
+              </View>
             );
           })}
         </View>
@@ -617,6 +638,13 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingVertical: 6,
     paddingHorizontal: 6,
+  },
+  hitMain: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
     borderRadius: radius.sm,
   },
   hitPoster: { width: 36, height: 52, borderRadius: 4, backgroundColor: colors.bg },

@@ -46,7 +46,7 @@ export async function getFoodLog(caller: McpCaller, input: { date?: string }) {
   const loggedOn = input.date?.trim() || todayIso();
   const { data, error } = await caller.client
     .from('food_log_entries')
-    .select('id, name, calories, protein, carbs, fat, source, note, logged_on, created_at')
+    .select('id, name, calories, protein, carbs, fat, source, note, slot_key, logged_on, created_at')
     .eq('household_id', householdId)
     .eq('person_id', personId)
     .eq('logged_on', loggedOn)
@@ -74,6 +74,7 @@ export async function getFoodLog(caller: McpCaller, input: { date?: string }) {
       fat: row.fat,
       source: row.source,
       note: row.note,
+      slotKey: row.slot_key ?? null,
       loggedOn: row.logged_on,
       createdAt: row.created_at,
     })),

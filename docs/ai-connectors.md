@@ -29,7 +29,7 @@ Grocery shopping MCP (token connectors) lives at `/mcp`, not `/ai/mcp`.
 1. MCP client reads protected-resource metadata and discovers the Supabase OAuth 2.1 authorization server.
 2. Client registers dynamically (DCR) or uses a pre-registered public client.
 3. Authorization code + PKCE: user signs in on Kinexus, sees consent (`/oauth/consent`): “\<AI app\> wants to use your Kinexus account” → Allow / Cancel.
-4. App scopes (`meals|fitness|watchlists|wishlists|today|finances` × `read|write`) are granted in full by default and not shown. Existing connections pick up new default scopes on next use.
+4. App scopes (`meals|nutrition|fitness|watchlists|wishlists|today|finances` × `read|write`) are granted in full by default and not shown. Existing connections pick up new default scopes on next use.
 5. Supabase issues short-lived access tokens and rotating refresh tokens.
 6. MCP calls send `Authorization: Bearer <access_token>`. Handlers use a user-scoped Supabase client (RLS). Never service role for user data.
 
@@ -64,6 +64,7 @@ Registry: `packages/api/src/mcp/registry.ts`
 | `preview_add_meal` / `preview_move_meal` / `preview_remove_meal` | write | Plan slot changes; filled slots need explicit `overwrite` |
 | `preview_plan_meals` | write | Multi-slot plan preview (lists every slot) |
 | `preview_add_to_shopping_list` | write | Preview manual shopping item |
+| `preview_update_shopping_item` | write | Preview rename / amount fix on a shopping item |
 | `preview_check_shopping_item` | write | Preview check/uncheck shopping item |
 | `preview_clear_checked_shopping` | write | Preview delete checked shopping items for a week |
 | `get_readlist` | read (`watchlists:read`) | Your books grouped by Want to read / Reading / Read |
@@ -79,6 +80,7 @@ Registry: `packages/api/src/mcp/registry.ts`
 | `preview_remove_checklist_item` | write | Preview delete checklist item |
 | `list_talk_items` / `get_talk_items` | read (`today:read`) | Open + recent done household talk items |
 | `preview_add_talk_item` | write (`today:write`) | Preview add talk item (notifies household) |
+| `preview_update_talk_item` | write | Preview edit talk item text (max 120 chars) |
 | `preview_set_talk_item_done` | write | Preview mark talk item done / reopen |
 | `preview_remove_talk_item` | write | Preview delete talk item |
 | `get_calendar` | read (`today:read`) | Household events for a day or range (recurrence expanded; no Google tokens) |
@@ -91,10 +93,15 @@ Registry: `packages/api/src/mcp/registry.ts`
 | `preview_mark_alert_read` | write (`today:write`) | Preview mark one of your alerts read |
 | `preview_mark_all_alerts_read` | write | Preview mark all your unread alerts read |
 | `get_food_prefs` | read (`meals:read`) | Household cuisines / allergies / equipment |
+| `get_nutrition_goals` | read (`nutrition:read`) | Caller’s calorie/macro goals (person or household) |
+| `get_food_log` | read | Food log entries + totals for a date |
+| `preview_log_food` | write (`nutrition:write`) | Preview log a meal (name + macros) |
+| `preview_update_food_log_entry` | write | Preview correct name / macros / note / slot (no delete or day move) |
 | `get_budget_month` | read (`finances:read`) | Planned/spent/leftover, categories, carry balances for a month |
 | `list_budget_transactions` | read | Month transactions (optional category filter) |
 | `get_budget_carry` | read | Carry balances by category |
 | `preview_add_budget_txn` | write (`finances:write`) | Preview spend/return/income (never clearBudget / statement wipe) |
+| `preview_update_budget_txn` | write | Preview correct description / amount / date / category / entry kind |
 | `preview_apply_budget_carry` | write | Preview apply carry into a month |
 | `preview_clear_budget_carry` | write | Preview zero one category carry (not wipe budget) |
 | `preview_transfer_budget_carry` | write | Preview move carry between categories |

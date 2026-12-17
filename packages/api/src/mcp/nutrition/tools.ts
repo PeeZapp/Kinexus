@@ -5,7 +5,7 @@ import type { McpCaller } from '../context.js';
 import { writeMcpAudit } from '../audit.js';
 import { resolveCallerHousehold } from '../meals/shared.js';
 import { getFoodLog, getNutritionGoals } from './reads.js';
-import { previewLogFood, type PreviewResult } from './writes.js';
+import { previewLogFood, previewUpdateFoodLogEntry, type PreviewResult } from './writes.js';
 
 const goalsOutput = z.object({
   scope: z.enum(['person', 'household']),
@@ -34,6 +34,7 @@ const logOutput = z.object({
       fat: z.number(),
       source: z.string(),
       note: z.string().nullable(),
+      slotKey: z.string().nullable(),
       loggedOn: z.string(),
       createdAt: z.string(),
     }),
@@ -167,5 +168,26 @@ export const NUTRITION_MCP_TOOLS: readonly McpToolDefinition[] = [
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     handler: async (args, caller) =>
       auditedPreview(caller, 'preview_log_food', () => previewLogFood(caller, args)),
+  },
+  {
+    name: 'preview_update_food_log_entry',
+    title: 'Preview update food log entry',
+    description:
+      'Preview correcting an existing food log entry for the caller (name, macros, note, slot). Use get_food_log for the id. Confirm with commit. Does not delete, move days, or change goals.',
+    inputSchema: z.object({
+      entryId: z.string(),
+      name: z.string().optional(),
+      calories: z.number().optional(),
+      protein: z.number().optional(),
+      carbs: z.number().optional(),
+      fat: z.number().optional(),
+      note: z.string().nullable().optional(),
+      slotKey: z.string().nullable().optional(),
+    }),
+    outputSchema: previewResultSchema,
+    scope: 'nutrition:write',
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    handler: async (args, caller) =>
+      auditedPreview(caller, 'preview_update_food_log_entry', () => previewUpdateFoodLogEntry(caller, args)),
   },
 ];

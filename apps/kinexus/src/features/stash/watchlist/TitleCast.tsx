@@ -9,7 +9,7 @@ import {
   type WatchlistSearchHit,
 } from '@kinexus/domain';
 
-import { Pill } from '@/src/features/household/ui';
+import { OptionTiles } from '@/src/features/household/option-tiles';
 import { colors, radius, space } from '@/src/features/shell/theme';
 import {
   loadWatchlistPersonMovies,
@@ -108,6 +108,7 @@ export function PersonMovies({
   defaultListId,
   titleOnList,
   onAdd,
+  onOpen,
   busy,
   error,
 }: {
@@ -119,6 +120,7 @@ export function PersonMovies({
   defaultListId: string | null;
   titleOnList: (listId: string, mediaType: WatchlistMediaType, tmdbId: number) => boolean;
   onAdd: (hit: WatchlistSearchHit, listId: string) => Promise<boolean>;
+  onOpen: (hit: WatchlistSearchHit) => void;
   busy?: boolean;
   error?: string | null;
 }) {
@@ -181,13 +183,16 @@ export function PersonMovies({
         <Text style={styles.back}>Back to {backLabel}</Text>
       </Pressable>
       {person.character ? <Text style={styles.quiet}>Plays {person.character}</Text> : null}
-      <Text style={styles.quiet}>Other movies. Add any of them to a watchlist.</Text>
       {lists.length > 1 ? (
-        <View style={styles.pills}>
-          {lists.map((list) => (
-            <Pill key={list.id} label={list.name} active={list.id === listId} onPress={() => setListId(list.id)} />
-          ))}
-        </View>
+        <OptionTiles
+          label="Add to"
+          rows={lists.map((list) => ({
+            key: list.id,
+            label: list.name,
+            active: list.id === listId,
+            onPress: () => setListId(list.id),
+          }))}
+        />
       ) : selected ? (
         <Text style={styles.quiet}>Adding to {selected.name}</Text>
       ) : (
@@ -203,17 +208,23 @@ export function PersonMovies({
         const adding = addingId === movie.tmdbId;
         return (
           <View key={movie.tmdbId} style={styles.hit}>
-            {poster ? <Image source={{ uri: poster }} style={styles.poster} /> : <View style={styles.poster} />}
-            <View style={styles.hitCopy}>
-              <Text style={styles.hitName} numberOfLines={2}>
-                {movie.title}
-              </Text>
-              <Text style={styles.hitMeta} numberOfLines={1}>
-                {movie.year ? `${movie.year} · ` : ''}
-                {mediaTypeLabel(movie.mediaType)}
-                {movie.role ? ` · ${movie.role}` : ''}
-              </Text>
-            </View>
+            <Pressable
+              onPress={() => onOpen(movie)}
+              accessibilityRole="button"
+              accessibilityLabel={movie.title}
+              style={styles.hitMain}>
+              {poster ? <Image source={{ uri: poster }} style={styles.poster} /> : <View style={styles.poster} />}
+              <View style={styles.hitCopy}>
+                <Text style={styles.hitName} numberOfLines={2}>
+                  {movie.title}
+                </Text>
+                <Text style={styles.hitMeta} numberOfLines={1}>
+                  {movie.year ? `${movie.year} · ` : ''}
+                  {mediaTypeLabel(movie.mediaType)}
+                  {movie.role ? ` · ${movie.role}` : ''}
+                </Text>
+              </View>
+            </Pressable>
             <Pressable
               onPress={() => void addMovie(movie)}
               disabled={!listId || onList || adding || busy}
@@ -257,12 +268,18 @@ const styles = StyleSheet.create({
   role: { color: colors.textMuted, fontSize: 11, lineHeight: 14 },
   movies: { gap: 12, paddingTop: 4, paddingBottom: space.md },
   back: { color: colors.accent, fontSize: 13, fontWeight: '700' },
-  pills: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   hit: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
     paddingVertical: 6,
+  },
+  hitMain: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
   poster: { width: 36, height: 52, borderRadius: radius.sm, backgroundColor: colors.bgHover },
   hitCopy: { flex: 1, minWidth: 0, gap: 2 },

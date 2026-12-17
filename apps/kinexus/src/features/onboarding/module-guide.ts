@@ -280,24 +280,6 @@ const GUIDES: Record<NavPrimaryModuleKey, ModuleGuide> = {
           ),
         ],
       },
-      {
-        key: 'reader',
-        label: 'Reader',
-        summary: 'Distraction-light reading for saved articles.',
-        toggleable: true,
-        features: [
-          feature(
-            'clean',
-            'Clean view',
-            'Open saves in a reader layout focused on the text.',
-          ),
-          feature(
-            'continue',
-            'Pick up later',
-            'Come back to the same article without hunting through history.',
-          ),
-        ],
-      },
     ],
   },
 

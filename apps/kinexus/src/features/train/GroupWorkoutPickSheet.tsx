@@ -17,9 +17,14 @@ import {
 import { Sheet } from '@/src/features/meals/meals-kit';
 import { ErrorBanner, LoadingState } from '@/src/features/shell/states';
 import { colors, radius, space } from '@/src/features/shell/theme';
-import { loadLibrary, type LibraryExercise } from '@/src/features/train/api';
+import {
+  loadExerciseTrackingPrefs,
+  loadLibrary,
+  type LibraryExercise,
+} from '@/src/features/train/api';
 import { exerciseTitle, prettyLabel } from '@/src/features/train/format';
 import { SearchField, TrainButton } from '@/src/features/train/ui';
+import { useAuth } from '@/src/lib/auth';
 
 export type GroupPickDraft = {
   exerciseId: string;
@@ -215,6 +220,8 @@ export function GroupWorkoutPickSheet({
   onClose: () => void;
   onAdd: (draft: GroupPickDraft) => Promise<void>;
 }) {
+  const { user } = useAuth();
+  const userId = user && !user.isDevBypass ? user.id : null;
   const [library, setLibrary] = useState<LibraryExercise[]>(cachedLibrary ?? []);
   const [ready, setReady] = useState(Boolean(cachedLibrary));
   const [query, setQuery] = useState('');
@@ -225,6 +232,7 @@ export function GroupWorkoutPickSheet({
   const [amountRaw, setAmountRaw] = useState('10');
   const [unit, setUnit] = useState<TargetUnit>('reps');
   const [unitOpen, setUnitOpen] = useState(false);
+  const [trackingPrefs, setTrackingPrefs] = useState<Map<string, TargetUnit>>(() => new Map());
 
   useEffect(() => {
     if (!visible) return;
@@ -248,6 +256,24 @@ export function GroupWorkoutPickSheet({
       cancelled = true;
     };
   }, [visible]);
+
+  useEffect(() => {
+    if (!visible || !userId) {
+      setTrackingPrefs(new Map());
+      return;
+    }
+    let cancelled = false;
+    loadExerciseTrackingPrefs(userId)
+      .then((prefs) => {
+        if (!cancelled) setTrackingPrefs(new Map(prefs.map((row) => [row.exerciseId, row.targetUnit])));
+      })
+      .catch(() => {
+        if (!cancelled) setTrackingPrefs(new Map());
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, visible]);
 
   const pickedById = useMemo(() => new Map(picked.map((row) => [row.exerciseId, row.byName])), [picked]);
 
@@ -275,6 +301,7 @@ export function GroupWorkoutPickSheet({
       category: category ?? exercise.category,
       canonicalKey: exercise.canonicalKey,
       instructions: exercise.instructions,
+      targetUnit: trackingPrefs.get(exercise.id) ?? null,
       repsDefaults: getRemixDefaultsForCategory(category ?? ''),
     });
     setSelected(exercise);

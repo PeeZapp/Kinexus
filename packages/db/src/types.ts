@@ -4668,6 +4668,24 @@ export type Database = {
         };
         Relationships: [];
       };
+      train_workout_favourites: {
+        Row: {
+          user_id: string;
+          workout_id: string;
+          created_at: string;
+        };
+        Insert: {
+          user_id: string;
+          workout_id: string;
+          created_at?: string;
+        };
+        Update: {
+          user_id?: string;
+          workout_id?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
       train_exercise_favourites: {
         Row: {
           user_id: string;
@@ -4683,6 +4701,27 @@ export type Database = {
           user_id?: string;
           exercise_id?: string;
           created_at?: string;
+        };
+        Relationships: [];
+      };
+      train_exercise_tracking_prefs: {
+        Row: {
+          user_id: string;
+          exercise_id: string;
+          target_unit: string;
+          updated_at: string;
+        };
+        Insert: {
+          user_id: string;
+          exercise_id: string;
+          target_unit: string;
+          updated_at?: string;
+        };
+        Update: {
+          user_id?: string;
+          exercise_id?: string;
+          target_unit?: string;
+          updated_at?: string;
         };
         Relationships: [];
       };

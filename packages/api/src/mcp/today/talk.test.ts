@@ -9,6 +9,7 @@ import {
   previewAddTalkItem,
   previewRemoveTalkItem,
   previewSetTalkItemDone,
+  previewUpdateTalkItem,
 } from './talk-writes.js';
 
 type Row = Record<string, unknown>;
@@ -295,6 +296,7 @@ describe('talk MCP', () => {
         'list_talk_items',
         'get_talk_items',
         'preview_add_talk_item',
+        'preview_update_talk_item',
         'preview_set_talk_item_done',
         'preview_remove_talk_item',
         'get_calendar',
@@ -371,6 +373,12 @@ describe('talk MCP', () => {
     expect(client._rpcs.some((r) => r.name === 'notify_household_alert' && r.args.p_segment === 'talk')).toBe(
       true,
     );
+
+    const rename = await previewUpdateTalkItem(caller, { itemId: 't1', body: '  Existing note  ' });
+    expect(rename.kind).toBe('preview');
+    if (rename.kind !== 'preview') return;
+    await commitTalkPreview(caller, { previewId: rename.previewId });
+    expect(client._items.find((i) => i.id === 't1')?.body).toBe('Existing note');
 
     const done = await previewSetTalkItemDone(caller, { itemId: 't1', done: true });
     expect(done.kind).toBe('preview');

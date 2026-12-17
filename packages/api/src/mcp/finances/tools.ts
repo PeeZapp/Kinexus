@@ -23,6 +23,7 @@ import {
   previewApplyBudgetCarry,
   previewClearBudgetCarry,
   previewTransferBudgetCarry,
+  previewUpdateBudgetTxn,
   type PreviewResult,
 } from './writes.js';
 import { resolveCallerHousehold, withFinancesAudit } from './shared.js';
@@ -197,6 +198,31 @@ export const previewAddBudgetTxnTool: McpToolDefinition<typeof addBudgetTxnInput
   annotations: writeAnnotations,
   handler: async (args, caller) =>
     auditedPreview(caller, 'preview_add_budget_txn', () => previewAddBudgetTxn(caller, args)),
+};
+
+const updateBudgetTxnInput = z.object({
+  txnId: z.string(),
+  lineId: z.string().optional(),
+  description: z.string().optional(),
+  amount: z.union([z.string(), z.number()]).optional(),
+  date: z.string().optional(),
+  entryKind: z.enum(['spend', 'return', 'income']).optional(),
+});
+
+export const previewUpdateBudgetTxnTool: McpToolDefinition<
+  typeof updateBudgetTxnInput,
+  typeof previewResultSchema
+> = {
+  name: 'preview_update_budget_txn',
+  title: 'Preview update budget transaction',
+  description:
+    'Preview correcting an existing budget transaction (description, amount, date, category, entry kind). Use list_budget_transactions for the id. Confirm with commit. Does not delete or import statements.',
+  inputSchema: updateBudgetTxnInput,
+  outputSchema: previewResultSchema,
+  scope: 'finances:write',
+  annotations: writeAnnotations,
+  handler: async (args, caller) =>
+    auditedPreview(caller, 'preview_update_budget_txn', () => previewUpdateBudgetTxn(caller, args)),
 };
 
 const applyCarryInput = z.object({
@@ -641,6 +667,7 @@ export const FINANCES_MCP_TOOLS = [
   listBudgetTransactionsTool,
   getBudgetCarryTool,
   previewAddBudgetTxnTool,
+  previewUpdateBudgetTxnTool,
   previewApplyBudgetCarryTool,
   previewClearBudgetCarryTool,
   previewTransferBudgetCarryTool,

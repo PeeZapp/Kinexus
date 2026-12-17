@@ -4,7 +4,7 @@ import { assertRegistryAnnotations, MCP_TOOL_REGISTRY } from '../registry.js';
 import type { McpCaller } from '../context.js';
 import { FINANCES_MCP_TOOLS } from './tools.js';
 import { getBudgetMonth, listBudgetTransactions } from './reads.js';
-import { commitFinancesPreview, previewAddBudgetTxn } from './writes.js';
+import { commitFinancesPreview, previewAddBudgetTxn, previewUpdateBudgetTxn } from './writes.js';
 
 type Row = Record<string, unknown>;
 
@@ -138,14 +138,32 @@ function financesClient(opts: {
         return { error: null };
       },
       update(patch: Row) {
-        return {
+        const run = (filters: [string, unknown][] = []) => ({
           eq(f: string, v: unknown) {
-            for (const row of rows) {
-              if (row[f] === v) Object.assign(row, patch);
-            }
-            return { error: null };
+            return run([...filters, [f, v]]);
           },
-        };
+          select() {
+            return {
+              async maybeSingle() {
+                const match = rows.find((row) => filters.every(([f, v]) => row[f] === v));
+                if (!match) return { data: null, error: null };
+                Object.assign(match, patch);
+                return { data: match, error: null };
+              },
+              then(resolve: (v: { data: Row[]; error: null }) => unknown) {
+                const updated: Row[] = [];
+                for (const row of rows) {
+                  if (!filters.every(([f, v]) => row[f] === v)) continue;
+                  Object.assign(row, patch);
+                  updated.push(row);
+                }
+                return Promise.resolve({ data: updated, error: null }).then(resolve);
+              },
+            };
+          },
+          error: null,
+        });
+        return run();
       },
     };
   }
@@ -220,6 +238,7 @@ describe('finances MCP', () => {
         'list_budget_transactions',
         'get_budget_carry',
         'preview_add_budget_txn',
+        'preview_update_budget_txn',
         'preview_apply_budget_carry',
         'preview_clear_budget_carry',
         'preview_transfer_budget_carry',
@@ -297,6 +316,19 @@ describe('finances MCP', () => {
     const committed = await commitFinancesPreview(caller, { previewId: preview.previewId });
     expect(committed.ok).toBe(true);
     expect(client._txns.some((t) => t.description === 'Coles' && t.amount === -25)).toBe(true);
+
+    const update = await previewUpdateBudgetTxn(caller, {
+      txnId: 'txn-1',
+      description: 'Woolworths',
+      amount: 42,
+    });
+    expect(update.kind).toBe('preview');
+    if (update.kind !== 'preview') return;
+    const updated = await commitFinancesPreview(caller, { previewId: update.previewId });
+    expect(updated.ok).toBe(true);
+    const txn = client._txns.find((t) => t.id === 'txn-1');
+    expect(txn?.description).toBe('Woolworths');
+    expect(txn?.amount).toBe(-42);
   });
 
   it('denies teen role', async () => {

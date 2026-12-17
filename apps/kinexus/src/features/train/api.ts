@@ -65,6 +65,8 @@ import {
   replaceSessionExerciseCall,
   rewriteSessionSetsCall,
   sessionHasLoggedSets,
+  defaultTrackingTargets,
+  isTargetUnit,
   targetUnitFrom,
   trackingCompatTargets,
   trackingTypeFrom,
@@ -1191,6 +1193,32 @@ export async function unhideWorkout(input: { workoutId: string; userId: string }
   if (error) throw error;
 }
 
+export async function loadFavouriteWorkoutIds(userId: string): Promise<string[]> {
+  const { data, error } = await db()
+    .from('train_workout_favourites')
+    .select('workout_id')
+    .eq('user_id', userId);
+  if (error) throw error;
+  return (data ?? []).map((row) => row.workout_id);
+}
+
+export async function favouriteWorkout(input: { workoutId: string; userId: string }): Promise<void> {
+  const { error } = await db().from('train_workout_favourites').upsert(
+    { workout_id: input.workoutId, user_id: input.userId },
+    { onConflict: 'user_id,workout_id' },
+  );
+  if (error) throw error;
+}
+
+export async function unfavouriteWorkout(input: { workoutId: string; userId: string }): Promise<void> {
+  const { error } = await db()
+    .from('train_workout_favourites')
+    .delete()
+    .eq('workout_id', input.workoutId)
+    .eq('user_id', input.userId);
+  if (error) throw error;
+}
+
 export async function loadFavouriteExerciseIds(userId: string): Promise<string[]> {
   const { data, error } = await db()
     .from('train_exercise_favourites')
@@ -1241,6 +1269,127 @@ export async function unhideExercise(input: { exerciseId: string; userId: string
     .eq('exercise_id', input.exerciseId)
     .eq('user_id', input.userId);
   if (error) throw error;
+}
+
+/** Per-user default tracking unit for an exercise (not the global catalog). */
+export type ExerciseTrackingPref = {
+  exerciseId: string;
+  targetUnit: TargetUnit;
+};
+
+export async function loadExerciseTrackingPrefs(userId: string): Promise<ExerciseTrackingPref[]> {
+  const { data, error } = await db()
+    .from('train_exercise_tracking_prefs')
+    .select('exercise_id, target_unit')
+    .eq('user_id', userId);
+  if (error) throw error;
+  return (data ?? [])
+    .map((row) => {
+      if (!isTargetUnit(row.target_unit)) return null;
+      return { exerciseId: row.exercise_id, targetUnit: row.target_unit };
+    })
+    .filter((row): row is ExerciseTrackingPref => row != null);
+}
+
+export async function upsertExerciseTrackingPref(input: {
+  exerciseId: string;
+  userId: string;
+  targetUnit: TargetUnit;
+}): Promise<void> {
+  const { error } = await db().from('train_exercise_tracking_prefs').upsert(
+    {
+      exercise_id: input.exerciseId,
+      user_id: input.userId,
+      target_unit: input.targetUnit,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'user_id,exercise_id' },
+  );
+  if (error) throw error;
+}
+
+export async function clearExerciseTrackingPref(input: {
+  exerciseId: string;
+  userId: string;
+}): Promise<void> {
+  const { error } = await db()
+    .from('train_exercise_tracking_prefs')
+    .delete()
+    .eq('exercise_id', input.exerciseId)
+    .eq('user_id', input.userId);
+  if (error) throw error;
+}
+
+/** Rewrite one session slot to a new tracking unit; optionally patch the workout template. */
+export async function changeSessionExerciseUnit(input: {
+  sessionId: string;
+  position: number;
+  targetUnit: TargetUnit;
+  workoutId?: string | null;
+  updateWorkout?: boolean;
+}): Promise<{ sets: SessionSet[]; targets: ReturnType<typeof trackingCompatTargets> }> {
+  const existing = await loadSets(input.sessionId);
+  const group = existing.filter((set) => set.position === input.position);
+  if (group.length === 0) throw new Error('Exercise not found in session');
+  const sample = group[0]!;
+  const defaults = defaultTrackingTargets(input.targetUnit);
+  const targets = trackingCompatTargets(defaults);
+  const replacement = Array.from({ length: targets.targetSets }, (_, setIndex) => ({
+    exercise_id: sample.exerciseId,
+    exercise_name: sample.exerciseName,
+    position: input.position,
+    set_index: setIndex,
+    weight: '',
+    reps: targets.targetReps,
+    done: false,
+    duration_sec:
+      input.targetUnit === 'sec' || input.targetUnit === 'min' ? targets.targetDurationSec : null,
+    distance_km:
+      input.targetUnit === 'km' || input.targetUnit === 'm' || input.targetUnit === 'min'
+        ? targets.targetDistanceKm
+        : null,
+    superset_id: sample.supersetId,
+  }));
+  const rows = existing.flatMap((set) => {
+    if (set.position === input.position) return [];
+    return [
+      {
+        exercise_id: set.exerciseId,
+        exercise_name: set.exerciseName,
+        position: set.position,
+        set_index: set.setIndex,
+        weight: set.weight,
+        reps: set.reps,
+        done: set.done,
+        duration_sec: set.durationSec,
+        distance_km: set.distanceKm,
+        superset_id: set.supersetId,
+      },
+    ];
+  });
+  const call = rewriteSessionSetsCall(input.sessionId, [...rows, ...replacement]);
+  const { error } = await db().rpc(rpc.rewriteSessionSets, call.args);
+  if (error) throw new Error(error.message);
+
+  if (input.updateWorkout && input.workoutId) {
+    const { error: workoutError } = await db()
+      .from('workout_exercises')
+      .update({
+        tracking: targets.tracking,
+        target_unit: targets.targetUnit,
+        target_sets: targets.targetSets,
+        target_reps: targets.targetReps,
+        target_duration_sec: targets.targetDurationSec,
+        target_distance_km: targets.targetDistanceKm,
+        target_rest_sec: null,
+        target_weight: null,
+      })
+      .eq('workout_id', input.workoutId)
+      .eq('position', input.position);
+    if (workoutError) throw new Error(workoutError.message);
+  }
+
+  return { sets: await loadSets(input.sessionId), targets };
 }
 
 export type FinishedSessionRow = {
@@ -1845,21 +1994,28 @@ export async function appendSessionExercise(input: {
   targetSets: number;
   targetReps: string;
   lastWeight?: string;
+  targetUnit?: TargetUnit;
+  targetDurationSec?: number | null;
+  targetDistanceKm?: number | null;
   /** Join this superset, placed directly after its last member. */
   supersetId?: string | null;
 }): Promise<SessionSet[]> {
   const existing = await loadSets(input.sessionId);
   const nextPosition =
     existing.length === 0 ? 0 : Math.max(...existing.map((set) => set.position)) + 1;
+  const unit = input.targetUnit ?? 'reps';
   const sets = Math.max(1, Math.min(20, Math.round(input.targetSets)));
   const rows = Array.from({ length: sets }, (_, setIndex) => ({
     exercise_id: input.exerciseId,
     exercise_name: input.name,
     position: nextPosition,
     set_index: setIndex,
-    weight: input.lastWeight ?? '',
+    weight: unit === 'reps' ? (input.lastWeight ?? '') : '',
     reps: input.targetReps,
     done: false,
+    duration_sec: unit === 'sec' || unit === 'min' ? (input.targetDurationSec ?? null) : null,
+    distance_km:
+      unit === 'km' || unit === 'm' || unit === 'min' ? (input.targetDistanceKm ?? null) : null,
     superset_id: input.supersetId ?? null,
   }));
   const call = appendWorkoutSetCall(input.sessionId, rows);

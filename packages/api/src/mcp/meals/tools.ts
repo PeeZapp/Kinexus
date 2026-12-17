@@ -16,6 +16,7 @@ import {
   previewAddMeal,
   previewAddToShoppingList,
   previewCheckShoppingItem,
+  previewUpdateShoppingItem,
   previewClearCheckedShopping,
   previewCreateRecipe,
   previewDeleteRecipe,
@@ -472,6 +473,28 @@ export const previewAddToShoppingListTool: McpToolDefinition<typeof addShoppingI
     auditedPreview(caller, 'preview_add_to_shopping_list', () => previewAddToShoppingList(caller, args)),
 };
 
+const updateShoppingInput = z.object({
+  itemId: z.string(),
+  name: z.string().optional(),
+  amount: z.string().nullable().optional(),
+});
+
+export const previewUpdateShoppingItemTool: McpToolDefinition<
+  typeof updateShoppingInput,
+  typeof previewResultSchema
+> = {
+  name: 'preview_update_shopping_item',
+  title: 'Preview update shopping item',
+  description:
+    'Preview correcting a shopping list item name and/or amount. Use get_shopping_list for the id. Confirm with commit.',
+  inputSchema: updateShoppingInput,
+  outputSchema: previewResultSchema,
+  scope: 'meals:write',
+  annotations: writeAnnotations,
+  handler: async (args, caller) =>
+    auditedPreview(caller, 'preview_update_shopping_item', () => previewUpdateShoppingItem(caller, args)),
+};
+
 const checkShoppingInput = z.object({
   itemId: z.string(),
   checked: z.boolean().optional(),
@@ -548,6 +571,7 @@ export const MEALS_MCP_TOOLS = [
   previewRemoveMealTool,
   previewPlanMealsTool,
   previewAddToShoppingListTool,
+  previewUpdateShoppingItemTool,
   previewCheckShoppingItemTool,
   previewClearCheckedShoppingTool,
 ] as const;

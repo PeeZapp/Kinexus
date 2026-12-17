@@ -33,6 +33,16 @@ export type FinancesWriteAction =
       signedAmount: number;
     }
   | {
+      action: 'update_budget_txn';
+      txnId: string;
+      lineId: string;
+      description: string;
+      date: string;
+      entryKind: 'spend' | 'return' | 'income';
+      signedAmount: number;
+      amount: number;
+    }
+  | {
       action: 'apply_budget_carry';
       lineId: string;
       monthStart: string;
@@ -148,6 +158,126 @@ export async function previewAddBudgetTxn(
     },
     `Add ${entryKind} $${amount.toFixed(2)} to ${line.name}`,
     [`Insert finance_budget_txns for ${line.name}`],
+  );
+}
+
+function inferEntryKind(signedAmount: number, lineKind: string): 'spend' | 'return' | 'income' {
+  if (lineKind === 'income') return 'income';
+  return signedAmount < 0 ? 'spend' : 'return';
+}
+
+export async function previewUpdateBudgetTxn(
+  caller: McpCaller,
+  input: {
+    txnId: string;
+    lineId?: string;
+    description?: string;
+    amount?: string | number;
+    date?: string;
+    entryKind?: 'spend' | 'return' | 'income';
+  },
+): Promise<PreviewResult> {
+  const { householdId, role } = await resolveCallerHousehold(caller.client, caller.userId);
+  assertCanEnterAmounts(role);
+  const txnId = String(input.txnId ?? '').trim();
+  if (!txnId) {
+    return { kind: 'blocked', summary: 'Could not update transaction', message: 'Provide a transaction id.' };
+  }
+
+  const { data: row, error } = await caller.client
+    .from('finance_budget_txns')
+    .select('id, line_id, txn_date, description, amount, ignored, household_id')
+    .eq('id', txnId)
+    .eq('household_id', householdId)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!row || row.ignored) {
+    return { kind: 'blocked', summary: 'Not found', message: 'Budget transaction not found.' };
+  }
+
+  if (
+    input.lineId === undefined &&
+    input.description === undefined &&
+    input.amount === undefined &&
+    input.date === undefined &&
+    input.entryKind === undefined
+  ) {
+    return {
+      kind: 'blocked',
+      summary: 'Nothing to update',
+      message: 'Provide description, amount, date, entryKind, and/or lineId.',
+    };
+  }
+
+  const { lines } = await loadBudgetBundle(caller.client, householdId);
+  const nextLineId = input.lineId?.trim() || String(row.line_id ?? '');
+  const line = lines.find((item) => item.id === nextLineId);
+  if (!line) return { kind: 'blocked', summary: 'Unknown category', message: LINE_NOT_FOUND };
+  const currentLine = lines.find((item) => item.id === String(row.line_id ?? ''));
+
+  const description =
+    input.description !== undefined ? input.description.trim() : String(row.description ?? '');
+  if (!description) {
+    return { kind: 'blocked', summary: 'Could not update transaction', message: 'Say what this is for' };
+  }
+
+  const currentSigned = Number(row.amount ?? 0);
+  const currentKind = inferEntryKind(currentSigned, currentLine?.kind ?? line.kind);
+  let entryKind = input.entryKind ?? currentKind;
+  if (input.entryKind === undefined) {
+    if (line.kind === 'income' && entryKind !== 'income') entryKind = 'income';
+    if (line.kind === 'expense' && entryKind === 'income') entryKind = 'spend';
+  }
+  if (entryKind === 'return' && line.kind !== 'expense') {
+    return { kind: 'blocked', summary: 'Invalid entry', message: 'Returns go back into an expense category' };
+  }
+  if (entryKind === 'income' && line.kind !== 'income') {
+    return { kind: 'blocked', summary: 'Invalid entry', message: 'Pick an income category for money in' };
+  }
+  if (entryKind === 'spend' && line.kind === 'income') {
+    return { kind: 'blocked', summary: 'Invalid entry', message: 'Pick an expense category for spend' };
+  }
+
+  let amount = Math.abs(currentSigned);
+  if (input.amount !== undefined) {
+    const parsed =
+      typeof input.amount === 'number' ? input.amount : evalMoneyExpression(String(input.amount));
+    if (parsed == null || !(parsed > 0)) {
+      return { kind: 'blocked', summary: 'Could not update transaction', message: 'Enter a positive amount' };
+    }
+    amount = parsed;
+  }
+  const signedAmount = entryKind === 'spend' ? -amount : amount;
+  const date = (input.date?.trim() || String(row.txn_date ?? '')).slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    return { kind: 'blocked', summary: 'Could not update transaction', message: 'Pick a date YYYY-MM-DD' };
+  }
+
+  const summaryParts: string[] = [];
+  if (String(row.line_id) !== line.id) summaryParts.push(`move to ${line.name}`);
+  if (description !== String(row.description ?? '')) summaryParts.push(`description "${description.slice(0, 40)}"`);
+  if (signedAmount !== currentSigned) summaryParts.push(`${entryKind} $${amount.toFixed(2)}`);
+  if (date !== String(row.txn_date ?? '')) summaryParts.push(`date ${date}`);
+  if (summaryParts.length === 0) {
+    return { kind: 'blocked', summary: 'Nothing to update', message: 'Values match the current transaction.' };
+  }
+
+  return savePreview(
+    caller,
+    householdId,
+    'preview_update_budget_txn',
+    {
+      action: 'update_budget_txn',
+      txnId: String(row.id),
+      lineId: line.id,
+      description: description.slice(0, 240),
+      date,
+      entryKind,
+      amount,
+      signedAmount,
+    },
+    `Update transaction: ${summaryParts.join(', ')}`,
+    [`Patch finance_budget_txns ${row.id}`],
   );
 }
 
@@ -310,6 +440,36 @@ async function executeWrite(
         },
       };
     }
+    case 'update_budget_txn': {
+      const line = lines.find((item) => item.id === payload.lineId);
+      if (!line) throw new Error(LINE_NOT_FOUND);
+      const { data, error } = await caller.client
+        .from('finance_budget_txns')
+        .update({
+          line_id: line.id,
+          txn_date: payload.date,
+          description: payload.description,
+          merchant_key: merchantKey(payload.description).slice(0, 80) || 'UNKNOWN',
+          amount: payload.signedAmount,
+        })
+        .eq('id', payload.txnId)
+        .eq('household_id', householdId)
+        .select('id')
+        .maybeSingle();
+      if (error) throw new Error(error.message);
+      if (!data) throw new Error('Budget transaction not found');
+      return {
+        affectedIds: [payload.txnId],
+        result: {
+          txnId: payload.txnId,
+          lineId: line.id,
+          amount: payload.signedAmount,
+          entryKind: payload.entryKind,
+          description: payload.description,
+          date: payload.date,
+        },
+      };
+    }
     case 'apply_budget_carry': {
       const existing = carries.find((row) => row.lineId === payload.lineId);
       if (!existing) throw new Error(CARRY_NOT_FOUND);
@@ -462,6 +622,7 @@ export async function commitFinancesPreview(
 
 export const FINANCES_PREVIEW_TOOLS = [
   'preview_add_budget_txn',
+  'preview_update_budget_txn',
   'preview_apply_budget_carry',
   'preview_clear_budget_carry',
   'preview_transfer_budget_carry',

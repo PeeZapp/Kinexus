@@ -8,12 +8,14 @@ import {
   estimateWorkout,
   EXERCISE_SOURCE_BADGE_LABEL,
   exerciseSearchScore,
-  filterHiddenWorkouts,
+  filterExerciseLibraryPrefs,
   filterTrainGlobalLibrary,
   formatTrackingTarget,
   resolveDefaultWorkoutVisibility,
+  sortFavouritesFirst,
   sortWorkoutsOpenFirst,
   trainGlobalCreatorLabel,
+  type ExerciseLibraryShow,
   type RemixCategory,
 } from '@kinexus/domain';
 
@@ -27,7 +29,9 @@ import {
   clearOpenSession,
   copyGlobalWorkoutToMine,
   createWorkout,
+  favouriteWorkout,
   hideWorkout,
+  loadFavouriteWorkoutIds,
   loadGlobalWorkouts,
   loadHiddenWorkoutIds,
   loadLibrary,
@@ -37,6 +41,7 @@ import {
   loadYoursWorkouts,
   rateGlobalWorkout,
   saveWorkoutRating,
+  unfavouriteWorkout,
   unhideWorkout,
   type GlobalWorkoutCard,
   type LibraryExercise,
@@ -72,7 +77,7 @@ const SHOWN_EXERCISES = 5;
 
 type LengthFilter = 'any' | 'short' | 'medium' | 'long';
 type Pane = 'yours' | 'official' | 'creators';
-type VisibilityFilter = 'visible' | 'hidden';
+type VisibilityFilter = ExerciseLibraryShow;
 type AddedByFilter = 'any' | string;
 type SelectedWorkout =
   | { kind: 'yours'; workout: WorkoutDraft }
@@ -122,6 +127,7 @@ export function WorkoutsScreen() {
   const [workouts, setWorkouts] = useState<WorkoutDraft[]>([]);
   const [globalRows, setGlobalRows] = useState<GlobalWorkoutCard[]>([]);
   const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
+  const [favouriteIds, setFavouriteIds] = useState<Set<string>>(new Set());
   const [groupCopies, setGroupCopies] = useState<OutOfLibraryGroupWorkout[]>([]);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -129,7 +135,7 @@ export function WorkoutsScreen() {
   const [query, setQuery] = useState('');
   const [focus, setFocus] = useState<RemixCategory | ''>('');
   const [length, setLength] = useState<LengthFilter>('any');
-  const [visibility, setVisibility] = useState<VisibilityFilter>('visible');
+  const [visibility, setVisibility] = useState<VisibilityFilter>('all');
   const [addedBy, setAddedBy] = useState<AddedByFilter>('any');
   const [ratingId, setRatingId] = useState<string | null>(null);
   const [openByWorkoutId, setOpenByWorkoutId] = useState<Map<string, string>>(new Map());
@@ -157,17 +163,20 @@ export function WorkoutsScreen() {
     setWorkouts(rows);
     setExportWorkout((current) => (current ? rows.find((row) => row.id === current.id) ?? current : null));
     if (userId) {
-      const [copies, hidden, globals] = await Promise.all([
+      const [copies, hidden, favourites, globals] = await Promise.all([
         loadOutOfLibraryGroupWorkouts(activeHousehold.id, userId),
         loadHiddenWorkoutIds(userId),
+        loadFavouriteWorkoutIds(userId),
         loadGlobalWorkouts(userId),
       ]);
       setGroupCopies(copies);
       setHiddenIds(new Set(hidden));
+      setFavouriteIds(new Set(favourites));
       setGlobalRows(globals);
     } else {
       setGroupCopies([]);
       setHiddenIds(new Set());
+      setFavouriteIds(new Set());
       setGlobalRows([]);
     }
   }
@@ -181,16 +190,18 @@ export function WorkoutsScreen() {
         loadYoursWorkouts(householdId),
         userId ? loadOutOfLibraryGroupWorkouts(householdId, userId) : Promise.resolve([]),
         userId ? loadHiddenWorkoutIds(userId) : Promise.resolve([]),
+        userId ? loadFavouriteWorkoutIds(userId) : Promise.resolve([]),
         userId ? loadGlobalWorkouts(userId) : Promise.resolve([]),
         userId ? loadTrainPrefs(userId) : Promise.resolve(null),
         userId ? loadTrainBuddies(userId) : Promise.resolve([]),
         loadLibrary(),
       ])
-        .then(([rows, copies, hidden, globals, prefs, buddyRows, library]) => {
+        .then(([rows, copies, hidden, favourites, globals, prefs, buddyRows, library]) => {
           if (cancelled) return;
           setWorkouts(rows);
           setGroupCopies(copies);
           setHiddenIds(new Set(hidden));
+          setFavouriteIds(new Set(favourites));
           setGlobalRows(globals);
           setLibraryById(new Map(library.map((exercise) => [exercise.id, exercise])));
           if (prefs) {
@@ -314,10 +325,11 @@ export function WorkoutsScreen() {
   }, [buddies, members, people, userId, workouts]);
 
   const visibleYours = useMemo(() => {
-    const pool =
-      visibility === 'hidden'
-        ? workouts.filter((workout) => hiddenIds.has(workout.id))
-        : filterHiddenWorkouts(workouts, hiddenIds);
+    const pool = filterExerciseLibraryPrefs(workouts, {
+      hiddenIds,
+      favouriteIds,
+      show: visibility,
+    });
     const ranked: { workout: WorkoutDraft; score: number }[] = [];
     for (const workout of pool) {
       const plan = plans.get(workout.id);
@@ -330,18 +342,18 @@ export function WorkoutsScreen() {
       ranked.push({ workout, score });
     }
     ranked.sort((a, b) => a.score - b.score);
-    return sortWorkoutsOpenFirst(
-      ranked.map((item) => item.workout),
-      new Set(openByWorkoutId.keys()),
-    );
-  }, [addedBy, focus, hiddenIds, length, openByWorkoutId, plans, query, visibility, workouts]);
+    const ordered = ranked.map((item) => item.workout);
+    const withFavourites = visibility === 'all' ? sortFavouritesFirst(ordered, favouriteIds) : ordered;
+    return sortWorkoutsOpenFirst(withFavourites, new Set(openByWorkoutId.keys()));
+  }, [addedBy, favouriteIds, focus, hiddenIds, length, openByWorkoutId, plans, query, visibility, workouts]);
 
   const visibleGlobal = useMemo(() => {
     const scoped = globalRows.filter((row) => (pane === 'official' ? row.isSystem : !row.isSystem));
-    const pool =
-      visibility === 'hidden'
-        ? scoped.filter((row) => hiddenIds.has(row.id))
-        : filterHiddenWorkouts(scoped, hiddenIds);
+    const pool = filterExerciseLibraryPrefs(scoped, {
+      hiddenIds,
+      favouriteIds,
+      show: visibility,
+    });
     const filtered = filterTrainGlobalLibrary(
       pool.map((row) => ({
         id: row.id,
@@ -371,8 +383,8 @@ export function WorkoutsScreen() {
         if (length !== 'any' && lengthBucket(plan?.minutes ?? row.durationMin ?? 0) !== length) return false;
         return true;
       });
-    return filtered;
-  }, [focus, globalPlans, globalRows, hiddenIds, length, pane, query, visibility]);
+    return visibility === 'all' ? sortFavouritesFirst(filtered, favouriteIds) : filtered;
+  }, [favouriteIds, focus, globalPlans, globalRows, hiddenIds, length, pane, query, visibility]);
 
   async function submitNew(result: WorkoutBuilderResult) {
     if (!activeHousehold || !userId) throw new Error('Sign in to save a workout');
@@ -472,6 +484,33 @@ export function WorkoutsScreen() {
       setGlobalRows(next);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Could not save the score');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function toggleFavourite(workoutId: string) {
+    if (!userId || busyId) return;
+    setBusyId(workoutId);
+    setError(null);
+    const isFavourite = favouriteIds.has(workoutId);
+    setFavouriteIds((current) => {
+      const next = new Set(current);
+      if (isFavourite) next.delete(workoutId);
+      else next.add(workoutId);
+      return next;
+    });
+    try {
+      if (isFavourite) await unfavouriteWorkout({ workoutId, userId });
+      else await favouriteWorkout({ workoutId, userId });
+    } catch (err: unknown) {
+      setFavouriteIds((current) => {
+        const next = new Set(current);
+        if (isFavourite) next.add(workoutId);
+        else next.delete(workoutId);
+        return next;
+      });
+      setError(err instanceof Error ? err.message : 'Could not update favourite');
     } finally {
       setBusyId(null);
     }
@@ -620,13 +659,20 @@ export function WorkoutsScreen() {
               id="visibility"
               label="Show"
               value={visibility}
-              valueLabel={visibility === 'visible' ? 'Visible' : 'Hidden'}
+              valueLabel={
+                visibility === 'favourites'
+                  ? `Favourites (${favouriteIds.size})`
+                  : visibility === 'hidden'
+                    ? `Hidden (${hiddenIds.size})`
+                    : 'All'
+              }
               open={openMenu === 'visibility'}
               options={[
-                { value: 'visible', label: 'Visible' },
-                { value: 'hidden', label: 'Hidden' },
+                { value: 'all' as const, label: 'All' },
+                { value: 'favourites' as const, label: 'Favourites' },
+                { value: 'hidden' as const, label: 'Hidden' },
               ]}
-              active={visibility !== 'visible'}
+              active={visibility !== 'all'}
               onToggle={toggleMenu}
               onSelect={pick(setVisibility)}
             />
@@ -650,7 +696,7 @@ export function WorkoutsScreen() {
           <LoadingState label="Loading workouts" />
         ) : pane === 'yours' ? (
           <ScrollView style={styles.list} contentContainerStyle={styles.listContent}>
-            {groupCopies.length > 0 && visibility === 'visible' ? (
+            {groupCopies.length > 0 && visibility === 'all' ? (
               <View style={styles.groupBlock}>
                 <Text style={styles.groupTitle}>Group workouts</Text>
                 {groupCopies.map((workout) => {
@@ -688,13 +734,15 @@ export function WorkoutsScreen() {
                 })}
               </View>
             ) : null}
-            {ready && visibleYours.length === 0 && (visibility === 'hidden' || groupCopies.length === 0) ? (
+            {ready && visibleYours.length === 0 && (visibility !== 'all' || groupCopies.length === 0) ? (
               <Text style={styles.empty}>
-                {visibility === 'hidden'
-                  ? 'No hidden workouts'
-                  : workouts.length === 0
-                    ? 'No workouts yet'
-                    : 'No matches'}
+                {visibility === 'favourites'
+                  ? 'No favourites'
+                  : visibility === 'hidden'
+                    ? 'No hidden workouts'
+                    : workouts.length === 0
+                      ? 'No workouts yet'
+                      : 'No matches'}
               </Text>
             ) : null}
             <View style={styles.grid}>
@@ -743,6 +791,7 @@ export function WorkoutsScreen() {
                         <BodyMap muscleGroups={focuses} />
                         <View style={styles.cardCopy}>
                           <Text style={styles.name} numberOfLines={2}>
+                            {favouriteIds.has(workout.id) ? '★ ' : ''}
                             {workout.name}
                           </Text>
                           {origin ? (
@@ -828,13 +877,22 @@ export function WorkoutsScreen() {
                         />
                       ) : null}
                       {userId ? (
-                        <TrainButton
-                          label={hiddenIds.has(workout.id) ? 'Unhide' : 'Hide'}
-                          tone="ghost"
-                          disabled={busyId === workout.id}
-                          onPress={() => void toggleHide(workout.id)}
-                          compact
-                        />
+                        <>
+                          <TrainButton
+                            label={favouriteIds.has(workout.id) ? 'Unfavourite' : 'Favourite'}
+                            tone="ghost"
+                            disabled={busyId === workout.id}
+                            onPress={() => void toggleFavourite(workout.id)}
+                            compact
+                          />
+                          <TrainButton
+                            label={hiddenIds.has(workout.id) ? 'Unhide' : 'Hide'}
+                            tone="ghost"
+                            disabled={busyId === workout.id}
+                            onPress={() => void toggleHide(workout.id)}
+                            compact
+                          />
+                        </>
                       ) : null}
                     </View>
                   </View>
@@ -846,13 +904,15 @@ export function WorkoutsScreen() {
           <ScrollView style={styles.list} contentContainerStyle={styles.listContent}>
             {visibleGlobal.length === 0 ? (
               <Text style={styles.empty}>
-                {visibility === 'hidden'
-                  ? 'No hidden workouts'
-                  : query.trim()
-                    ? 'No matches'
-                    : pane === 'official'
-                      ? 'No official workouts'
-                      : 'No creator workouts'}
+                {visibility === 'favourites'
+                  ? 'No favourites'
+                  : visibility === 'hidden'
+                    ? 'No hidden workouts'
+                    : query.trim()
+                      ? 'No matches'
+                      : pane === 'official'
+                        ? 'No official workouts'
+                        : 'No creator workouts'}
               </Text>
             ) : (
               <View style={styles.grid}>
@@ -902,6 +962,7 @@ export function WorkoutsScreen() {
                           <BodyMap muscleGroups={focuses} />
                           <View style={styles.cardCopy}>
                             <Text style={styles.name} numberOfLines={2}>
+                              {favouriteIds.has(workout.id) ? '★ ' : ''}
                               {workout.name}
                             </Text>
                             {systemLabel ? (
@@ -982,13 +1043,22 @@ export function WorkoutsScreen() {
                           />
                         ) : null}
                         {userId ? (
-                          <TrainButton
-                            label={hiddenIds.has(workout.id) ? 'Unhide' : 'Hide'}
-                            tone="ghost"
-                            disabled={busyId === workout.id}
-                            onPress={() => void toggleHide(workout.id)}
-                            compact
-                          />
+                          <>
+                            <TrainButton
+                              label={favouriteIds.has(workout.id) ? 'Unfavourite' : 'Favourite'}
+                              tone="ghost"
+                              disabled={busyId === workout.id}
+                              onPress={() => void toggleFavourite(workout.id)}
+                              compact
+                            />
+                            <TrainButton
+                              label={hiddenIds.has(workout.id) ? 'Unhide' : 'Hide'}
+                              tone="ghost"
+                              disabled={busyId === workout.id}
+                              onPress={() => void toggleHide(workout.id)}
+                              compact
+                            />
+                          </>
                         ) : null}
                       </View>
                     </View>
@@ -1117,12 +1187,20 @@ export function WorkoutsScreen() {
                   </>
                 ) : null}
                 {userId ? (
-                  <TrainButton
-                    label={hiddenIds.has(selected.workout.id) ? 'Unhide' : 'Hide'}
-                    tone="ghost"
-                    disabled={busyId === selected.workout.id}
-                    onPress={() => void toggleHide(selected.workout.id)}
-                  />
+                  <>
+                    <TrainButton
+                      label={favouriteIds.has(selected.workout.id) ? 'Unfavourite' : 'Favourite'}
+                      tone="ghost"
+                      disabled={busyId === selected.workout.id}
+                      onPress={() => void toggleFavourite(selected.workout.id)}
+                    />
+                    <TrainButton
+                      label={hiddenIds.has(selected.workout.id) ? 'Unhide' : 'Hide'}
+                      tone="ghost"
+                      disabled={busyId === selected.workout.id}
+                      onPress={() => void toggleHide(selected.workout.id)}
+                    />
+                  </>
                 ) : null}
               </View>
             }

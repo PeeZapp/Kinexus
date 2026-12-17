@@ -561,6 +561,7 @@ export function CuratedTitleSheet({
   savedListIds,
   titleOnList,
   onAddFromCast,
+  onOpenFromCast,
   onClose,
   onAdd,
   onWatched,
@@ -574,6 +575,7 @@ export function CuratedTitleSheet({
   savedListIds: ReadonlySet<string>;
   titleOnList: (listId: string, mediaType: WatchlistMediaType, tmdbId: number) => boolean;
   onAddFromCast: (hit: WatchlistSearchHit, listId: string) => Promise<boolean>;
+  onOpenFromCast: (hit: WatchlistSearchHit) => void;
   onClose: () => void;
   onAdd: (hit: WatchlistSearchHit, listId: string, status: WatchlistItemStatus) => Promise<void>;
   onWatched?: (hit: WatchlistSearchHit) => void;
@@ -715,6 +717,7 @@ export function CuratedTitleSheet({
           defaultListId={listId}
           titleOnList={titleOnList}
           onAdd={onAddFromCast}
+          onOpen={onOpenFromCast}
           busy={busy}
           error={error}
         />
@@ -1187,6 +1190,7 @@ export function TitleSheet({
   defaultListId,
   titleOnList,
   onAddFromCast,
+  onOpenFromCast,
   busy,
   error,
 }: {
@@ -1222,6 +1226,7 @@ export function TitleSheet({
   defaultListId: string | null;
   titleOnList: (listId: string, mediaType: WatchlistMediaType, tmdbId: number) => boolean;
   onAddFromCast: (hit: WatchlistSearchHit, listId: string) => Promise<boolean>;
+  onOpenFromCast: (hit: WatchlistSearchHit) => void;
   busy?: boolean;
   error?: string | null;
 }) {
@@ -1392,6 +1397,7 @@ export function TitleSheet({
             defaultListId={defaultListId}
             titleOnList={titleOnList}
             onAdd={onAddFromCast}
+            onOpen={onOpenFromCast}
             busy={busy}
             error={error}
           />

@@ -3,12 +3,14 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import {
   loadFavouriteExerciseIds,
+  loadFavouriteWorkoutIds,
   loadGlobalWorkouts,
   loadHiddenExerciseIds,
   loadHiddenWorkoutIds,
   loadLibrary,
   loadYoursWorkouts,
   unfavouriteExercise,
+  unfavouriteWorkout,
   unhideExercise,
   unhideWorkout,
   type LibraryExercise,
@@ -24,7 +26,8 @@ export function TrainLibraryPrefsPanel() {
   const { activeHousehold } = useHousehold();
   const userId = user && !user.isDevBypass ? user.id : null;
 
-  const [favouriteIds, setFavouriteIds] = useState<string[]>([]);
+  const [favouriteExerciseIds, setFavouriteExerciseIds] = useState<string[]>([]);
+  const [favouriteWorkoutIds, setFavouriteWorkoutIds] = useState<string[]>([]);
   const [hiddenExerciseIds, setHiddenExerciseIds] = useState<string[]>([]);
   const [hiddenWorkoutIds, setHiddenWorkoutIds] = useState<string[]>([]);
   const [exercisesById, setExercisesById] = useState<Map<string, LibraryExercise>>(new Map());
@@ -34,20 +37,23 @@ export function TrainLibraryPrefsPanel() {
 
   const refresh = useCallback(async () => {
     if (!userId) return;
-    const [library, favourites, hiddenExercises, hiddenWorkouts, yours, globals] = await Promise.all([
-      loadLibrary(),
-      loadFavouriteExerciseIds(userId),
-      loadHiddenExerciseIds(userId),
-      loadHiddenWorkoutIds(userId),
-      activeHousehold ? loadYoursWorkouts(activeHousehold.id) : Promise.resolve([]),
-      loadGlobalWorkouts(userId),
-    ]);
+    const [library, exerciseFavourites, workoutFavourites, hiddenExercises, hiddenWorkouts, yours, globals] =
+      await Promise.all([
+        loadLibrary(),
+        loadFavouriteExerciseIds(userId),
+        loadFavouriteWorkoutIds(userId),
+        loadHiddenExerciseIds(userId),
+        loadHiddenWorkoutIds(userId),
+        activeHousehold ? loadYoursWorkouts(activeHousehold.id) : Promise.resolve([]),
+        loadGlobalWorkouts(userId),
+      ]);
     setExercisesById(new Map(library.map((row) => [row.id, row])));
     const names = new Map<string, string>();
     for (const row of yours) names.set(row.id, row.name);
     for (const row of globals) names.set(row.id, row.name);
     setWorkoutsById(names);
-    setFavouriteIds(favourites);
+    setFavouriteExerciseIds(exerciseFavourites);
+    setFavouriteWorkoutIds(workoutFavourites);
     setHiddenExerciseIds(hiddenExercises);
     setHiddenWorkoutIds(hiddenWorkouts);
   }, [activeHousehold, userId]);
@@ -70,12 +76,20 @@ export function TrainLibraryPrefsPanel() {
     };
   }, [refresh, userId]);
 
-  const favourites = useMemo(
+  const favouriteExercises = useMemo(
     () =>
-      favouriteIds
+      favouriteExerciseIds
         .map((id) => ({ id, name: exercisesById.get(id)?.name ?? 'Exercise' }))
         .sort((a, b) => a.name.localeCompare(b.name)),
-    [exercisesById, favouriteIds],
+    [exercisesById, favouriteExerciseIds],
+  );
+
+  const favouriteWorkouts = useMemo(
+    () =>
+      favouriteWorkoutIds
+        .map((id) => ({ id, name: workoutsById.get(id) ?? 'Workout' }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [favouriteWorkoutIds, workoutsById],
   );
 
   const hiddenExercises = useMemo(
@@ -96,13 +110,24 @@ export function TrainLibraryPrefsPanel() {
 
   if (!userId || !ready) return null;
 
-  async function removeFavourite(row: NamedRow) {
+  async function removeFavouriteExercise(row: NamedRow) {
     if (!userId) return;
-    setFavouriteIds((current) => current.filter((id) => id !== row.id));
+    setFavouriteExerciseIds((current) => current.filter((id) => id !== row.id));
     try {
       await unfavouriteExercise({ exerciseId: row.id, userId });
     } catch (err: unknown) {
-      setFavouriteIds((current) => [...current, row.id]);
+      setFavouriteExerciseIds((current) => [...current, row.id]);
+      setError(err instanceof Error ? err.message : 'Could not update favourite');
+    }
+  }
+
+  async function removeFavouriteWorkout(row: NamedRow) {
+    if (!userId) return;
+    setFavouriteWorkoutIds((current) => current.filter((id) => id !== row.id));
+    try {
+      await unfavouriteWorkout({ workoutId: row.id, userId });
+    } catch (err: unknown) {
+      setFavouriteWorkoutIds((current) => [...current, row.id]);
       setError(err instanceof Error ? err.message : 'Could not update favourite');
     }
   }
@@ -130,14 +155,28 @@ export function TrainLibraryPrefsPanel() {
   }
 
   const empty =
-    favourites.length === 0 && hiddenExercises.length === 0 && hiddenWorkouts.length === 0;
+    favouriteExercises.length === 0 &&
+    favouriteWorkouts.length === 0 &&
+    hiddenExercises.length === 0 &&
+    hiddenWorkouts.length === 0;
 
   return (
     <View style={styles.card}>
       <Text style={styles.heading}>Library</Text>
       {empty ? <Text style={styles.empty}>No favourites or hidden items</Text> : null}
 
-      <PrefSection title="Favourites" rows={favourites} action="Remove" onAction={removeFavourite} />
+      <PrefSection
+        title="Favourite exercises"
+        rows={favouriteExercises}
+        action="Remove"
+        onAction={removeFavouriteExercise}
+      />
+      <PrefSection
+        title="Favourite workouts"
+        rows={favouriteWorkouts}
+        action="Remove"
+        onAction={removeFavouriteWorkout}
+      />
       <PrefSection title="Hidden exercises" rows={hiddenExercises} action="Show" onAction={showExercise} />
       <PrefSection title="Hidden workouts" rows={hiddenWorkouts} action="Show" onAction={showWorkout} />
 

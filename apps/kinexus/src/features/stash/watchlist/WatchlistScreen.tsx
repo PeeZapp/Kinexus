@@ -732,7 +732,7 @@ export function WatchlistScreen() {
     });
   }
 
-  async function pickHit(hit: WatchlistSearchHit) {
+  function openCatalogHit(hit: WatchlistSearchHit) {
     if (!selectedListId) {
       const existing = entries.find(
         (entry) =>
@@ -741,24 +741,44 @@ export function WatchlistScreen() {
           entry.title.tmdbId === hit.tmdbId,
       );
       if (existing) {
-        setCatalogQuery('');
         setOpenItemId(existing.item.id);
         return;
       }
-      setCatalogQuery('');
       setCuratedHit(hit);
+      return;
+    }
+    const existing = entries.find(
+      (entry) =>
+        entry.list.id === selectedListId &&
+        entry.title.mediaType === hit.mediaType &&
+        entry.title.tmdbId === hit.tmdbId,
+    );
+    if (existing) {
+      setOpenItemId(existing.item.id);
+      return;
+    }
+    if (selectedList && isWatchedList(selectedList)) {
+      openWatched({
+        hit,
+        sourceUrl: catalogSourceUrl,
+        preferContext:
+          watchedFacet === 'family' || selectedList.kind === 'watched_family' ? 'family' : 'alone',
+        preferVisibility: watchedFacet === 'hidden' ? 'only_me' : 'family',
+      });
+      return;
+    }
+    setCuratedHit(hit);
+  }
+
+  async function pickHit(hit: WatchlistSearchHit) {
+    if (!selectedListId) {
+      openCatalogHit(hit);
       return;
     }
     const key = `${hit.mediaType}-${hit.tmdbId}`;
     if (selectedList && isWatchedList(selectedList)) {
       if (onListKeys.has(key)) {
-        const existing = entries.find(
-          (entry) =>
-            entry.list.id === selectedListId &&
-            entry.title.mediaType === hit.mediaType &&
-            entry.title.tmdbId === hit.tmdbId,
-        );
-        if (existing) setOpenItemId(existing.item.id);
+        openCatalogHit(hit);
         return;
       }
       openWatched({
@@ -778,7 +798,10 @@ export function WatchlistScreen() {
           entry.title.mediaType === hit.mediaType &&
           entry.title.tmdbId === hit.tmdbId,
       );
-      if (existing) setOpenItemId(existing.item.id);
+      if (!existing) return;
+      setAddingKey(key);
+      await run(() => watchlist.removeItem(existing.item.id));
+      setAddingKey(null);
       return;
     }
     setAddingKey(key);
@@ -906,6 +929,7 @@ export function WatchlistScreen() {
     onPickHit: (hit: WatchlistSearchHit) => {
       void pickHit(hit);
     },
+    onOpenHit: openCatalogHit,
     homeTab,
     setHomeTab,
     homeListMatches,
@@ -946,7 +970,7 @@ export function WatchlistScreen() {
       selectedList && isWatchedList(selectedList) ? 'Search or add a watched title' : 'Search or add',
     showStatus: !selectedList || !isWatchedList(selectedList),
     catalogAddLabel: 'Add',
-    catalogOnListLabel: selectedList && isWatchedList(selectedList) ? 'Open' : 'On list',
+    catalogOnListLabel: selectedList && isWatchedList(selectedList) ? 'Open' : 'Remove',
     selectedListId,
     selectedListName: selectedList
       ? isWatchedList(selectedList)
@@ -1109,6 +1133,10 @@ export function WatchlistScreen() {
         savedListIds={curatedHitSavedIds}
         titleOnList={titleIsOnList}
         onAddFromCast={addCastTitle}
+        onOpenFromCast={(hit) => {
+          lookupReturn.current = false;
+          setCuratedHit(hit);
+        }}
         busy={busy}
         error={actionError}
         onClose={() => {
@@ -1344,6 +1372,16 @@ export function WatchlistScreen() {
         defaultListId={openEntry?.list.kind === 'custom' ? openEntry.list.id : (customLists[0]?.id ?? null)}
         titleOnList={titleIsOnList}
         onAddFromCast={addCastTitle}
+        onOpenFromCast={(hit) => {
+          const existing = entries.find(
+            (entry) =>
+              !isWatchedList(entry.list) &&
+              entry.title.mediaType === hit.mediaType &&
+              entry.title.tmdbId === hit.tmdbId,
+          );
+          setOpenItemId(existing?.item.id ?? null);
+          setCuratedHit(existing ? null : hit);
+        }}
         onRefresh={async () => {
           if (!openEntry) return;
           await run(() => watchlist.refreshTitle(openEntry.title, true));

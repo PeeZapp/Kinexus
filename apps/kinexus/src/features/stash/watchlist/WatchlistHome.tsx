@@ -352,6 +352,7 @@ export function WatchlistHome({ props, wide }: { props: WatchlistLayoutProps; wi
           mediaType={props.curatedMediaType}
           setMediaType={props.setCuratedMediaType}
           matches={props.curatedMatches}
+          pinned={props.curatedPinned}
           wide={wide}
           onOpen={props.onOpenCurated}
           hideHeading

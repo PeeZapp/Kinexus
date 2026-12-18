@@ -5,6 +5,7 @@ import type { Href } from 'expo-router';
 
 import {
   canManageWatchlist,
+  buildWeeklyCuratedLists,
   canViewAudience,
   curatedWatchlistById,
   curatedWatchlistsForAudience,
@@ -36,6 +37,7 @@ import { LoadingState } from '@/src/features/shell/states';
 import { buildShareUrl } from '@/src/features/share/share-url';
 import { sharePreview } from '@/src/features/share/link-share';
 import { WatchlistDesktop, type WatchlistLayoutProps } from '@/src/features/stash/watchlist/WatchlistDesktop';
+import { useWeeklyCuratedEntries } from '@/src/features/stash/watchlist-weekly';
 import type { WatchlistHomeTab } from '@/src/features/stash/watchlist/WatchlistHome';
 import { WatchlistMobile } from '@/src/features/stash/watchlist/WatchlistMobile';
 import { WatchlistProviderToggle } from '@/src/features/stash/watchlist/WatchlistProviderToggle';
@@ -390,6 +392,19 @@ export function WatchlistScreen() {
     }
     return matches;
   }, [catalogQuery, entries, selectedListId]);
+  const weeklyEntries = useWeeklyCuratedEntries(homeTab === 'curated');
+  const weeklyLists = useMemo(
+    () =>
+      (['movie', 'tv'] as const).flatMap((media) =>
+        buildWeeklyCuratedLists({
+          entries: weeklyEntries,
+          mediaType: media,
+          allowedAudience: watchlist.allowedAudience,
+          providerIds: streaming.providerIds,
+        }),
+      ),
+    [weeklyEntries, watchlist.allowedAudience, streaming.providerIds],
+  );
   const curatedSavedKeys = useMemo(() => {
     const listIds = new Set(customLists.map((list) => list.id));
     const keys = new Set<string>();
@@ -1035,7 +1050,10 @@ export function WatchlistScreen() {
       curatedQuery,
       curatedWatchlistsForAudience(watchlist.allowedAudience),
     ),
+    curatedPinned: searchCuratedWatchlists(curatedQuery, weeklyLists),
     curatedList: (() => {
+      const weekly = curatedId ? weeklyLists.find((list) => list.id === curatedId) : undefined;
+      if (weekly) return weekly;
       const list = curatedId ? curatedWatchlistById(curatedId) : null;
       if (!list) return null;
       return canViewAudience(watchlist.allowedAudience, list.audience) ? list : null;

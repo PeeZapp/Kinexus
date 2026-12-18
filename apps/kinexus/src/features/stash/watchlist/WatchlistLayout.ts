@@ -81,6 +81,8 @@ export type WatchlistLayoutProps = {
   curatedMediaType: WatchlistMediaType;
   setCuratedMediaType: (value: WatchlistMediaType) => void;
   curatedMatches: readonly CuratedWatchlistMatch[];
+  /** Weekly-updated lists pinned at the top of the Curated tab. */
+  curatedPinned: readonly CuratedWatchlistMatch[];
   curatedList: CuratedWatchlist | null;
   onOpenCurated: (id: string) => void;
   onCloseCurated: () => void;

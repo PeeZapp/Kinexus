@@ -99,6 +99,7 @@ import { oauthAuthorizationServerBody, oauthProtectedResourceBody } from './mcp/
 import { handleWeeklyCatalogueSelection } from './grocery/catalogue-select.js';
 import { handleDailyCatalogueRefresh } from './grocery/catalogue-refresh.js';
 import { handleWatchlistAvailabilityCheck } from './watchlist/availability-cron.js';
+import { handleWeeklyCuratedRefresh } from './watchlist/weekly-curated-cron.js';
 import { handleInvestmentAlertsCheck } from './finances/investment-alerts-cron.js';
 import {
   handleBankFeedCallback,
@@ -485,6 +486,10 @@ function registerMealsRoutes(router: Hono) {
 
   router.get('/watchlist/availability-check', async (c) => {
     const result = await handleWatchlistAvailabilityCheck(c.req.raw);
+    return c.json(result.body, result.status as ContentfulStatusCode);
+  });
+  router.get('/watchlist/curated/refresh', async (c) => {
+    const result = await handleWeeklyCuratedRefresh(c.req.raw);
     return c.json(result.body, result.status as ContentfulStatusCode);
   });
   router.get('/investments/alerts-check', async (c) => {

@@ -60,15 +60,19 @@ describe('weekly curated lists', () => {
     ]);
   });
 
-  it('hides private-only titles until two households have them', () => {
+  it('counts every list, private ones included, by distinct household', () => {
     const ranked = rankWeeklySignals([
       signal(1, 'h1', false),
+      signal(2, 'h1', false),
       signal(2, 'h1', false),
       signal(2, 'h2', false),
       signal(3, 'u1', true),
     ]);
-    expect(ranked.map((row) => row.tmdbId)).toEqual([2, 3]);
-    expect(ranked[0]?.signal).toBe(2);
+    expect(ranked.map((row) => [row.tmdbId, row.signal])).toEqual([
+      [2, 2],
+      [1, 1],
+      [3, 1],
+    ]);
   });
 
   it('ranks rising adds by gain over last week', () => {

@@ -187,8 +187,8 @@ async function loadKinexusData(admin: SupabaseClient, now: Date): Promise<Kinexu
   const addsLastWeek: WeeklySignalRow[] = [];
   for (const row of items) {
     const kind = kindById.get(row.list_id);
-    // Private watched lists never feed shared lists.
-    if (!kind || kind === 'watched_private') continue;
+    // Every list counts, private ones included: only totals are shown, never who.
+    if (!kind) continue;
     const signal = privateSignal(row);
     if (!signal) continue;
     if (row.status === 'watched' && row.added_at >= weekAgo) watchedThisWeek.push(signal);

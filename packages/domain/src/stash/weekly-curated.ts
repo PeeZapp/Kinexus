@@ -31,12 +31,6 @@ export type WeeklyCuratedMeta = {
 
 export const WEEKLY_CURATED_LIMIT = 20;
 
-/**
- * Titles from private (household) lists only count once this many different
- * households have them, so a list never reveals what one household is watching.
- */
-export const WEEKLY_PRIVATE_MIN_HOUSEHOLDS = 2;
-
 /** Member average only counts once a title has this many reviews. */
 export const WEEKLY_TOP_RATED_MIN_REVIEWS = 3;
 
@@ -168,13 +162,10 @@ type SignalAcc = {
 };
 
 /**
- * Rank titles by how many different people/households signalled them.
- * Private-only titles need {@link WEEKLY_PRIVATE_MIN_HOUSEHOLDS} households.
+ * Rank titles by how many different people/households signalled them. Lists of
+ * every visibility count, since only the totals are ever shown.
  */
-export function rankWeeklySignals(
-  rows: readonly WeeklySignalRow[],
-  minPrivateHouseholds = WEEKLY_PRIVATE_MIN_HOUSEHOLDS,
-): WeeklyCandidate[] {
+export function rankWeeklySignals(rows: readonly WeeklySignalRow[]): WeeklyCandidate[] {
   const map = new Map<string, SignalAcc>();
   for (const row of rows) {
     const key = candidateKey(row);
@@ -190,7 +181,6 @@ export function rankWeeklySignals(
     if (!acc.row.posterPath && row.posterPath) acc.row = { ...acc.row, posterPath: row.posterPath };
   }
   return [...map.values()]
-    .filter((acc) => acc.publicActors.size > 0 || acc.privateActors.size >= minPrivateHouseholds)
     .map((acc) => ({ acc, people: acc.publicActors.size + acc.privateActors.size }))
     .sort(
       (a, b) =>
@@ -210,14 +200,10 @@ export function rankWeeklySignals(
     }));
 }
 
-/**
- * Titles gaining the most households this week compared with last week.
- * Only titles with at least `minPrivateHouseholds` adds this week qualify.
- */
+/** Titles gaining the most households this week compared with last week. */
 export function rankRisingAdds(
   thisWeek: readonly WeeklySignalRow[],
   lastWeek: readonly WeeklySignalRow[],
-  minPrivateHouseholds = WEEKLY_PRIVATE_MIN_HOUSEHOLDS,
 ): WeeklyCandidate[] {
   const before = new Map<string, Set<string>>();
   for (const row of lastWeek) {
@@ -226,7 +212,7 @@ export function rankRisingAdds(
     set.add(row.actorId);
     before.set(key, set);
   }
-  return rankWeeklySignals(thisWeek, minPrivateHouseholds)
+  return rankWeeklySignals(thisWeek)
     .map((row) => ({ row, delta: (row.signal ?? 0) - (before.get(candidateKey(row))?.size ?? 0) }))
     .filter((entry) => entry.delta > 0)
     .sort((a, b) => b.delta - a.delta || (b.row.signal ?? 0) - (a.row.signal ?? 0))

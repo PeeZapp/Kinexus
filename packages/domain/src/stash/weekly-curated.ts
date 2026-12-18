@@ -298,13 +298,6 @@ export function perthWeekOf(now: Date = new Date()): string {
   return perth.toISOString().slice(0, 10);
 }
 
-/** Shift a YYYY-MM-DD date by whole days (UTC arithmetic). */
-export function addDaysIso(date: string, days: number): string {
-  const base = new Date(`${date}T00:00:00Z`);
-  base.setUTCDate(base.getUTCDate() + days);
-  return base.toISOString().slice(0, 10);
-}
-
 /** AU certificate → audience band. Unknown → null. */
 export function audienceFromAuRating(rating: string | null | undefined): WatchlistAudience | null {
   const cert = normalizeAuCertification(rating);

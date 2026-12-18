@@ -545,7 +545,6 @@ export {
   WEEKLY_CURATED_META,
   WEEKLY_PRIVATE_MIN_HOUSEHOLDS,
   WEEKLY_TOP_RATED_MIN_REVIEWS,
-  addDaysIso,
   audienceFromAuRating,
   blendWeeklyCandidates,
   buildWeeklyCuratedLists,

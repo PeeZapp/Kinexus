@@ -1,4 +1,4 @@
-import { Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import {
   curatedWatchlistMediaType,
@@ -9,6 +9,7 @@ import {
   type CuratedWatchlistMatch,
   type CuratedWatchlistTitle,
   type WatchlistMediaType,
+  type WeeklyCuratedList,
   type WatchlistSearchHit,
 } from '@kinexus/domain';
 
@@ -26,9 +27,9 @@ export function curatedTitleHit(title: CuratedWatchlistTitle): WatchlistSearchHi
     tmdbId: title.tmdbId,
     mediaType: title.mediaType,
     title: title.title,
-    year: title.year,
+    year: title.year || null,
     overview: null,
-    posterPath: title.posterPath,
+    posterPath: title.posterPath || null,
     backdropPath: null,
     imdbId: null,
   };
@@ -43,6 +44,7 @@ export function CuratedListSection({
   wide,
   onOpen,
   hideHeading,
+  pinned = [],
 }: {
   query: string;
   setQuery: (value: string) => void;
@@ -52,8 +54,11 @@ export function CuratedListSection({
   wide?: boolean;
   onOpen: (id: string) => void;
   hideHeading?: boolean;
+  /** Weekly-updated lists pinned above the hand-picked shelves. */
+  pinned?: readonly CuratedWatchlistMatch[];
 }) {
   const filtered = matches.filter((match) => curatedWatchlistMediaType(match.list) === mediaType);
+  const pinnedFiltered = pinned.filter((match) => curatedWatchlistMediaType(match.list) === mediaType);
 
   return (
     <View style={styles.section}>
@@ -87,8 +92,29 @@ export function CuratedListSection({
         autoCorrect={false}
         clearButtonMode="while-editing"
       />
-      {filtered.length === 0 ? (
+      {pinnedFiltered.length > 0 ? (
+        <View style={styles.pinned}>
+          <View style={styles.pinnedHeading}>
+            <Text style={styles.pinnedTitle}>This week</Text>
+            <Text style={styles.cardMeta}>Updated every Sunday night</Text>
+          </View>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pinnedRow}>
+            {pinnedFiltered.map((match) => (
+              <CuratedListCard
+                key={match.list.id}
+                match={match}
+                pinned
+                onPress={() => onOpen(match.list.id)}
+              />
+            ))}
+          </ScrollView>
+          <Text style={styles.pinnedTitle}>Hand-picked</Text>
+        </View>
+      ) : null}
+      {filtered.length === 0 && pinnedFiltered.length === 0 ? (
         <EmptyState title="No lists match" body="Try another search, or switch TV and Movies." />
+      ) : filtered.length === 0 ? (
+        <EmptyState title="No hand-picked lists match" body="Try another search, or switch TV and Movies." />
       ) : (
         <View style={[styles.cards, wide && styles.cardsWide]}>
           {filtered.map((match) => (
@@ -103,15 +129,17 @@ export function CuratedListSection({
 function CuratedListCard({
   match,
   wide,
+  pinned,
   onPress,
 }: {
   match: CuratedWatchlistMatch;
   wide?: boolean;
+  pinned?: boolean;
   onPress: () => void;
 }) {
   const posters = match.list.titles.slice(0, 4);
   return (
-    <Pressable onPress={onPress} style={[styles.card, wide && styles.cardWide]}>
+    <Pressable onPress={onPress} style={[styles.card, wide && styles.cardWide, pinned && styles.cardPinned]}>
       <View style={styles.strip}>
         {posters.map((title) => {
           const uri = tmdbImageUrl(title.posterPath, 'w185');
@@ -150,6 +178,7 @@ export function CuratedListDetail({
   onOpenTitle: (hit: WatchlistSearchHit) => void;
   savedKeys: ReadonlySet<string>;
 }) {
+  const weekly = isWeeklyList(list) ? list : null;
   return (
     <View style={styles.detail}>
       <ListBackLink label="Watchlists" onPress={onBack} />
@@ -158,20 +187,25 @@ export function CuratedListDetail({
       <Text style={styles.cardMeta}>
         {list.titles.length} titles · Open one to read about it, then add it to a watchlist.
       </Text>
+      {weekly ? <Text style={styles.cardMeta}>Updated {weeklyDateLabel(weekly.weekOf)}</Text> : null}
       <View style={styles.rows}>
-        {list.titles.map((title) => {
+        {list.titles.map((title, index) => {
           const key = watchlistTitleKey(title.mediaType, title.tmdbId);
           const saved = savedKeys.has(key);
           const poster = tmdbImageUrl(title.posterPath, 'w92');
+          const move = weekly?.movement[key] ?? null;
           return (
             <Pressable key={key} onPress={() => onOpenTitle(curatedTitleHit(title))} style={styles.row}>
+              {weekly ? <Text style={styles.rank}>{index + 1}</Text> : null}
               {poster ? <Image source={{ uri: poster }} style={styles.poster} /> : <View style={styles.poster} />}
               <View style={styles.rowCopy}>
                 <Text style={styles.cardTitle} numberOfLines={1}>
                   {title.title}
                 </Text>
                 <Text style={styles.cardMeta} numberOfLines={1}>
-                  {title.year} · {mediaTypeLabel(title.mediaType)}
+                  {title.year ? `${title.year} · ` : ''}
+                  {mediaTypeLabel(title.mediaType)}
+                  {move ? <Text style={move.startsWith('▼') ? styles.moveDown : styles.moveUp}> · {move}</Text> : null}
                 </Text>
               </View>
               <Text style={[styles.action, saved && styles.actionDone]}>{saved ? 'Saved' : 'Details'}</Text>
@@ -181,6 +215,16 @@ export function CuratedListDetail({
       </View>
     </View>
   );
+}
+
+function isWeeklyList(list: CuratedWatchlist): list is WeeklyCuratedList {
+  return (list as Partial<WeeklyCuratedList>).weekly === true;
+}
+
+function weeklyDateLabel(weekOf: string): string {
+  const date = new Date(`${weekOf}T12:00:00Z`);
+  if (Number.isNaN(date.getTime())) return 'this week';
+  return date.toLocaleDateString('en-AU', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 }
 
 const styles = StyleSheet.create({
@@ -228,6 +272,14 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   cardWide: { width: 320 },
+  cardPinned: { width: 240 },
+  pinned: { gap: 10 },
+  pinnedHeading: { gap: 2 },
+  pinnedTitle: { color: colors.text, fontSize: 15, fontWeight: '800' },
+  pinnedRow: { gap: space.md, paddingRight: space.md },
+  rank: { width: 22, color: colors.textMuted, fontSize: 14, fontWeight: '800', textAlign: 'center' },
+  moveUp: { color: colors.accent, fontWeight: '800' },
+  moveDown: { color: colors.textDim, fontWeight: '800' },
   strip: { flexDirection: 'row', height: 132, backgroundColor: colors.bgHover },
   stripPoster: { flex: 1, height: '100%', backgroundColor: colors.bg },
   cardBody: { gap: 4, padding: 12 },

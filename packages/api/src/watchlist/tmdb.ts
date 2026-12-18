@@ -1154,3 +1154,47 @@ export async function matchWatchlistImportRows(input: {
 
   return out;
 }
+
+export type TmdbChartRow = {
+  tmdbId: number;
+  mediaType: WatchlistMediaType;
+  title: string;
+  year: number | null;
+  posterPath: string | null;
+  popularity: number;
+  voteAverage: number;
+  voteCount: number;
+};
+
+/**
+ * One page of a TMDB chart (trending, popular, discover) as plain rows for the
+ * weekly curated job. Rows without a poster are skipped.
+ */
+export async function fetchTmdbChart(
+  path: string,
+  mediaType: WatchlistMediaType,
+  params: Record<string, string> = {},
+): Promise<TmdbChartRow[]> {
+  const payload = await tmdbGet<{ results?: TmdbSearchItem[] }>(path, {
+    language: 'en-US',
+    include_adult: 'false',
+    ...params,
+  });
+  const out: TmdbChartRow[] = [];
+  for (const row of payload.results ?? []) {
+    if (row.media_type && row.media_type !== mediaType) continue;
+    const hit = hitFromTmdb(row, mediaType);
+    if (!hit || !hit.posterPath) continue;
+    out.push({
+      tmdbId: hit.tmdbId,
+      mediaType,
+      title: hit.title,
+      year: hit.year,
+      posterPath: hit.posterPath,
+      popularity: Number(row.popularity) || 0,
+      voteAverage: Number(row.vote_average) || 0,
+      voteCount: Number(row.vote_count) || 0,
+    });
+  }
+  return out;
+}

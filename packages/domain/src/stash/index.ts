@@ -217,6 +217,39 @@ export {
 export type { CuratedWatchlist, CuratedWatchlistMatch, CuratedWatchlistTitle } from './curated';
 
 export {
+  WEEKLY_CURATED_KEYS,
+  WEEKLY_CURATED_LIMIT,
+  WEEKLY_CURATED_META,
+  WEEKLY_PRIVATE_MIN_HOUSEHOLDS,
+  WEEKLY_TOP_RATED_MIN_REVIEWS,
+  addDaysIso,
+  audienceFromAuRating,
+  blendWeeklyCandidates,
+  buildWeeklyCuratedLists,
+  isWeeklyCuratedKey,
+  mergeProviderEntries,
+  perthWeekOf,
+  prevRankLookup,
+  rankMemberTopRated,
+  rankRisingAdds,
+  rankWeeklySignals,
+  risingFromTrending,
+  weeklyCuratedListId,
+  weeklyEntryVisible,
+  weeklyMovementLabel,
+} from './weekly-curated';
+export type {
+  WeeklyCandidate,
+  WeeklyCuratedEntry,
+  WeeklyCuratedKey,
+  WeeklyCuratedList,
+  WeeklyCuratedMeta,
+  WeeklyCuratedSource,
+  WeeklyReviewRow,
+  WeeklySignalRow,
+} from './weekly-curated';
+
+export {
   AU_CERTIFICATIONS,
   WATCHLIST_AUDIENCES,
   audienceForBirthday,

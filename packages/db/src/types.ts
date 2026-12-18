@@ -2321,6 +2321,58 @@ export type Database = {
         };
         Relationships: [];
       };
+      watchlist_weekly_entries: {
+        Row: {
+          week_of: string;
+          list_key:
+            | 'most_watched'
+            | 'most_added'
+            | 'upcoming'
+            | 'rising'
+            | 'new_on_services'
+            | 'top_rated'
+            | 'hidden_gems'
+            | 'family_picks';
+          media_type: 'movie' | 'tv';
+          provider_id: number;
+          rank: number;
+          tmdb_id: number;
+          title: string;
+          year: number | null;
+          poster_path: string | null;
+          content_rating: string | null;
+          prev_rank: number | null;
+          source: 'kinexus' | 'tmdb';
+          signal: number | null;
+          created_at: string;
+        };
+        Insert: {
+          week_of: string;
+          list_key:
+            | 'most_watched'
+            | 'most_added'
+            | 'upcoming'
+            | 'rising'
+            | 'new_on_services'
+            | 'top_rated'
+            | 'hidden_gems'
+            | 'family_picks';
+          media_type: 'movie' | 'tv';
+          provider_id?: number;
+          rank: number;
+          tmdb_id: number;
+          title: string;
+          year?: number | null;
+          poster_path?: string | null;
+          content_rating?: string | null;
+          prev_rank?: number | null;
+          source: 'kinexus' | 'tmdb';
+          signal?: number | null;
+          created_at?: string;
+        };
+        Update: Record<string, never>;
+        Relationships: [];
+      };
       watchlist_global_review_votes: {
         Row: {
           review_id: string;
